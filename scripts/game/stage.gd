@@ -104,6 +104,12 @@ var _cars: Array = []              # parked vehicles (static)
 var _traffic_templates := {}       # vehicle type -> the mesh instance of the stage file that is copied per car
 var _traffic: Array = []           # driving vehicles: {node, route, frame, speed}
 var _traffic_clock := 0.0
+var _people_templates := {}        # people type -> the node tree of the stage file that is copied per person
+var _people: Array = []            # walking people: {node, bones, scales, motion, way, count, wp, at, ang, speed, frame}
+var _people_clock := 0.0
+var _people_tick := 0
+var _people_motions: Array = []    # the walk cycles of the variants (assets/people.json)
+var _people_speeds: Array = []
 var _spots: Array = []             # graffiti spots: {data, node, decal, tagged, centre, yaw}
 var _tag: Dictionary = {}          # the spot being sprayed
 var _cans_left := 0                # spray cans carried (the game starts a mission with none unless a flag is set)
@@ -223,6 +229,7 @@ func _ready() -> void:
 	_load_points()
 	_load_spots()
 	_load_traffic()
+	_load_people()
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	_spawn()
@@ -273,8 +280,12 @@ func _collect_stage(node: Node) -> void:
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
 		stack.append_array(n.get_children())
-		if n.get_parent() != null and str(n.get_parent().name).begins_with("prop_"):
+		if n.get_parent() != null and (str(n.get_parent().name).begins_with("prop_")
+				or str(n.get_parent().name).begins_with("people_")):
 			pass
+		elif n is Node3D and str(n.name).begins_with("people_"):
+			n.visible = false
+			_people_templates[int(str(n.name).substr(7))] = n
 		elif n is MeshInstance3D and str(n.name).begins_with("traffic_"):
 			n.visible = false
 			_traffic_templates[int(str(n.name).substr(8))] = n
@@ -722,6 +733,152 @@ func _update_traffic(delta: float) -> void:
 			frame = 0.0
 		car["frame"] = frame
 		(car["node"] as MeshInstance3D).global_transform = _route_at(route, frame)
+
+
+# Walking people (tools/mission.py, `FUN_8248D928` and the state handlers `FUN_8248C5D0`, `FUN_8248C6E0`,
+# `FUN_8248D240`): every record of the crowds the stage's missions spawn is one person of a type and a walk variant,
+# placed at its first waypoint with the angles of the record, walking to the next waypoints and around again. One
+# update is 1/60 s, like the traffic. A record of a single waypoint stands and plays its cycle where it is.
+# `FUN_8248CA80` turns the person toward its waypoint by at most 0x71c of a turn per update (pitch and yaw; the roll
+# goes back to level), veers 0x1000 of a turn aside when the skater is closer than 12 units and ahead of it, and counts
+# a waypoint as reached within 10 units of it, flat. The walk covers the variant's speed along the forward vector of
+# the angles. The game draws the model of the person at the position and yaw of the start of the update.
+const PEOPLE_FRAME := 1.0 / 60.0
+const PEOPLE_TURN := 0x71c          # of a turn a person may turn toward its waypoint per update
+const PEOPLE_ASIDE := 0x1000        # of a turn a person veers to walk around the skater
+const PEOPLE_NEAR := 12.0           # the skater is walked around within this distance
+const PEOPLE_REACH := 10.0          # a waypoint counts as reached within this distance
+
+
+func _load_people() -> void:
+	var entry: Dictionary = Assets.json("stages").get(str(data.get("stage_id", "1")), {})
+	var file: Dictionary = Assets.json("people")
+	_people_motions = file.get("motions", [])
+	_people_speeds = file.get("speeds", [])
+	for record in entry.get("people", []):
+		var template: Node3D = _people_templates.get(int(record["type"]))
+		var variant := int(record["variant"])
+		if template == null or variant >= _people_motions.size() or variant >= _people_speeds.size():
+			continue
+		var way: Array = []
+		for w in record["way"]:
+			way.append(Vector3(w[0], w[1], w[2]))
+		if way.is_empty():
+			continue
+		var node := Node3D.new()
+		var model: Node3D = template.duplicate()
+		model.visible = true
+		node.add_child(model)
+		add_child(node)
+		# the objects of the model in the order the motion keys them: the root first, then its parts
+		var bones: Array = [model]
+		var scales: Array = [model.scale]
+		for part in model.get_children():
+			bones.append(part)
+			scales.append((part as Node3D).scale)
+		var motion: Dictionary = _people_motions[variant]
+		var frames := int(motion.get("frames", 0))
+		var ang := Vector3(float(record["pitch"]), float(record["yaw"]), float(record["roll"]))
+		var at: Vector3 = way[0]
+		node.transform = Transform3D(Basis(Vector3.UP, ang.y * BAMS), at)
+		_people.append({"node": node, "bones": bones, "scales": scales, "motion": motion, "way": way,
+				"count": mini(int(record["n"]), way.size()), "wp": 1, "at": at, "ang": ang,
+				"speed": float(_people_speeds[variant]),
+				# `FUN_8248C5D0` starts the cycle at a random frame of it
+				"frame": int(randf() * (float(frames) - 0.5)) if frames > 1 else 0})
+
+
+func _update_people(delta: float) -> void:
+	if _people.is_empty():
+		return
+	_people_clock += delta
+	# a long frame does not fast forward the crowds
+	var steps := mini(int(_people_clock / PEOPLE_FRAME), 6)
+	_people_clock -= steps * PEOPLE_FRAME
+	if steps <= 0:
+		return
+	_people_tick += 1
+	var player := _model.global_position
+	for person in _people:
+		# the drawn model is the person at its position and yaw (`FUN_8248D928` sets them up before the walk)
+		(person["node"] as Node3D).transform = Transform3D(Basis(Vector3.UP, float(person["ang"].y) * BAMS),
+				person["at"])
+		for _step in range(steps):
+			_step_person(person, player)
+		# the pose of close people is set every update, that of distant ones at a quarter of that: it cannot be seen
+		if person["at"].distance_squared_to(player) < 120.0 * 120.0 or _people_tick % 4 == 0:
+			_pose_person(person)
+
+
+func _step_person(person: Dictionary, player: Vector3) -> void:
+	var frames := int(person["motion"].get("frames", 0))
+	if int(person["count"]) <= 1:
+		# `FUN_8248C6E0`: a person of a single waypoint stands and keeps cycling in place
+		if frames > 1:
+			person["frame"] = (int(person["frame"]) + 1) % frames
+		return
+	var at: Vector3 = person["at"]
+	var dir: Vector3 = person["way"][int(person["wp"])] - at
+	var ang: Vector3 = person["ang"]
+	if absf(dir.x) >= 0.1 or absf(dir.z) >= 0.1:
+		# `FUN_8245ECC8`: turn pitch and yaw toward the waypoint, level the roll
+		var yaw := atan2(dir.x, dir.z) / TAU * 65536.0
+		var pitch := atan2(dir.y, Vector2(dir.x, dir.z).length()) / TAU * 65536.0
+		ang.y = _turn(ang.y, yaw, float(PEOPLE_TURN))
+		ang.x = _turn(ang.x, pitch, float(PEOPLE_TURN))
+		ang.z = 0.0
+	# `FUN_8248CA80`: step aside when the skater is close and ahead of the way the person walks
+	var flat := Vector3(dir.x, 0.0, dir.z)
+	if at.distance_to(player) < PEOPLE_NEAR:
+		var away := Vector3(player.x - at.x, 0.0, player.z - at.z)
+		if flat.dot(away) > 0.0:
+			if flat.z * away.x - flat.x * away.z >= 0.0:
+				ang.y -= float(PEOPLE_ASIDE)
+			else:
+				ang.y += float(PEOPLE_ASIDE)
+	if flat.length_squared() <= PEOPLE_REACH * PEOPLE_REACH:
+		person["wp"] = (int(person["wp"]) + 1) % int(person["count"])
+	person["ang"] = ang
+	# the forward vector of the angles (`FUN_8249DE88` turns the yaw 0x8000 on and pitches the base (0, 0, -1))
+	at += Basis(Vector3.UP, ang.y * BAMS) * Basis(Vector3.RIGHT, -ang.x * BAMS) \
+			* Vector3(0.0, 0.0, 1.0) * float(person["speed"])
+	person["at"] = at
+	if frames > 1:
+		person["frame"] = (int(person["frame"]) + 1) % frames
+
+
+static func _turn(angle: float, target: float, step: float) -> float:
+	# `FUN_8249DD80`: the shortest way around the 16-bit turn, at most `step` per update
+	var diff := wrapf(target - angle, -32768.0, 32768.0)
+	if step < diff:
+		return angle + step
+	if diff < -step:
+		return angle - step
+	return target
+
+
+func _pose_person(person: Dictionary) -> void:
+	var bones: Array = person["bones"]
+	var scales: Array = person["scales"]
+	var nodes: Array = person["motion"].get("nodes", [])
+	var frame := int(person["frame"])
+	for k in range(mini(bones.size(), nodes.size())):
+		var entry: Dictionary = nodes[k]
+		var bone: Node3D = bones[k]
+		# a keyed channel replaces the value of the object; the rest pose stays where the motion has no keys
+		var angles = entry.get("ang")
+		if angles != null and frame < angles.size():
+			var a: Array = angles[frame]
+			bone.basis = Basis.from_euler(Vector3(a[0], a[1], a[2]) * BAMS, EULER_ORDER_ZYX) \
+					* Basis.from_scale(scales[k])
+		var at = entry.get("pos")
+		if at != null and frame < at.size():
+			var p: Array = at[frame]
+			bone.position = Vector3(p[0], p[1], p[2])
+		var scale = entry.get("scl")
+		if scale != null and frame < scale.size():
+			var s: Array = scale[frame]
+			bone.scale = Vector3(s[0], s[1], s[2])
 
 
 # Spraying. Read from the x86 code (`FUN_004E4440`, the tagging state of the player; `FUN_004E4000`, one gesture of the
@@ -1255,6 +1412,7 @@ func _physics_process(delta: float) -> void:
 	_update_props(delta)
 	_update_spots(delta)
 	_update_traffic(delta)
+	_update_people(delta)
 	if not _tag.is_empty():
 		_update_tag(delta)
 		return
