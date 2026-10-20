@@ -4,7 +4,8 @@ extends Node
 # Arguments after "--" for testing: --screen=NAME starts at a screen, --stage=N and --character=ID say what to load,
 # --shot=PATH saves a screenshot after --wait=SECONDS (default 2) and quits, --keys=ACTION@SECONDS,... presses
 # actions at those times (for example confirm@1.5,right@3), --hold=ACTION@SECONDS holds one from then on,
-# --demo=N plays recorded demonstration N in the stage.
+# --demo=N plays recorded demonstration N in the stage. On a run that starts at the loading screen or the stage the
+# times of --keys= and --hold= count from the start of the stage; on any other screen from the start of the game.
 
 const SCREENS := {
 	"intro": "res://scripts/screens/intro.gd",
@@ -32,16 +33,23 @@ func _ready() -> void:
 	var start := _argument("--screen=")
 	var info := {"stage": _argument("--stage=") if _argument("--stage=") != "" else "1",
 			"character": int(_argument("--character=")) if _argument("--character=") != "" else 0,
-			"demo": int(_argument("--demo=")) if _argument("--demo=") != "" else -1}
+			"demo": int(_argument("--demo=")) if _argument("--demo=") != "" else -1,
+			"motion": int(_argument("--motion=")) if _argument("--motion=") != "" else -1,
+			"clip": int(_argument("--clip=")) if _argument("--clip=") != "" else -1,
+			"closeup": float(_argument("--closeup=")) if _argument("--closeup=") != "" else 0.0,
+			"still": OS.get_cmdline_user_args().has("--still")}
 	go(start if start != "" else "intro", info)
-	for entry in _argument("--keys=").split(",", false):
-		var parts := entry.split("@")
-		if parts.size() == 2:
-			_press_later(parts[0], float(parts[1]))
-	for entry in _argument("--hold=").split(",", false):
-		var parts := entry.split("@")
-		if parts.size() == 2:
-			_hold_later(parts[0], float(parts[1]))
+	if start != "loading" and start != "stage":
+		# the scripted presses of the command line are for the screens that are up from the start; a run that goes
+		# into a stage runs them itself, on its own clock (see stage.gd)
+		for entry in _argument("--keys=").split(",", false):
+			var parts := entry.split("@")
+			if parts.size() == 2:
+				_press_later(parts[0], float(parts[1]))
+		for entry in _argument("--hold=").split(",", false):
+			var parts := entry.split("@")
+			if parts.size() == 2:
+				_hold_later(parts[0], float(parts[1]))
 	var shot := _argument("--shot=")
 	if shot != "":
 		var wait := float(_argument("--wait=")) if _argument("--wait=") != "" else 2.0
@@ -59,21 +67,23 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _hold_later(action: String, seconds: float) -> void:
-	await get_tree().create_timer(seconds).timeout
+	await _after_ticks(seconds)
 	Input.action_press(action)
 
 
 func _press_later(action: String, seconds: float) -> void:
-	await get_tree().create_timer(seconds).timeout
-	var down := InputEventAction.new()
-	down.action = action
-	down.pressed = true
-	Input.parse_input_event(down)
-	await get_tree().create_timer(0.1).timeout
-	var up := InputEventAction.new()
-	up.action = action
-	up.pressed = false
-	Input.parse_input_event(up)
+	await _after_ticks(seconds)
+	Input.action_press(action)
+	await _after_ticks(0.1)
+	Input.action_release(action)
+
+
+func _after_ticks(seconds: float) -> void:
+	# the game reads its buttons in _physics_process, where is_action_just_pressed only answers for a press made
+	# in that same physics frame: a press armed from the idle frame of a timer is never "just pressed" there
+	var ticks := maxi(1, int(round(seconds * Engine.physics_ticks_per_second)))
+	for i in ticks:
+		await get_tree().physics_frame
 
 
 func go(next: String, info: Dictionary) -> void:

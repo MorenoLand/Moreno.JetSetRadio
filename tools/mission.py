@@ -1,6 +1,6 @@
 """Read where mission sets put vehicles.
 
-    python tools/mission.py [--exe build/exe] [--game build/xbla] [--stage 1]
+    python tools/mission.py [--game build/xbla] [--stage 1]
 
 The game keeps its mission data in two archives. MISSIONDATA.AFS holds one script per mission (tag JMDc); its word at
 +0x10 names the MISSIONSET.AFS member (tag JMSc) the mission uses. A set is a chain of blocks (next pointer at +0x50);
@@ -12,8 +12,9 @@ null-terminated array of pointers to spawn records:
     words 4..6  rotation (integers, 65536 per turn)
     word 9      filled in by the game with the vehicle it created
 
-Which stage a set belongs to is not stored next to it. A set is given to the stage whose placed objects lie close
-to nearly all of its spawn records; sets that fit two stages equally well are left out.
+Which stage a set belongs to is the slot its missions name at +8 of the JMDc block (SLOTS); the placed objects cannot
+decide it, as the stages are districts of one city whose objects meet at the borders (this file guessed by a fit
+before 2026-10-18).
 """
 import os
 import struct
@@ -198,14 +199,6 @@ class Spawn:
         self.mission = mission
 
 
-def set_of(data):
-    """MISSIONSET member named by a mission data member, or None."""
-    if data[:4] != b"JMDc":
-        return None
-    value = struct.unpack_from(">I", data, 0x10)[0]
-    return value if value < 0x100 else None
-
-
 def spawns(data, mission):
     """Spawn records of every block of a set member."""
     n = len(data)
@@ -252,180 +245,161 @@ def spawns(data, mission):
     return out
 
 
-def _grid(points):
-    grid = {}
-    for x, z in points:
-        grid.setdefault((int(x // 100), int(z // 100)), []).append((x, z))
-    return grid
-
-
-def _near(grid, x, z, radius=100.0):
-    cx, cz = int(x // 100), int(z // 100)
-    for i in (-1, 0, 1):
-        for j in (-1, 0, 1):
-            for px, pz in grid.get((cx + i, cz + j), ()):
-                if (px - x) ** 2 + (pz - z) ** 2 <= radius * radius:
-                    return True
-    return False
-
+# The slot a mission block names at +8 is the stage the mission belongs to: an index into the executable's mission
+# table `0x82D82E38`, which holds the first MISSIONDATA member of each stage (0, 12, 24, 36, 40, 46, 52 for
+# STAGE1.AFS up to STAGE6.AFS and the last stage), and the blocks of every member of a stage name that stage's slot.
+# This release has no STAGE4 (slot 3), and the port builds no last stage (slot 6).
+SLOTS = {0: "1", 1: "2", 2: "3", 4: "5", 5: "6"}
 
 _cache = {}
 
 
-def stage_grids(image, game):
-    """{stage: grid of the placed objects} of every stage the layout covers."""
-    key = (id(image), game, "grids")
-    if key not in _cache:
-        import afs
-        import layout
-        root = os.path.join(game, "DATA_BE", "JETRADIO")
-        grids = {}
-        for stage, (name, member) in layout.STAGE_ARCHIVES.items():
-            data = afs.Archive(os.path.join(root, name)).read(member)
-            grids[stage] = _grid([(p.pos[0], p.pos[2]) for p in layout.read(stage, image, data)])
-        _cache[key] = grids
-    return _cache[key]
+class Mission:
+    """One block of a MISSIONDATA member: one mission of one stage."""
+
+    __slots__ = ("stage", "set", "start", "look", "commands")
+
+    def __init__(self, stage, set, start, look, commands):
+        self.stage = stage
+        self.set = set
+        self.start = start
+        self.look = look
+        self.commands = commands
 
 
-def assign_sets(image, game):
-    """{stage: [(set member, [Spawn, ...])]} from how well the spawn records fit the placed objects of each stage."""
-    key = (id(image), game)
-    if key in _cache:
-        return _cache[key]
-    import afs
-    root = os.path.join(game, "DATA_BE", "JETRADIO")
-    grids = stage_grids(image, game)
-    sets = afs.Archive(os.path.join(root, "MISSIONSET.AFS"))
-    out = {stage: [] for stage in grids}
-    for m in range(len(sets.members)):
-        found = spawns(sets.read(m), m)
-        if not found:
-            continue
-        scores = sorted(((sum(1 for sp in found if _near(g, sp.pos[0], sp.pos[2])) / len(found), st)
-                         for st, g in grids.items()), reverse=True)
-        best, stage = scores[0]
-        runner = scores[1][0] if len(scores) > 1 else 0.0
-        if best >= 0.8 and runner <= best - 0.1:
-            out[stage].append((m, found))
-    _cache[key] = out
-    return out
+def missions(game):
+    """[Mission] of every script block of MISSIONDATA, in member order.
 
-
-def assign_people(image, game):
-    """{stage: [set member]} of the crowds of each stage.
-
-    A crowd belongs to the stage whose people tables cover at least half of its records (a record of a type without
-    a model is spawned and thrown away by the game) and whose placed objects lie close to its waypoints, provided
-    that stage fits its waypoints best and by at least 0.8 of them. Sets that fit two stages alike stay out.
+    A member is a chain of blocks (next pointer at +0xEC), and a block names its stage at +8 (SLOTS) and the set it
+    runs in at +0x10, where the mission begins at +0x70, what the camera looks at at +0xA4, and its script (at
+    +0x5C) is a run of 32-byte commands that ends at one whose first word is 0. Members 17, 22, 38, 39 and 50 of
+    this disc are stored little-endian (the unconverted pass of the missions): their tag says JMDc, but the game
+    would read their words as garbage, so they are skipped here too.
     """
-    key = (id(image), game, "people")
-    if key in _cache:
-        return _cache[key]
-    import afs
-    root = os.path.join(game, "DATA_BE", "JETRADIO")
-    grids = stage_grids(image, game)
-    covers = {stage: people_types(image, stage) for stage in grids}
-    sets = afs.Archive(os.path.join(root, "MISSIONSET.AFS"))
-    out = {stage: [] for stage in grids}
-    for m in range(len(sets.members)):
-        records = people_records(sets.read(m))
-        if not records:
-            continue
-        points = [w for r in records for w in r.waypoints]
-        scores = []
-        for stage, g in grids.items():
-            cover = sum(1 for r in records if r.type in covers[stage]) / len(records)
-            pos = sum(1 for w in points if _near(g, w[0], w[2])) / len(points)
-            scores.append((pos, cover, stage))
-        contenders = sorted(((pos, stage) for pos, cover, stage in scores if cover >= 0.5), reverse=True)
-        if contenders and contenders[0][0] >= 0.8:
-            out[contenders[0][1]].append(m)
-    _cache[key] = out
-    return out
-
-
-def mission_groups(game):
-    """{set member: {crowd array index, ...}} of every mission script block.
-
-    A MISSIONDATA member is a chain of script blocks (next pointer at +0xEC); each block is one mission of the stage
-    it names at +0x10, and its script (offset +0x5C, 32-byte command records) spawns crowds with command 6, whose
-    second word is the index of an array in the set's table at +0x30 and whose third word is the mission the array
-    is registered to. So the crowds a set ever puts on the stage are the arrays its missions name.
-    """
-    key = (game, "missiongroups")
+    key = (game, "missions")
     if key in _cache:
         return _cache[key]
     import afs
     data = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONDATA.AFS"))
-    out = {}
+    out = []
     for member in range(len(data.members)):
         blob = data.read(member)
         off = 0
         seen = set()
         while off is not None and 0 <= off < len(blob) - 0x100 and off not in seen and blob[off:off + 4] == b"JMDc":
             seen.add(off)
-            name = struct.unpack_from(">I", blob, off + 0x10)[0]
-            o = struct.unpack_from(">I", blob, off + 0x5C)[0]
-            o = o - DATA_BASE if o else None
-            while o is not None and 0 <= o <= len(blob) - 32:
-                words = struct.unpack_from(">8I", blob, o)
+            if struct.unpack_from(">I", blob, off + 4)[0] != 2:
+                break
+            place = struct.unpack_from(">I", blob, off + 0x5C)[0]
+            place = place - DATA_BASE if place else None
+            commands = []
+            while place is not None and 0 <= place <= len(blob) - 32:
+                words = struct.unpack_from(">8I", blob, place)
                 if words[0] == 0:
                     break
-                if words[0] == 6:
-                    out.setdefault(name, set()).add(words[1])
-                o += 32
+                commands.append(words)
+                place += 32
+            set_id = struct.unpack_from(">I", blob, off + 0x10)[0]
+            out.append(Mission(SLOTS.get(struct.unpack_from(">I", blob, off + 8)[0]), set_id if set_id < 0x100 else None,
+                               struct.unpack_from(">3f", blob, off + 0x70),
+                               struct.unpack_from(">3f", blob, off + 0xA4), tuple(commands)))
             nxt = struct.unpack_from(">I", blob, off + 0xEC)[0]
             off = nxt - DATA_BASE if nxt else None
     _cache[key] = out
     return out
 
 
-def stage_spawns(image, stage, game):
-    """Distinct vehicle spawn records over the mission sets that belong to a stage."""
+def stage_sets(game):
+    """{stage: [set member, ...]}: the sets the missions of a stage run in."""
+    key = (game, "stagesets")
+    if key not in _cache:
+        found = {}
+        for m in missions(game):
+            if m.stage and m.set is not None:
+                found.setdefault(m.stage, set()).add(m.set)
+        _cache[key] = {stage: sorted(sets) for stage, sets in found.items()}
+    return _cache[key]
+
+
+def stage_spawns(stage, game):
+    """Distinct vehicle spawn records over the sets the missions of a stage run in."""
+    import afs
+    data = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONSET.AFS"))
     seen = {}
-    for _, found in assign_sets(image, game).get(stage, []):
-        for sp in found:
+    for member in stage_sets(game).get(stage, []):
+        for sp in spawns(data.read(member), member):
             key = (sp.kind, round(sp.pos[0]), round(sp.pos[2]), sp.rot[1])
             seen.setdefault(key, sp)
     return list(seen.values())
 
 
+# Two records of one type, variant and waypoint count whose waypoints are this close are one person. Every set that
+# uses a crowd array keeps its own copy of it, and the copies differ by the ground height under a record (up to a unit
+# on a step: the same stage-1 tram crowd sits at 197.7 in some sets and 196.7 in others) or by a face of a yaw (the
+# same person turned for another mission). The game runs one set at a time, so only one copy of each person belongs in
+# the stage; the fold below keeps the copy of the first set that carries it.
+SAME_PLACE = 0.25      # units a copy of a person may stand sideways from the record it repeats
+SAME_HEIGHT = 1.1      # units it may stand above or below it
+
+
+def same_person(a, b):
+    """Whether two crowd records describe the same person of the stage."""
+    if a.type != b.type or a.variant != b.variant or len(a.waypoints) != len(b.waypoints):
+        return False
+    for wa, wb in zip(a.waypoints, b.waypoints):
+        if abs(wa[0] - wb[0]) > SAME_PLACE or abs(wa[2] - wb[2]) > SAME_PLACE or abs(wa[1] - wb[1]) > SAME_HEIGHT:
+            return False
+    return True
+
+
 def stage_people(image, stage, game):
-    """[Person] of a stage: the crowd arrays its missions spawn, the arrays whose records repeat as a whole left out.
+    """[Person] of a stage: the crowd arrays its missions spawn, every person once.
 
     A crowd array a mission never names with command 6 never reaches the stage (the people the game shows during a
     mission are the arrays registered then, plus the ones earlier missions registered for it), and records of a type
-    the stage has no model for are created and thrown away again, so both are dropped here.
+    the stage has no model for are created and thrown away again, so both are dropped here. Only the mission blocks
+    of the stage's own slot name arrays for it: a set that two stages name contributes only what each stage's
+    missions ask for.
+
+    The sets hold near-identical copies of the shared arrays; the records of a copy whose person already stands in
+    the stage are left out (`same_person`), so each person is placed once (the scene used to draw the whole 146
+    record street crowd of stage 2 twice, from two copies a tenth of a unit apart).
     """
     key = (id(image), game, "stage", stage)
     if key in _cache:
         return _cache[key]
     import afs
-    root = os.path.join(game, "DATA_BE", "JETRADIO")
-    sets = afs.Archive(os.path.join(root, "MISSIONSET.AFS"))
-    named = mission_groups(game)
+    data = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONSET.AFS"))
+    named = {}
+    for m in missions(game):
+        if m.stage == stage and m.set is not None:
+            named.setdefault(m.set, set()).update(w[1] for w in m.commands if w[0] == 6)
     types = people_types(image, stage)
-    groups = []
-    for member in assign_people(image, game).get(stage, []):
-        data = sets.read(member)
-        by_mission = {}
-        for person in people_records(data):
-            if person.mission in named.get(member, ()) and person.type in types:
-                by_mission.setdefault(person.mission, []).append(person)
-        groups.extend(by_mission.values())
-    seen = set()
+    taken = {}
     out = []
-    for records in groups:
-        group = tuple(r.key() for r in records)
-        if group in seen:
+    for member in stage_sets(game).get(stage, []):
+        if member not in named:
             continue
-        seen.add(group)
-        out.extend(records)
+        by_mission = {}
+        for person in people_records(data.read(member)):
+            if person.mission in named[member] and person.type in types:
+                by_mission.setdefault(person.mission, []).append(person)
+        for records in by_mission.values():
+            # the records of one array are the stage's own crowd and stay together; only the copies of another
+            # member are folded into them
+            fresh = []
+            for person in records:
+                bucket = taken.setdefault((person.type, person.variant, len(person.waypoints)), [])
+                if not any(same_person(person, other) for other in bucket):
+                    fresh.append(person)
+            for person in fresh:
+                taken[(person.type, person.variant, len(person.waypoints))].append(person)
+            out.extend(fresh)
     _cache[key] = out
     return out
 
 
-def cans(image, game, field=0x38, size=16):
+def cans(game, field=0x38, size=16):
     """{stage: [(x, y, z, kind), ...]} the spray cans of each stage.
 
     A set block holds a table (+0x38) of sector entries; each entry leads to a null-terminated array of pointers to
@@ -434,12 +408,11 @@ def cans(image, game, field=0x38, size=16):
     good. Every mission set of a stage has its own cans; the positions of all of them are joined here.
     """
     import afs
-    sets = assign_sets(image, game)
     arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONSET.AFS"))
     out = {}
-    for stage, items in sets.items():
+    for stage, members in stage_sets(game).items():
         found = {}
-        for member, _ in items:
+        for member in members:
             data = arc.read(member)
             n = len(data)
             if data[:4] != b"JMSc":
@@ -484,30 +457,17 @@ def cans(image, game, field=0x38, size=16):
     return out
 
 
-def start_candidates(image, game):
+def start_candidates(game):
     """{stage: [(position, look at), ...]} where the missions of a stage begin, the most shared place first.
 
     A mission data block holds two points: its start position at +0x70 and what the camera looks at, at +0xA4.
-    Missions of one stage begin in a few places; places closer than 60 units count as one.
+    Missions of one stage begin in a few places; places closer than 60 units count as one. The placeholder blocks
+    (mission 0) of the unconverted members name (0, 1000, 0), which is no place of a stage and is left out.
     """
-    import afs
-    sets = assign_sets(image, game)
-    stage_of = {m: st for st, items in sets.items() for m, _ in items}
-    data = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONDATA.AFS"))
     found = {}
-    for member in range(len(data.members)):
-        blob = data.read(member)
-        off = 0
-        seen = set()
-        while off is not None and 0 <= off < len(blob) - 0x100 and off not in seen and blob[off:off + 4] == b"JMDc":
-            seen.add(off)
-            stage = stage_of.get(struct.unpack_from(">I", blob, off + 0x10)[0])
-            pos = struct.unpack_from(">3f", blob, off + 0x70)
-            look = struct.unpack_from(">3f", blob, off + 0xA4)
-            if stage and all(abs(v) < 1e5 for v in pos + look):
-                found.setdefault(stage, []).append((pos, look))
-            nxt = struct.unpack_from(">I", blob, off + 0xEC)[0]
-            off = nxt - DATA_BASE if nxt else None
+    for m in missions(game):
+        if m.stage and m.start != (0.0, 1000.0, 0.0) and all(abs(v) < 1e5 for v in m.start + m.look):
+            found.setdefault(m.stage, []).append((m.start, m.look))
 
     def near(a, b):
         return sum((a[i] - b[i]) ** 2 for i in range(3)) <= 60.0 ** 2
@@ -523,30 +483,28 @@ def start_candidates(image, game):
     return out
 
 
-def starts(image, game):
+def starts(game):
     """{stage: (position, look at)}: the place most missions of a stage begin at."""
-    return {stage: items[0] for stage, items in start_candidates(image, game).items()}
+    return {stage: items[0] for stage, items in start_candidates(game).items()}
 
 
 def main(argv):
     if "-h" in argv or "--help" in argv:
         print(__doc__)
         return 0
-    exe = argv[argv.index("--exe") + 1] if "--exe" in argv else "build/exe"
     game = argv[argv.index("--game") + 1] if "--game" in argv else "build/xbla"
     wanted = argv[argv.index("--stage") + 1] if "--stage" in argv else None
-    image = open(os.path.join(exe, "image.bin"), "rb").read()
-    assigned = assign_sets(image, game)
+    sets = stage_sets(game)
     for stage in ("1", "2", "3", "5", "6"):
         if wanted and stage != wanted:
             continue
-        found = stage_spawns(image, stage, game)
+        found = stage_spawns(stage, game)
         kinds = {}
         for sp in found:
             kinds[sp.kind] = kinds.get(sp.kind, 0) + 1
         print("stage %s: sets %s, %d vehicle spawn points, types %s" %
-              (stage, [m for m, _ in assigned[stage]], len(found), dict(sorted(kinds.items()))))
-    for stage, (pos, look) in sorted(starts(image, game).items()):
+              (stage, sets.get(stage, []), len(found), dict(sorted(kinds.items()))))
+    for stage, (pos, look) in sorted(starts(game).items()):
         print("stage %s starts at (%.0f %.0f %.0f) looking at (%.0f %.0f %.0f)" % ((stage,) + tuple(pos) + tuple(look)))
     return 0
 
@@ -555,19 +513,18 @@ if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
 
 
-def lane_points(image, game):
+def lane_points(game):
     """{stage: [[(x, y, z), ...], ...]} the point lists of the table at +0x1C of the set blocks.
 
     The table is a run of shape descriptors and points; the points come in chains whose neighbours are close together.
     A point list is read as the floats of the table that follow each other within `LANE_LINK` units.
     """
     import afs
-    sets = assign_sets(image, game)
     arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONSET.AFS"))
     out = {}
-    for stage, items in sets.items():
+    for stage, members in stage_sets(game).items():
         chains = {}
-        for member, _ in items:
+        for member in members:
             data = arc.read(member)
             n = len(data)
             if data[:4] != b"JMSc":

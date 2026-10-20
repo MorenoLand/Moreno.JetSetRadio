@@ -267,7 +267,7 @@ def export_stage(bindings, pictures, game, out_dir, stem, label, flip_z):
                               None, None))
     if placements:
         # vehicles the missions of the stage put in the world
-        for sp in mission.stage_spawns(bindings.image, stem.upper(), game):
+        for sp in mission.stage_spawns(stem.upper(), game):
             model = mission.vehicle_model(bindings.image, stem.upper(), sp.kind)
             if not model or not model[0]:
                 continue
@@ -608,16 +608,16 @@ def main(argv):
         for kind, file_name, tris2, n in export_cast(bindings, pictures, game, out_dir, stem):
             print("   %s %s: %d models, %d triangles" % (label, kind, n, tris2))
             index.append({"name": "%s %s" % (label, kind), "file": file_name, "triangles": tris2})
-    begin = mission.start_candidates(bindings.image, game)
+    begin = mission.start_candidates(game)
     if people_motions:
         # the walk cycles the crowds are moved with: the same 25 motions in every stage's people pack
         with open(os.path.join(out_dir, "people.json"), "w") as f:
             json.dump({"speeds": [round(s, 4) for s, _, _ in mission.walk_speeds(bindings.image)],
                        "motions": _motion_json(people_motions)}, f, indent=1)
-    cans = mission.cans(bindings.image, game)
-    lanes = mission.lane_points(bindings.image, game)
-    items_b = mission.cans(bindings.image, game, 0x3C, 20)
-    items_c = mission.cans(bindings.image, game, 0x40, 24)
+    cans = mission.cans(game)
+    lanes = mission.lane_points(game)
+    items_b = mission.cans(game, 0x3C, 20)
+    items_c = mission.cans(game, 0x40, 24)
     info = {}
     for stem, label, _ in STAGES:
         entry = {"label": label}

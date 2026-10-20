@@ -23,13 +23,10 @@ func _ready() -> void:
 		ground.set_anchors_preset(Control.PRESET_FULL_RECT)
 		root_control.add_child(ground)
 		root_control.move_child(ground, 0)
-		var picture := TextureRect.new()
-		picture.texture = Assets.texture("images/loading_EN.png")
-		picture.stretch_mode = TextureRect.STRETCH_SCALE
-		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		picture.size = Vector2(340, 112)
-		picture.position = Vector2(320.0 - 170.0, 240.0 - 56.0)
-		canvas.add_child(picture)
+		# the head sits in the bottom right corner of the window and breathes, not centred in the 640 x 480 picture
+		var picture := CornerLoading.new()
+		picture.always = true
+		root_control.add_child(picture)
 		return
 	var info := Assets.screen("loading")
 	var env := Environment.new()
@@ -87,6 +84,11 @@ func _process(delta: float) -> void:
 		_result["character"] = data.get("character", 0)
 		_result["stage_id"] = data.get("stage", "1")
 		_result["demo"] = data.get("demo", -1)
+		# the arguments of the game (motion, closeup, clip, still) go on to the stage with it: "stage" itself is
+		# the model the thread has just read
+		for key in data:
+			if key != "stage" and not _result.has(key):
+				_result[key] = data[key]
 		_done = true
 	if _done and not _sent and _elapsed >= SHORTEST:
 		_sent = true

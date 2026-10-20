@@ -7,15 +7,22 @@ Vehicles that drive are not placed by sector records (those are parked, see miss
 (stage 1) and the task class `FUN_82378BB8`; its update is `FUN_823786F8`:
 
     word 0  9
-    word 2  vehicle type, 0 to 8 (models `0x82D7D27C`, lists `0x82D7D72C`)
-    word 3  route, an index into the table at `0x82D7EBA0` of motions
+    word 2  vehicle type (an index into the stage's tables of TABLES below)
+    word 3  route, an index into the stage's table of motions
     word 4  where on the route it starts, in ten thousandths of its frames
     word 5  speed in percent: that many hundredths of a frame of the route per update
     word 7  filled in by the game with the task
 
-A route is a motion (`{mdata, frames, type, interpolation}`, type 3: position and angle keys of one object); the vehicle
-is put where the motion is at its frame and the frame goes on by speed / 100 each update; at the end it starts again.
-Keys are 16 bytes: u32 frame and three values (floats for the position, integers of 65536 per turn for the angle).
+The traffic of a stage is the sum of the commands its missions run: several missions (of several sets) put the same
+car on the same route, so records that repeat as a whole are kept once.
+
+A route is a motion: `{table, frames, type, flags}` (`FUN_824e9e98` picks the interpolation from `type` and `flags`, the
+readers are `FUN_824e9610` for the position and `FUN_824e9730` for the angle). The table holds the position keys at [0]
+and the angle keys at [1]; the number of position keys is at [flags] and the number of angle keys at [flags + (type &
+1)] — the position keys are always read, the angle keys of a motion whose type is even are its position keys. Keys are
+16 bytes: u32 frame and three values (floats for the position, 32-bit angles of 65536 per turn for the angle). The
+vehicle is put where the motion is at its frame and the frame goes on by speed / 100 each update; at the end it starts
+again.
 """
 import os
 import struct
@@ -24,20 +31,24 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import layout
+import mission
 
 BLOB_BASE = 0x8CB00000
 TABLES = {
     # stage: (model table, list table, number of types, route table)
     "1": (0x82D7D27C, 0x82D7D72C, 9, 0x82D7EBA0),
+    "2": (0x82D81918, 0x82D81928, 4, 0x82D7FB94),
+    "3": (0x82CD01D8, 0x82CDCBE8, 12, 0x82CD0238),
+    "5": (0x82C9E908, 0x82CA5C20, 16, 0x82C9E988),
+    "6": (0x82C93958, 0x82C9CEB0, 16, 0x82DE71D0),
 }
-MISSION_BASE = 0x8CDE0000
 
 
 def _dc(p):
     return 0x8C000000 | (p & 0x01FFFFFF) if 0x20000000 <= p < 0x22000000 else p
 
 
-def read(image, game, stage="1", mission=0):
+def read(image, game, stage="1"):
     if stage not in TABLES:
         return None
     models, lists, count, routes = TABLES[stage]
@@ -54,27 +65,32 @@ def read(image, game, stage="1", mission=0):
     def f(a):
         return struct.unpack_from(">f", data, a - BLOB_BASE)[0]
 
-    script = afs.Archive(os.path.join(root, "MISSIONDATA.AFS")).read(mission)
-    if script[:4] != b"JMDc":
-        return None
-    o = struct.unpack_from(">I", script, 0x5C)[0] - MISSION_BASE
     cars = []
+    seen = set()
     used = set()
-    while 0 <= o and o + 32 <= len(script):
-        w = struct.unpack_from(">8I", script, o)
-        if w[0] == 0:
-            break
-        if w[0] == 9 and w[2] < count:
-            cars.append({"type": w[2], "route": w[3], "phase": w[4] / 10000.0, "speed": w[5] / 100.0})
-            used.add(w[3])
-        o += 32
+    for m in mission.missions(game):
+        if m.stage != stage:
+            continue
+        for w in m.commands:
+            if w[0] == 9 and w[2] < count and w[2:6] not in seen:
+                seen.add(w[2:6])
+                cars.append({"type": w[2], "route": w[3], "phase": w[4] / 10000.0, "speed": w[5] / 100.0})
+                used.add(w[3])
     paths = {}
     for k in sorted(used):
         p = _dc(u(routes + 4 * k))
-        if not (BLOB_BASE <= p < BLOB_BASE + len(data)):
+        if not (BLOB_BASE <= p < BLOB_BASE + len(data) - 16):
             continue
         mdata, frames = b(p), b(p + 4)
-        pos_keys, ang_keys, n_pos, n_ang = (b(mdata + 4 * j) for j in range(4))
+        mtype, flags = struct.unpack_from(">2H", data, p + 8 - BLOB_BASE)
+        if not 1 <= flags <= 4:
+            continue
+        ch = mtype & 1
+        pos_keys, n_pos = b(mdata), b(mdata + 4 * flags)
+        ang_keys, n_ang = b(mdata + 4 * ch), b(mdata + 4 * (flags + ch))
+        inside = BLOB_BASE + len(data)
+        if not (n_pos > 0 and BLOB_BASE <= pos_keys and pos_keys + 16 * n_pos <= inside):
+            continue
         pos = [[b(pos_keys + 16 * i)] + [f(pos_keys + 16 * i + 4 + 4 * j) for j in range(3)] for i in range(n_pos)]
         ang = [[b(ang_keys + 16 * i)] + [struct.unpack_from(">i", data, ang_keys + 16 * i + 4 + 4 * j - BLOB_BASE)[0]
                                          for j in range(3)] for i in range(n_ang)]
@@ -89,8 +105,9 @@ def main(argv):
     game = argv[argv.index("--game") + 1] if "--game" in argv else "build/xbla"
     exe = argv[argv.index("--exe") + 1] if "--exe" in argv else "build/exe"
     image = open(os.path.join(exe, "image.bin"), "rb").read()
-    info = read(image, game)
-    print("%d cars on %d routes" % (len(info["cars"]), len(info["paths"])))
+    for stage in sorted(TABLES):
+        info = read(image, game, stage)
+        print("stage %s: %d cars on %d routes" % (stage, len(info["cars"]), len(info["paths"])))
     return 0
 
 

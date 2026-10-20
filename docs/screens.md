@@ -82,14 +82,14 @@ and boosting, 8 braking, 97 in the air (142 leans far back), 10 landing, 13 and 
 
 Stages are read as described in [formats.md](formats.md). The start of a stage is the point most of its missions share
 (`+0x70` of the mission data); when nothing is under it the other places missions start at are tried, then the nearest floor.
-The skater collides with the stage's own triangles, seen from both sides, except the cut-out cards of tree leaves. Slopes steeper
-than 46 degrees are walls. The game's own collision data was not found; the volume chunks in the stage files are zones (columns
+The skater is tested against the stage's own triangles, seen from both sides, except the cut-out cards of tree leaves (see
+[movement.md](movement.md)). The game's own collision data was not found; the volume chunks in the stage files are zones (columns
 up to 750 units tall that tile the stage) and do not collide (`F1` shows them as red glass).
 
-The controls are an approximation of the game's, with its own motions. The stick turns the skater towards the direction it points
-in, relative to the camera; the camera swings round behind the skater. `Shift` (button X) boosts, `Space` (button A) jumps, `Q`
-`E` `R` `F` (right stick) move the camera, `M`, `Tab` or `Y` in the garage opens the map of areas, `Esc` goes back. A hit on a
-wall at speed knocks the skater down. Spray cans float along the streets, walkways and stairs; touching one takes it (the count is in the `F1` text). Rails are not placed: the data for them was not found. `F1` shows the debug text (with what the skater last ran into) and the zones; with it on `[`
+The movement and the camera of free skating are the game's own, ported from its player code (see [movement.md](movement.md)). The stick
+turns the skater towards the direction it points in, relative to the camera; the camera trails the skater. `Shift`
+(button X) boosts, `Space` (button A) jumps, `Q` `E` `R` `F` (right stick) move the camera, `M`, `Tab` or `Y` in the garage opens
+the map of areas, `Esc` goes back. A hit on a wall at boost speed knocks the skater down. Spray cans float along the streets, walkways and stairs; touching one takes it (the count is in the `F1` text). Rails are not placed: the data for them was not found. `F1` shows the debug text (with what the skater last ran into) and the zones; with it on `[`
 and `]` step through the motions.
 
 The sky is the stage's backdrop trees, scaled up and kept on the camera. Which texture list each of them uses comes from the

@@ -193,6 +193,26 @@ described in the header of the tool; `scripts/game/stage.gd` ports the state mac
 python tools/gestures.py "path/to/PC release"
 ```
 
+## physics.py
+
+Reads the movement parameters of the skaters (the block they share and the block of each of the 16 characters) from the PC
+release's executable and writes `assets/physics.json`: every block as the integers and as the floats of the same dwords. The
+movement in `scripts/game/stage.gd` reads them by their offset; [movement.md](movement.md) says what they do.
+
+```
+python tools/physics.py "path/to/PC release"
+```
+
+## collision.py
+
+Reads the collision geometry of the stages (the grid the game's player code tests its ray and spheres against, see
+[formats.md](formats.md#collision)) and writes `assets/collision/stage<N>.bin`: the triangles of the stage in groups of one mask
+and one surface type. `-v` lists how many there are of each.
+
+```
+python tools/collision.py [--stage 1] [-v]
+```
+
 ## fnt.py
 
 Reads the bitmap fonts (`FNT1`) of the PC release's `FONTS.ARC` and writes `assets/fonts/<name>.png` (white letters, dark

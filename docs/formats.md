@@ -131,6 +131,27 @@ They behave like the zones of the stage's sectors; what the game uses them for i
 Vehicles come from the mission sets (see "Mission blocks"). Some trees are collision meshes drawn in flat debug colours; they are
 left out of the exported stages.
 
+## Collision
+
+What the skater runs on and into is not the drawn geometry: each stage file holds a grid of 32 x 32 cells of 128 units (the cell
+of a point is `x >> 7`, `z >> 7`, modulo 32). A pointer to it is a variable of the executable, set by the stage's start routine
+(`tools/collision.py` lists them). A cell is `{pointer, count}` of entries of 16 bytes:
+
+| Offset | Content |
+| --- | --- |
+| 0 | pointer to the vertex array the strip indexes (three floats a vertex) |
+| 4 | pointer to the record of the strip |
+| 8 | two s16, the height range of the strip |
+| 12 | u16 key of the tile of cells the entry is for |
+
+and a record is 0x24 bytes: six floats (the bounds of the strip), a pointer to s16 vertex indices (a triangle strip, the first two
+are the first two vertices), u16 flags (`0x4000`: the first triangle is wound as written), u16 triangle count, u16 mask and u16
+surface type. The mask says which of the game's tests see the strip, and each test carries a mask of its own: the ground ray of the
+skater `0x81`, its spheres 2 on the ground and 3 in the air, the camera's ray 3. The masks seen in stage 1 are 1 (ground: types 0, 5,
+6, 9, 10, 12, 16, 17, 30, 32), 2 (walls: types 1, 2, 4, 18, and ceilings: type 11), 4 (types 3, 15 and 57, thin strips along
+ledges and rails), 8, 16 and 64. A stage has 5,000 to 17,000 triangles. The volume chunks inside the object trees (chunk types
+56 to 58, see above) are not this.
+
 ## Character containers
 
 `PLAY`, `PTEX` and `XTFE` start with `{tag, offset A, offset B}`; offsets are relative to the start of the member and are turned

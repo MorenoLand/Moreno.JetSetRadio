@@ -1,0 +1,75 @@
+# Movement of the skater
+
+The player code of the PC release runs in ticks, thirty to the second (the main loop waits 32 ms for each). Every speed and
+distance in it is a number for one tick; `scripts/game/stage.gd` keeps speeds as units a second (the number times 30) and
+steps the movement once in each physics tick (`project.godot` sets 30).
+
+The numbers come from two blocks in the executable, written by `tools/physics.py` to `assets/physics.json`: one every skater
+shares (the angles of the walls, the take-off turn) and one for each character (the speeds, the turn, the jump, the shapes). The
+script reads them by their offset in the block, the way the code does, and says which one in its comments.
+
+## On the ground
+
+A tick of the ground is in this order.
+
+1. A press of the jump button (held now, not held a tick ago) takes off. Nothing is buffered.
+2. The stick, the boost and the speed (`_move_tick`). The speed closes three percent of the gap to the speed asked for each
+   tick; the speed asked for is the stick's length times 1.85185 (2.5 with the boost), and the slope under the skater changes it:
+   from 3 degrees uphill it falls by up to 1.38889 at 35 degrees and turns backwards beyond, downhill it rises by up to 5.55556.
+   The speed is never over 4.62963.
+3. The step. The skater goes ahead by its speed along the ground it stands on (the step is turned to lie in the surface: the
+   ground normal gives a turn about the side axis and one about the front axis). A ray from five above to five below the new
+   place finds the ground there, and the skater is put on it. A kerb under five high is climbed that way; a ground that is not
+   there makes the skater fall.
+4. Two spheres of radius 3, at the heights of the body (3.5 and 8.4 for most characters), are pushed out of the walls and
+   ceilings they overlap. The speed is not lost in that: the skater goes along a wall at the speed it had.
+
+What a wall does depends on how the skater met it, measured against the line of the wall.
+
+* Within 45 degrees of it the heading is turned along the wall.
+* Over 45 degrees (nearly face on) and at ordinary speed, nothing more than the push; with the stick let go it brakes (`+0x5B4`).
+* Over 2.3148 a tick (the boost, a downhill) and between 45 and 60 degrees, the heading is turned along the wall and nine
+  tenths of the speed is lost, and the skater is tired for as long as the motion lasts. Face on, it turns to face the wall and is
+  thrown back: the speed reversed, brought to nothing in 18 ticks, the skater down for as long as the motion plays.
+
+## In the air
+
+A jump lifts 17 units: the rise is 18 ticks, the speed at the start 18 steps of 17/171 and one step less each tick. Letting go
+of the button after the sixth tick stops the rise there, which makes the shortest jump 9.2 units. The fall has the same step; with
+the button let go it is twice as strong. After 17 units of fall from the highest point the fall starts again from 1.789 a tick,
+and over 56 units it is a long fall. The fastest fall is 5.5556 a tick.
+
+The take-off multiplies the speed by 1.333 (to 3.333 at most), keeps it at least 0.463 with the stick held and turns the heading
+up to 30 degrees towards the stick. In the air the speed is kept; the stick turns the skater a degree a tick towards where
+it points and keeps the speed from dropping under 0.463, and pulled against the way of travel it takes 0.0617 a tick off.
+Leaving a slope going up carries the slope's angle into the flight for the first 18 ticks (a ramp throws the skater along its
+surface).
+
+Coming down, a ray from five above the feet to the feet finds the ground, the speed loses a third (it is multiplied by 0.642, not
+under 0.463), and the height fallen from the highest point says how hard the landing is: under 5 none, 5 to 20 motion 70, 20 to 40
+motion 67, over 40 motion 64.
+
+## The camera
+
+The camera of free skating keeps a line to the skater and does not rotate by itself: it keeps the eye on the line from the skater
+it already has, never nearer than 30 units nor further than 43 (so it trails the skater's path and swings round behind it as it
+turns), 18 units above the ground the skater last stood on (it does not follow a jump up), and looks at the point 43 units on from
+the eye along that line, 14 above the ground, or at the skater when that is higher. The picture is a third of the way a tick (0.3)
+from where it was to the camera's view. Something in the way, found with a ray from 10 above the skater to the eye, stands the
+eye 4 in front of it. The look keys (`Q`, `E`, the right stick, the mouse with the right button) turn the line about the skater;
+that is the port's own. The field of view, 0x3555 of a turn in the game's camera, is taken as the width of a 4:3 picture
+(75 degrees), a height of 59.7 degrees; the game's special cameras (grind, wall jump, trick) are not carried.
+
+## What the skater is tested against
+
+The ground ray and the spheres are tested against the collision data of the stage (`tools/collision.py`, see
+[formats.md](formats.md#collision)), not against what is drawn. A surface has a mask and a type: the ray (mask `0x81`) sees the
+ground, the spheres of the body see the walls (mask 2; ceilings, type 11, push down), and in the air the surfaces of type 10 are
+walls too. The vehicles of the stage are walls only. A stage with no collision file falls back to the drawn triangles: a surface is
+ground when its normal points up, a wall when it leans less than 45 degrees either way.
+
+## What is not carried
+
+Rails and ledges (the strips of mask 4) and the grind, the wall rides and quarter pipes (type 10 and the lists of the player code
+that pick the surface types), the trick zones, the routes, the pulls of the moving platforms, and the hits of the other objects,
+whose collision shapes are trees of spheres and boxes that the placements of a stage point to.

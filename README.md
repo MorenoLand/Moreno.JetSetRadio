@@ -38,6 +38,8 @@ python tools/skaters.py
 python tools/items.py
 python tools/graffiti.py                      # the pictures that can be sprayed
 python tools/gestures.py "path/to/PC release"   # the spraying gestures (optional)
+python tools/physics.py "path/to/PC release"    # the movement parameters of the skaters
+python tools/collision.py                       # what the skater is tested against in each stage
 python tools/audio.py
 python tools/sosb.py --export
 python tools/pcdata.py "path/to/PC release"      # logos, rating screens, menu art, menu texts (strings.json) and videos (optional)
