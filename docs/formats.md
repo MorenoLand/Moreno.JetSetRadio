@@ -406,6 +406,9 @@ loaded at `0x20AD0000`) are the people of the stages: 17 to 23 object trees of e
 units tall, each with its own face and clothing sheet (128x128). A table in the executable gives the model and the texture
 list for every character type. The trees are in their rest pose; motions and the code that places people were not decoded.
 
+The other blobs are the enemies, a texture pack and after it the models and motions of a kind, loaded at `0x20A00000`. Which tree, which
+motions and which numbers a kind has is in the executable (`tools/enemies.py`).
+
 Not decoded yet: motions, where people are spawned, and the sound bank layouts.
 
 ## Spray cans
@@ -484,7 +487,13 @@ marker, `+0x58` a point on each of the six sides of its volume and `+0xA0` their
 0xB0 byte stroke records with the count at `+0xF8`, `+0xFC` an object tree with the frame of the spot and the triangles of the picture.
 A small spot has no points: it is sprayed in passing.
 The pictures are 16 bit ARGB 4-4-4-4 words without a
-header in `E_GRF.AFS` members 5 to 115: 37 each of 512 x 128, 256 x 128 and 128 x 128 pixels (by member size).
+header in `E_GRF.AFS` members 5 to 115: 37 each of 512 x 128, 256 x 128 and 128 x 128 pixels (by member size). Members 0 to 4 are what
+the rivals have on the walls: 256 x 256, compressed.
+
+`+0x100` points at a second tree of the same shape for the paint, its nodes {words, child, sibling}: a word a vertex, the stroke that
+covers it in the high half and how far into the stroke (0 to 288) in the low half. Stroke 25 is the square of the rivals' mark, which is there from the
+start; the mission's `load` says whose it is. The record of a character has a spot of the same layout at `+0x74`: the piece on the back of
+a rival, whose triangles go with the bones.
 
 ## Missions
 
@@ -497,9 +506,24 @@ An event is 32 bytes, the kind and seven arguments; a list ends with kind 0. The
 | `+0x44` scores | score, events | the score reaches it |
 | `+0x3C` tags | count, district (6: all), events | as many of the counted spots are done |
 | `+0x38` near | 1, number, district, -, on, events | that spot is being sprayed |
-| `+0x40` taken | event, done, -, events | the item of the event is taken |
-| `+0x48`, `+0x4C` | event, -, on, events | the group of the event reports its first or second state |
+| `+0x40` taken | event, done, -, events | the rival the event (kind `0xC`) brought has been sprayed |
+| `+0x48`, `+0x4C` | event, -, on, events | the group of the event woke, or is done (a car at the end of its route) |
 | `+0x50` routes | event, done, events | the route of the event is done |
+
+A set has two more tables for the enemies. `+0x10`, per district, lists the graphs they find their way by: a count, the boxes and a
+4x4 matrix into the space of the boxes (or 0). A box is 44 bytes: low and high corner, middle, count and list of its ways, each the
+number of the next box and the place where they meet. `+0x18` lists the groups the events `2` and `3` bring; a group is a list of squads
+of five words, ended by -1: kind, the test that wakes it, the numbers of the test, a count and the place (position, turn, number of members).
+The tests are 0 the skater inside four corners, 1 ahead of the squad within an angle and a distance, 2 and 3 over a line (3 one way
+only), 4 near it, 5 inside four corners that turn with it. The place of the kinds `0x1A` to `0x1D` is a list of as many records of 28 bytes as
+the count says, position, turn and a number: the first is the post itself, in the others the number is 0 for a guard and else a parked vehicle.
+Kind `0xE` is a car: `count` records of 20 bytes, position, speed and what it does there (1 to 8 slides, 9 and 10 spins, 11 straightens up,
+12 falls, 13 hits a wall, 15 stops). The kinds `8`, `0xA`, `0xD`, `0xF`, `0x18` and `0x20` have a ring of `count` records of 24 bytes:
+position, speed, distance to the next and flags (1 the other way round, 2 fast from here, 4 shooting from here, 8 to rest at, `0x10`
+where they come in), with the number of members in the upper half of the flags of the first. The kinds `0x11` and `0x15` have `count`
+places of 16 bytes, position and turn, they go round. `+0x1C` lists the spots enemies carry, records
+like the spots of a stage in the space of the figure: event `3` brings group `a` with spot `b` on it, and with 1 as its fourth
+word the spot would count for the mission (no mission does that).
 
 One table is looked at in a tick, in a round of nine. Kind `0x11` wins the mission and `0x12` loses it; when the time (`+0xE4`, seconds) is
 over the mission is lost, or won if its type is 2. `+0x64`, `+0x68` and `+0x6C` list, for each district, the spots that count, those the

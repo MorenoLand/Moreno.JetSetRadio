@@ -18,6 +18,8 @@ of pointers to the spots of the district. The missions name a spot by its distri
                   the picture is sprayed (the first three floats are the position)
     +0x0F4  ptr   array of 0xB0 byte records, `count` at +0x0F8 (the strokes)
     +0x0FC  ptr   object tree: the frame of the spot and the triangles the picture is drawn on
+    +0x100  ptr   the paint: a tree of `{list, child, sibling}` beside the object tree. Its lists have a word for each vertex of the
+                  object, `step << 16 | paint`: a vertex is clear before that much of that step is sprayed and covered 32 later
 
 The game's code is `FUN_004a75a0` (copies the record into a task) and the player's tagging state (`FUN_004e4440`), which
 moves the skater to the points one after the other.
@@ -34,6 +36,50 @@ import ninja
 BASE = 0x8CB00000
 TABLES = {"1": 0x2DF310, "2": 0x29B4C8, "3": 0x021D58, "5": 0x00CDB0, "6": 0x0121F8}
 DISTRICTS = 6
+MARK = 25                                 # the step of the paint that is no stroke: what was on the wall before
+
+
+def paint(blob, nodes, tree, lists):
+    """The word of each vertex, [node][place in the vertex list], from the trees at +0xFC and +0x100."""
+    out = {}
+
+    def visit(at, beside):
+        while at:
+            listed, model = blob.u32(beside), blob.u32(at + 4)
+            verts = ninja.parse_vertices(blob, blob.u32(model)) if model else None
+            out[at] = [blob.u32(listed + 4 * i) for i in range(len(verts))] if verts else []
+            visit(blob.u32(at + 0x2C), blob.u32(beside + 4))
+            at, beside = blob.u32(at + 0x30), blob.u32(beside + 8)
+
+    visit(tree, lists)
+    return [out[node.addr] for node, _ in nodes]
+
+
+def corners(prims, worlds, words):
+    """The triangles of a picture, three corners each: [x, y, z, u, v, step, paint, node]."""
+    return [[round(c, 3) for c in ninja.transform_point(worlds[p.owners[i]], p.positions[i])] + [round(c, 4) for c in p.uvs[i]]
+            + [words[p.owners[i]][p.numbers[i]] >> 16, words[p.owners[i]][p.numbers[i]] & 0xFFFF, p.owners[i]] for p in prims for i in p.indices]
+
+
+def read(blob, objs, off, district, number):
+    """The spot at an offset of the blob."""
+    d = blob.data
+    f = lambda o: struct.unpack_from(">f", d, o)[0]
+    level = struct.unpack_from(">I", d, off)[0]
+    a, c1, b, c2, tree = struct.unpack_from(">5I", d, off + 0xEC)
+    spot = {"district": district, "number": number, "level": level, "pos": [f(off + 4 + 4 * k) for k in range(3)], "mask": struct.unpack_from(">I", d, off + 0xE8)[0],
+            "points": [[f(a - blob.base + 0x20 * i + 4 * k) for k in range(3)] for i in range(c1)], "quad": [], "mark": [], "frame": [],
+            "volume": [[f(off + at + 12 * k + 4 * j) for at in (0x58, 0xA0) for j in range(3)] for k in range(6)],
+            "front": [f(off + 0x34 + 4 * j) for j in range(3)], "marker": [f(off + 0x40 + 4 * k) for k in range(6)]}
+    nodes, prims = ninja.read_tree(blob, objs, tree)
+    worlds = ninja.world_matrices(nodes)
+    words = paint(blob, nodes, tree, struct.unpack_from(">I", d, off + 0x100)[0])
+    for p in [p for p in prims if p.indices]:
+        found = corners([p], worlds, words)
+        spot["mark" if found[0][5] == MARK else "quad"] += found
+    world = [corner[:3] for corner in spot["mark"] or spot["quad"]]
+    spot["frame"] = [f(v[k] for v in world) for k in range(3) for f in (min, max)]
+    return spot
 
 
 def find(game, stage):
@@ -43,41 +89,13 @@ def find(game, stage):
     blob = ninja.Blob(d, BASE)
     objs = ninja.find_objects(blob)
 
-    def f(o):
-        return struct.unpack_from(">f", d, o)[0]
-
     def listed(offset):
         while struct.unpack_from(">I", d, offset)[0]:
             yield struct.unpack_from(">I", d, offset)[0] - BASE
             offset += 4
 
-    out = []
     districts = struct.unpack_from(">%dI" % DISTRICTS, d, TABLES[stage])
-    for district, number, off in [(i, n, o) for i, p in enumerate(districts) if p for n, o in enumerate(listed(p - BASE))]:
-        level = struct.unpack_from(">I", d, off)[0]
-        a, c1, b, c2, tree = struct.unpack_from(">5I", d, off + 0xEC)
-        pos = [f(off + 4 + 4 * k) for k in range(3)]
-        mask = struct.unpack_from(">I", d, off + 0xE8)[0]
-        points = [[f(a - BASE + 0x20 * i + 4 * k) for k in range(3)] for i in range(c1)]
-        volume = [[f(off + at + 12 * k + 4 * j) for at in (0x58, 0xA0) for j in range(3)] for k in range(6)]
-        marker = [f(off + 0x40 + 4 * k) for k in range(6)]
-        front = [f(off + 0x34 + 4 * j) for j in range(3)]
-        spot = {"district": district, "number": number, "level": level, "pos": pos, "mask": mask, "points": points,
-                "quad": [], "frame": [], "volume": volume, "front": front,
-                "marker": marker}
-        nodes, prims = ninja.read_tree(blob, objs, tree)
-        worlds = ninja.world_matrices(nodes)
-        prims = [p for p in prims if p.indices]
-        painted = [p for p in prims if p.texture == 1] or prims[:1]
-        for p in prims:
-            world = [ninja.transform_point(worlds[o], v) for v, o in zip(p.positions, p.owners)]
-            if p in painted:
-                # three corners a triangle, with the texture coordinates of the picture (two triangles on a flat wall)
-                spot["quad"] += [[round(c, 2) for c in world[i]] + [round(c, 4) for c in p.uvs[i]] for i in p.indices]
-            else:
-                spot["frame"] = [f(v[k] for v in world) for k in range(3) for f in (min, max)]
-        out.append(spot)
-    return out
+    return [read(blob, objs, off, i, n) for i, p in enumerate(districts) if p for n, off in enumerate(listed(p - BASE))]
 
 
 def main(argv):

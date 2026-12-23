@@ -47,6 +47,9 @@ HULLS = {"1": 0x82D7EA28, "2": 0x82D816B0, "3": 0x82CCFCD0, "5": 0x82C9E7F8, "6"
 # addresses in the executable: the zone list of the stage, its table of neighbours, and the sizes of the groups of blocks
 ZONES = {"1": (0x8F6784, 0x827338, (5, 17, 7, 22, 0, 12)), "2": (0x8F8788, 0x834948, (48, 14, 19, 17, 0, 16)),
          "3": (0x843B8C, 0x847120, (6, 6, 4, 4, 14, 12)), "5": (0x810C9C, 0x814808, (71,)), "6": (0x806154, 0x80B530, (81,))}
+# the doorways that lead to another height (FUN_004B6960): the first of them and how many. A record has the corners of a box, four corners
+# of the quad, its normal and how far who goes through is moved
+DOORS = {"1": (0x8276D8, 4), "2": (0x834CD8, 14), "3": (0x848058, 4), "5": (0, 0), "6": (0, 0)}
 # the hulls of the parked cars by kind, in the program: one table a stage, one hull for every kind of stage 2
 CAR_HULLS = {"1": (0x8F85B0, 18), "2": (0x8FA23C, 1), "3": (0x8456C0, 10), "5": (0x812338, 18), "6": (0x806BA0, 18)}
 # The driving vehicles: how many types, the table of their hulls and the one of the boxes behind them (FUN_0042A2D0)
@@ -159,44 +162,18 @@ def _stage6():
 TYPES = {"1": _stage1(), "2": _stage2(), "3": _stage3(), "5": _stage5(), "6": _stage6()}
 
 
-class Stage:
-    """The prop tables of one stage, read from its archive and the two executables."""
+class Shapes:
+    """The collision trees of a blob of big-endian objects."""
 
-    def __init__(self, stage, game, exe):
-        self.stage = stage
-        name, member = layout.STAGE_ARCHIVES[stage]
-        self.data = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", name)).read(member)
-        self.blob = ninja.Blob(self.data, layout.BLOB_BASE)
-        self.image = open(os.path.join(exe, "image.bin"), "rb").read()
-        self.program = open(os.path.join(exe, "jetsetradio.exe"), "rb").read()
-        self.objects = ninja.find_objects(self.blob)
-        self.places = layout.read(stage, self.image, self.data, families=layout.FAMILIES[stage][-1:], rootless=True)
-        self.places = [p for p in self.places if p.root or TYPES[stage].get(p.id, {}).get("do") == "holder"]
-
-    def program_words(self, address, count, kind="I"):
-        return struct.unpack_from("<%d%s" % (count, kind), self.program, collision.exe_offset(address))
+    def __init__(self, data, base):
+        self.data, self.base = data, base
+        self.blob = ninja.Blob(data, base)
 
     def at(self, address):
         return 0x8C000000 | (address & 0x01FFFFFF)
 
     def words(self, address, form):
-        return struct.unpack_from(">" + form, self.data, self.at(address) - layout.BLOB_BASE)
-
-    def hull(self, kind):
-        """The shapes of a type in the space of the placement: ["box", eight corners], ["ball", centre, radius] and
-        ["mesh", mask, surface type, nine floats a triangle]."""
-        return self.shapes(struct.unpack_from(">I", self.image, HULLS[self.stage] + 4 * kind - 0x82000000)[0])
-
-    def car_hulls(self):
-        return [self.shapes(address) for address in self.program_words(*CAR_HULLS[self.stage])]
-
-    def vehicles(self):
-        """The hull of every type that drives and the box a skater hangs on in: six points, six normals and the place behind the car."""
-        count, hulls, boxes = VEHICLES[self.stage]
-        hulls = self.program_words(hulls, count) if hulls else [0] * count
-        boxes = self.program_words(boxes, count) if boxes else [0] * count
-        return [{"hull": self.shapes(hull) if hull else [], "box": [round(v, 4) for v in self.words(box, "39f")] if box else []}
-                for hull, box in zip(hulls, boxes)]
+        return struct.unpack_from(">" + form, self.data, self.at(address) - self.base)
 
     def shapes(self, address):
         out = []
@@ -224,6 +201,39 @@ class Stage:
             self._shapes(child, m, out)
             address = sibling
 
+
+class Stage(Shapes):
+    """The prop tables of one stage, read from its archive and the two executables."""
+
+    def __init__(self, stage, game, exe):
+        self.stage = stage
+        name, member = layout.STAGE_ARCHIVES[stage]
+        super().__init__(afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", name)).read(member), layout.BLOB_BASE)
+        self.image = open(os.path.join(exe, "image.bin"), "rb").read()
+        self.program = open(os.path.join(exe, "jetsetradio.exe"), "rb").read()
+        self.objects = ninja.find_objects(self.blob)
+        self.places = layout.read(stage, self.image, self.data, families=layout.FAMILIES[stage][-1:], rootless=True)
+        self.places = [p for p in self.places if p.root or TYPES[stage].get(p.id, {}).get("do") == "holder"]
+
+    def program_words(self, address, count, kind="I"):
+        return struct.unpack_from("<%d%s" % (count, kind), self.program, collision.exe_offset(address))
+
+    def hull(self, kind):
+        """The shapes of a type in the space of the placement: ["box", eight corners], ["ball", centre, radius] and
+        ["mesh", mask, surface type, nine floats a triangle]."""
+        return self.shapes(struct.unpack_from(">I", self.image, HULLS[self.stage] + 4 * kind - 0x82000000)[0])
+
+    def car_hulls(self):
+        return [self.shapes(address) for address in self.program_words(*CAR_HULLS[self.stage])]
+
+    def vehicles(self):
+        """The hull of every type that drives and the box a skater hangs on in: six points, six normals and the place behind the car."""
+        count, hulls, boxes = VEHICLES[self.stage]
+        hulls = self.program_words(hulls, count) if hulls else [0] * count
+        boxes = self.program_words(boxes, count) if boxes else [0] * count
+        return [{"hull": self.shapes(hull) if hull else [], "box": [round(v, 4) for v in self.words(box, "39f")] if box else []}
+                for hull, box in zip(hulls, boxes)]
+
     def motion(self, name, nodes):
         """A motion by its address, or by the variable of the program that points to it, baked to one key per frame."""
         address = name if isinstance(name, int) else self.program_words(int(name, 16), 1)[0]
@@ -247,6 +257,11 @@ class Stage:
                 address += 4
             near.append(row)
         return zones, near
+
+    def doors(self):
+        first, count = DOORS[self.stage]
+        rows = [[round(v, 4) for v in self.program_words(first + 0x70 * n, 24, "f")] for n in range(count)]
+        return [[r[:6], r[6:18], r[18:21], r[21:24]] for r in rows]
 
     def holders(self):
         """For each placement the number of the holder whose hull it stands in, or -1."""
@@ -294,7 +309,7 @@ def export(game, exe, out_dir, stage):
     os.makedirs(os.path.join(out_dir, "props"), exist_ok=True)
     with open(os.path.join(out_dir, "props", "stage%s.json" % stage), "w") as f:
         json.dump({"types": {str(k): v for k, v in sorted(kinds.items())}, "places": places, "zones": zones, "near": near,
-                   "groups": list(ZONES[stage][2]), "cars": s.car_hulls(), "vehicles": s.vehicles()}, f,
+                   "groups": list(ZONES[stage][2]), "doors": s.doors(), "cars": s.car_hulls(), "vehicles": s.vehicles()}, f,
                   separators=(",", ":"))
     return len(places), len(kinds), sum(1 for h in held if h >= 0)
 

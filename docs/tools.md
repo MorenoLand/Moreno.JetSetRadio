@@ -111,10 +111,30 @@ pieces for each of the six districts). A block's `set` is the member of `sets` i
 of its ranks, `intro` the camera motion it opens with and `ends` the places of the pose at its end. A heading is the way the skater
 looks turned by half a turn, as in the recorded demonstrations. A set also has its parked `cars` (kind, place, turn), its
 `recordings` (the parts a recorded skater plays, each with its records, how near the player has to be and flags) and the `goals` of a
-lesson (the moves asked for, each with the boxes it has to be made in and the boxes that must not be entered).
+lesson (the moves asked for, each with the boxes it has to be made in and the boxes that must not be entered). The game changes a few records of
+five recordings while it plays them; the tool reads those words from the executable (`--exe`) and writes the recordings corrected.
 
 ```
 python tools/missions.py
+```
+
+## enemies.py
+
+Writes the enemies on foot, those who stand at fixed posts, the vehicles parked there, the car that drives with its smoke, the flyers with the flames of their packs, the captain, and the clouds of the gas: one model per kind with its
+motions (`assets/models/enemies/`) and `assets/enemies.json` with the length of
+every motion, the parts it moves, the numbers a squad goes by and its formations for one to five members.
+
+```
+python tools/enemies.py [--game DIR] [--exe DIR] [--out DIR]
+```
+
+## pits.py
+
+Writes `assets/pits.json`: the boxes in which a falling skater is lost, by stage and district, and the place where it comes back. The
+tables are in the executable, only the first stage has them.
+
+```
+python tools/pits.py [--exe DIR] [--out DIR]
 ```
 
 ## extract.py
@@ -204,9 +224,10 @@ python tools/audio.py                                      # assets/audio/music,
 ## spots.py / graffiti.py
 
 `spots.py` finds the graffiti spots of the stages (their layout is in the header of the tool); `extract.py` writes them to
-`assets/stages.json` (`spots`: district, number, size class, position, the points the skater stands on while spraying, the quad the picture
-is drawn on). `graffiti.py` writes the 111 pictures of `E_GRF.AFS` as PNG files and `assets/graffiti.json`. In a stage,
-the skater presses spray near a spot (`C`, `Z` or the right shoulder button) and the picture appears when the points are done.
+`assets/stages.json` (`spots`: district, number, size class, position, the points the skater stands on while spraying, `quad` the triangles of the
+picture and `mark` those of the rivals' mark, each corner with place, texture coordinates, stroke, paint and object). `graffiti.py` writes the
+111 pictures of `E_GRF.AFS` and the five marks as PNG files and `assets/graffiti.json`. In a stage, the skater presses spray near a spot (`C`, `Z` or the
+right shoulder button) and the picture comes up stroke by stroke.
 
 ## gestures.py
 

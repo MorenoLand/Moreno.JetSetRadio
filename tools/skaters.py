@@ -20,8 +20,8 @@ import ninja
 import play
 import pvr
 import rig
+import spots
 
-FPS = 30.0
 TURN = 2.0 * math.pi / 65536.0
 
 # Character ids, as the garage and the game number them. The names are the English roster of the executable
@@ -69,6 +69,40 @@ def hull(data):
     return [ball for ball in out if ball]
 
 
+def points(data):
+    """The named points of the figure, from the lists at +8 of the objects of the same tree: by number [object, x, y, z]."""
+    def u32(at):
+        return struct.unpack_from(">I", data, at)[0]
+    out, seen = {}, [0]
+
+    def visit(at):
+        while at:
+            held, number = u32(at + 8), seen[0]
+            seen[0] += 1
+            for i in range(u32(held + 4) if held else 0):
+                *place, name = struct.unpack_from(">3fI", data, u32(held) + 16 * i)
+                out[name] = [number] + [round(v, 4) for v in place]
+            visit(u32(at + 0x3C))
+            at = u32(at + 0x40)
+
+    visit(u32(u32(8) + 0x6C))
+    return [out[name] for name in sorted(out)]
+
+
+def back(character):
+    """The place on the back a rival is sprayed at, in its own space with the way it looks along z: a point on each of the six sides
+    of the volume to spray from with the normal of the side, where the marker is, and the triangles of the picture with their bones. The record of
+    the character points at it at +0x74; it is laid out like the spots of the stages (spots.py)."""
+    blob = character.blob
+    at = blob.u32(blob.u32(blob.base + 8) + 0x74)
+    f = lambda o, n: [round(v, 4) for v in struct.unpack_from(">%df" % n, blob.data, o - blob.base)]
+    nodes, prims = ninja.read_tree(blob, character.objects, blob.u32(at + 0xFC))
+    worlds = ninja.world_matrices(nodes)
+    quad = spots.corners(prims, worlds, spots.paint(blob, nodes, blob.u32(at + 0xFC), blob.u32(at + 0x100)))
+    return {"volume": [f(at + 0x58 + 12 * k, 3) + f(at + 0xA0 + 12 * k, 3) for k in range(6)], "at": f(at + 0x28, 3),
+            "marker": f(at + 0x40, 6), "quad": quad}
+
+
 def cameras(character):
     """The camera motions of the character, in its own space: the end of a won mission, of a lost one, and three ways a mission
     opens. The record points at them at +0x88; the first word of an entry is a view matrix the keys replace."""
@@ -101,45 +135,11 @@ def export(arc, member, name, out_dir):
 
     order = rig.add_skinned_tree(builder, c.blob, c.objects, c.trees[0], texture_for, name)
     index = {o.addr: node for o, node in order}
-    # a channel a motion leaves out keeps the object's own value; every animation says so, because the player
-    # keeps whatever the previous one set on a joint it does not key
-    rest = []
-    for o, _ in nodes:
-        angles = [0.0] * 3 if o.flags & 0x02 else [a * TURN for a in o.rot]
-        rest.append(((0.0, 0.0, 0.0) if o.flags & 0x01 else tuple(o.pos),
-                     ninja.quaternion(ninja.rotation_matrix(angles, o.flags)),
-                     (1.0, 1.0, 1.0) if o.flags & 0x04 else tuple(o.scale)))
-    for k, m in enumerate(motions):
-        channels = []
-        for n, (o, _) in enumerate(nodes):
-            entry = m.entries[n]
-            node = index[o.addr]
-            if "pos" not in entry:
-                channels.append((node, "translation", [rest[n][0]]))
-            if "ang" not in entry:
-                channels.append((node, "rotation", [rest[n][1]]))
-            if "scl" not in entry:
-                channels.append((node, "scale", [rest[n][2]]))
-            if "pos" in entry:
-                channels.append((node, "translation", [tuple(v) for v in entry["pos"]]))
-            if "ang" in entry:
-                quats = []
-                last = None
-                for a in entry["ang"]:
-                    q = ninja.quaternion(ninja.rotation_matrix([v * TURN for v in a], o.flags))
-                    if last is not None and sum(x * y for x, y in zip(q, last)) < 0:
-                        q = tuple(-x for x in q)
-                    quats.append(q)
-                    last = q
-                channels.append((node, "rotation", quats))
-            if "scl" in entry:
-                channels.append((node, "scale", [tuple(v) for v in entry["scl"]]))
-        if channels:
-            builder.add_animation("m%03d" % k, channels, FPS)
+    rig.add_motions(builder, nodes, motions, index)
     path = os.path.join(out_dir, "models", "skaters", "%s.glb" % name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)
-    return path, len(nodes), len(motions), [m.frames for m in motions], cameras(c)
+    return path, len(nodes), len(motions), [m.frames for m in motions], cameras(c), back(c)
 
 
 def main(argv):
@@ -156,10 +156,10 @@ def main(argv):
         if only is not None and n != only:
             continue
         name = SKATERS[n]
-        path, objects, count, frames, views = export(arc, member, name, out_dir)
+        path, objects, count, frames, views, spot = export(arc, member, name, out_dir)
         print("%-10s member %2d: %d objects, %d motions -> %s" % (name, member, objects, count, path))
         listing.append({"id": n, "name": name, "label": LABELS[n], "file": "models/skaters/%s.glb" % name,
-                        "motions": frames, "hull": hull(arc.read(member)), "cameras": views})
+                        "motions": frames, "hull": hull(arc.read(member)), "points": points(arc.read(member)), "cameras": views, "back": spot})
     if only is None:
         with open(os.path.join(out_dir, "skaters.json"), "w") as f:
             json.dump({"skaters": listing}, f, indent=1)

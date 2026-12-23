@@ -12,6 +12,7 @@ import extract
 import ninja
 
 TURN = 6.283185307179586 / 65536.0
+FPS = 30.0
 
 
 def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=None, rotation=None, style=None):
@@ -73,3 +74,42 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
         skin = builder.skin([n for _, n in order], [ninja.inverse_affine(w) for w in worlds])
         builder.add_node("%s_skin" % name, mesh, None, skin=skin)
     return order
+
+
+def add_motions(builder, nodes, motions, index):
+    """The motions of a tree as animations m000, m001 ...; `index` has the node of every object address."""
+    # a channel a motion leaves out keeps the object's own value; every animation says so, because the player
+    # keeps whatever the previous one set on a joint it does not key
+    rest = []
+    for o, _ in nodes:
+        angles = [0.0] * 3 if o.flags & 0x02 else [a * TURN for a in o.rot]
+        rest.append(((0.0, 0.0, 0.0) if o.flags & 0x01 else tuple(o.pos),
+                     ninja.quaternion(ninja.rotation_matrix(angles, o.flags)),
+                     (1.0, 1.0, 1.0) if o.flags & 0x04 else tuple(o.scale)))
+    for k, m in enumerate(motions):
+        channels = []
+        for n, (o, _) in enumerate(nodes):
+            entry = m.entries[n]
+            node = index[o.addr]
+            if "pos" not in entry:
+                channels.append((node, "translation", [rest[n][0]]))
+            if "ang" not in entry:
+                channels.append((node, "rotation", [rest[n][1]]))
+            if "scl" not in entry:
+                channels.append((node, "scale", [rest[n][2]]))
+            if "pos" in entry:
+                channels.append((node, "translation", [tuple(v) for v in entry["pos"]]))
+            if "ang" in entry:
+                quats = []
+                last = None
+                for a in entry["ang"]:
+                    q = ninja.quaternion(ninja.rotation_matrix([v * TURN for v in a], o.flags))
+                    if last is not None and sum(x * y for x, y in zip(q, last)) < 0:
+                        q = tuple(-x for x in q)
+                    quats.append(q)
+                    last = q
+                channels.append((node, "rotation", quats))
+            if "scl" in entry:
+                channels.append((node, "scale", [tuple(v) for v in entry["scl"]]))
+        if channels:
+            builder.add_animation("m%03d" % k, channels, FPS)

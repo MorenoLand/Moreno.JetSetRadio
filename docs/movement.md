@@ -60,14 +60,26 @@ Coming down, a ray from five above the feet to the feet finds the ground, the sp
 under 0.463), and the height fallen from the highest point says how hard the landing is: under 5 none, 5 to 20 motion 70, 20 to 40
 motion 67, over 40 motion 64.
 
+## Quarter pipes
+
+A jump off the lip of a type 10 ramp goes along the ramp's plane with the part of the velocity that lies in it, and the body stays
+turned as it was on the ramp. While the skater is up, a vertical ray against mask 16 finds the strip that lies under the lip (types 21
+and 22): the skater is put on its middle line and carried along it. Landing on the ramp gives back the vertical speed; any wall ends
+the flight without speed.
+
+## Doorways
+
+Some passages join parts of a stage that lie apart (`doors` in `assets/props/stage<N>.json`, `doorways.gd`): a way through the four
+corners against the normal moves the skater, everything it remembers and the camera by the offset of the record, a tick later.
+
 ## The camera
 
 The camera of free skating keeps a line to the skater and does not rotate by itself: it keeps the eye on the line from the skater
 it already has, never nearer than 30 units nor further than 43 (so it trails the skater's path and swings round behind it as it
 turns), 18 units above the ground the skater last stood on (it does not follow a jump up), and looks at the point 43 units on from
 the eye along that line, 14 above the ground, or at the skater when that is higher. The picture is a third of the way a tick (0.3)
-from where it was to the camera's view. Something in the way, found with a ray from 10 above the skater to the eye, stands the
-eye 4 in front of it. The look keys (`Q`, `E`, the right stick, the mouse with the right button) turn the line about the skater;
+from where it was to the camera's view. Something in the way, found with a ray to the eye from 10 up the figure as it is drawn (it leans with the
+skater), stands the eye 4 in front of it. Every skater has such a camera, seen or not (`chase_camera.gd`): the stick needs it. The look keys (`Q`, `E`, the right stick, the mouse with the right button) turn the line about the skater;
 that is the port's own. The spray button puts the camera behind the skater at once: 30 back, 18 up, looking 14 above the feet. While
 the motion of a small spot plays the picture is taken from 30 out of the wall, at the middle between the spot and the chest, 90
 degrees wide. The field of view, 0x3555 of a turn in the game's camera, is taken as the width of a 4:3 picture
@@ -83,11 +95,22 @@ ground, the spheres of the body see the walls (mask 2; ceilings, type 11, push d
 walls too. The vehicles of the stage are walls only. A stage with no collision file falls back to the drawn triangles: a surface is
 ground when its normal points up, a wall when it leans less than 45 degrees either way.
 
+## Hits, health and pits
+
+What touches the skater is noted at the end of a tick and answered in the next one, once: after it nothing counts for 120 ticks. On the ground
+and in the air the answer goes by the part that was touched (body, arms, legs), the side, whether the skater is faster than 1.389 and
+whether the other is faster than 0.463 units a tick. From the front the body is thrown back, the rest only halves the speed. On a rail or a wall
+any hit takes the skater off and costs nothing. Up to three officers can hang on: held, the skater is slower and loses health every 60 ticks, three
+bring him down until he has struggled free, sooner with the jump button. The gas costs health and tires him for 90 ticks.
+
+In the air over a pit (`tools/pits.py`) the skater sinks for 30 ticks and comes back at the place of the pit.
+
+Leaving a rail or a wall without a jump is a fall of its own: pushed 5 units aside and without speed off a rail that has stopped, 3 units off a wall.
+
 ## What is not carried
 
-Rails and ledges (the strips of mask 4) and the grind, the wall rides and quarter pipes (type 10 and the lists of the player code
-that pick the surface types), the trick zones, the routes, the pulls of the moving platforms, and the hits of the other objects,
-whose collision shapes are trees of spheres and boxes that the placements of a stage point to.
+The routes, the conveyors (type 12), the reverse jump, and the hits of the other objects, whose collision shapes are
+trees of spheres and boxes that the placements of a stage point to.
 
 ## Props
 

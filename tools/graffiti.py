@@ -38,6 +38,12 @@ def export(game, out, pack="E_GRF.AFS"):
             rgba[4 * i + 3] = ((v >> 12) & 15) * 17
         pvr.write_png(os.path.join(folder, "%d.png" % m), w, h, bytes(rgba))
         index["%dx%d" % size].append("graffiti/%d.png" % m)
+    # the first five are what the rivals have on the walls: 256x256, compressed, with the smaller sizes in front
+    index["marks"] = []
+    for m in range(5) if pack == "E_GRF.AFS" else ():
+        w, h, rgba = 256, 256, pvr.decode(pvr.ARGB4444, 4, 256, 256, a.read(m))
+        pvr.write_png(os.path.join(folder, "mark%d.png" % m), w, h, bytes(rgba))
+        index["marks"].append("graffiti/mark%d.png" % m)
     with open(os.path.join(out, "graffiti.json"), "w") as f:
         json.dump(index, f)
     return {k: len(v) for k, v in index.items()}

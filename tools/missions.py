@@ -1,6 +1,6 @@
 """Export the missions: the rules of MISSIONDATA.AFS and the placements of MISSIONSET.AFS.
 
-    python tools/missions.py [--game build/xbla] [--out assets]
+    python tools/missions.py [--game build/xbla] [--exe build/exe] [--out assets]
 
 A member of either archive is a chain of blocks, tagged JMDc (rules) or JMSc (placements). A block of rules names its
 events by lists: records of 32 bytes {kind, seven arguments}, ended by kind 0. Seven tables start such a list when
@@ -21,6 +21,9 @@ import afs
 import demos
 import extract
 import layout
+import ninja
+import spots
+from program import Program
 
 # the spots of each district by number: those that count for the mission, those it leaves out, those with the other marker
 SPOTS = {"counted": 0x64, "absent": 0x68, "marked": 0x6C}
@@ -46,6 +49,9 @@ class Member:
 
     def ints(self, at, count=1):
         return struct.unpack_from("%s%di" % (self.order, count), self.raw, at)
+
+    def halves(self, at, count=1):
+        return struct.unpack_from("%s%dH" % (self.order, count), self.raw, at)
 
     def floats(self, at, count):
         return [round(v, 4) for v in struct.unpack_from("%s%df" % (self.order, count), self.raw, at)]
@@ -153,9 +159,71 @@ def placements(member, at):
             place = member.floats(p + 4, 3)
             turn = [round(v, 5) for v in extract._quat(layout.matrix(place, member.ints(p + 16, 3)))]
             block["cars"].append([member.ints(p)[0]] + place + turn)
+    block["zones"] = districts_of(member, at + 0x10)
+    block["groups"] = [group(member, p) for p in member.pointers(member.words(at + 0x18)[0])]
+    # the spots the enemies carry (event 3), one after the other
+    marks = [p for p in member.pointers(member.words(at + 0x1C)[0])] if member.order == ">" else []
+    if marks:
+        blob = ninja.Blob(member.raw, member.base)
+        objects = ninja.find_objects(blob)
+        block["marks"] = [spots.read(blob, objects, p, -1, n) for n, p in enumerate(marks)]
     block["recordings"] = [recording(member, p) for p in member.pointers(member.words(at + 0x44)[0])]
     block["goals"] = goals(member, member.at(member.words(at + 0x48)[0]))
     return block
+
+
+def districts_of(member, at):
+    """The zone graphs of every district: boxes with their middle and the crossings to their neighbours."""
+    table = member.at(member.words(at)[0])
+    return [[zones(member, p) for p in member.pointers(d)] for d in (member.words(table, DISTRICTS) if table is not None else [])]
+
+
+def zones(member, at):
+    count, first, matrix = member.words(at, 3)
+    first, matrix, boxes = member.at(first), member.at(matrix), []
+    for box in range(first, first + 0x2C * count, 0x2C):
+        links, start = member.words(box + 0x24, 2)
+        start = member.at(start)
+        ways = [member.ints(p) + tuple(member.floats(p + 4, 3)) for p in range(start, start + 16 * links, 16)] if start is not None else []
+        boxes.append({"box": member.floats(box, 6), "middle": member.floats(box + 0x18, 3), "ways": [w for w in ways if 0 <= w[0] < count]})
+    return {"boxes": boxes, "matrix": member.floats(matrix, 16) if matrix is not None else []}
+
+
+ROUTED = (8, 0xA, 0xD, 0xF, 0x18, 0x20)       # the kinds that go from record to record
+POSTED = (0x1A, 0x1B, 0x1C, 0x1D)             # the kinds that stand at fixed places
+ROUNDS = (0x11, 0x15)                         # the kinds that go from one place to the next (FUN_005076E0)
+WAKE = {0: 8, 2: 4, 3: 4, 4: 1, 5: 8}          # numbers of the area of each test that wakes a squad (0x90A1F4)
+
+
+def group(member, at):
+    """The squads of one group of enemies: kind, the test that wakes them with its numbers, how many they are and where they stand."""
+    out = []
+    while member.ints(at)[0] != -1:
+        kind, wake, area, count, place = member.words(at, 5)
+        area, place = member.at(area), member.at(place)
+        near = [] if area is None else [member.ints(area)[0]] + member.floats(area + 4, 1) if wake == 1 else member.floats(area, WAKE[wake])
+        turn = 0 if kind in (0xB, 0xC, 0xE) else 1 if kind in (0x11, 0x15) else 3
+        if kind in ROUTED:
+            # FUN_005075E0: the first record has how many they are, and every one a place, a speed, the way to the next and what is done there
+            records = [member.at(member.words(at + 16)[0]) + 24 * n for n in range(count)]
+            out.append({"kind": kind, "wake": wake, "near": near, "place": member.floats(records[0], 3), "turn": [], "count": member.halves(records[0] + 20, 2)[1],
+                        "path": [member.floats(r, 5) + [member.halves(r + 20, 1)[0]] for r in records]})
+            at += 20
+            continue
+        counted = turn == 3 and kind not in (0x12, 0x13, 0x14, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F)
+        out.append({"kind": kind, "wake": wake, "near": near, "place": member.floats(place, 3) if place is not None else [],
+                    "turn": list(member.ints(place + 12, turn)) if place is not None and turn else [],
+                    "count": count if kind == 0x1F else member.ints(place + 24)[0] if place is not None and counted else 1})
+        if kind == 0xE:
+            out[-1]["route"] = [member.floats(place + 20 * n, 4) + [member.ints(place + 20 * n + 16)[0]] for n in range(count)]
+        if kind in ROUNDS:
+            out[-1]["round"] = [member.floats(place + 16 * n, 3) + [member.ints(place + 16 * n + 12)[0]] for n in range(count)]
+        if kind in POSTED:
+            # the first record is the post itself; each has a place, three angles and a number that is 0 for a guard
+            records = [place + 28 * (n + 1) for n in range(count - 1)]
+            out[-1]["posts"] = [member.floats(p, 3) + [member.ints(p + 12, 3)[1], member.ints(p + 24)[0]] for p in records]
+        at += 20
+    return out
 
 
 def recording(member, at):
@@ -169,6 +237,59 @@ def recording(member, at):
             break
         at += 12
     return parts
+
+
+def corrected(sets, exe):
+    """The records of some rivals are changed by the code that plays them (FUN_004E91C0): a turn is taken off or added to the angle of the
+    stick, or the record is one of three switches, whose cases store a word each and are read from the program. A word is
+    ticks and the bit of the end, buttons, angle, strength."""
+    program = Program(os.path.join(exe, "jetsetradio.exe"))
+
+    def cases(at):
+        first, last, table = -program.i32(at + 7)[0], program.i32(at + 13)[0] & 0xFF, None
+        code = program.data[program.place(at):][:0x20]
+        table = struct.unpack_from("<I", code, code.index(b"\xFF\x24\x85") + 3)[0]
+        found = {}
+        for k in range(last + 1):
+            case = program.data[program.place(program.i32(table + 4 * k)[0] & 0xFFFFFFFF) + 3:][:6]
+            found[first + k] = struct.unpack_from("<I", case, 2)[0].to_bytes(4, "little") if case[0] == 0xC7 else case[2:3]
+        return found
+
+    def put(records, words):
+        for k, word in sorted(words.items()):
+            if k < len(records):
+                records[k][:len(word)] = [word[0] & 0x7F, *word[1:]]
+                if word[0] & 0x80:
+                    del records[k + 1:]
+                    return
+
+    def turn(records, numbers, by):
+        for k in numbers:
+            if k < len(records):
+                records[k][2] = records[k][2] + by & 0xFF
+    for block in sets[0x10]:
+        for slot in block["recordings"]:
+            for part in slot:
+                turn(part[0]["records"], range(800, len(part[0]["records"])), -0x14)
+    for block in sets[7]:
+        for slot in block["recordings"]:
+            if len(slot) > 1:
+                records = slot[1][0]["records"]
+                turn(records, range(0x131, 0x13B), -5)
+                turn(records, range(0x206, 0x20A), 5)
+                put(records, cases(0x4E89F0))
+    for block in sets[0x2A]:
+        for slot in block["recordings"]:
+            for part in slot:
+                records = part[0]["records"]
+                if len(records) > 0x18B:
+                    records[0x18B][2] = 0xFF
+                if len(records) > 0x1A1:
+                    records[0x1A1][0], records[0x1A1][2] = 0xC, 0
+    for block in sets[0x18]:
+        for slot, words in zip(block["recordings"], ({**cases(0x4E8E60), 0x262: b"\x80"}, cases(0x4E8F70))):
+            if len(slot) > 1:
+                put(slot[1][0]["records"], words)
 
 
 def goals(member, at):
@@ -207,6 +328,7 @@ def main(argv):
     root = os.path.join(option("--game", "build/xbla"), "DATA_BE", "JETRADIO")
     data = read(os.path.join(root, "MISSIONDATA.AFS"), DATA, 2, 0xEC, rules)
     sets = read(os.path.join(root, "MISSIONSET.AFS"), SET, 1, 0x50, placements)
+    corrected(sets, option("--exe", "build/exe"))
     with open(os.path.join(option("--out", "assets"), "missions.json"), "w") as f:
         json.dump({"data": data, "sets": sets}, f, separators=(",", ":"))
     blocks = [b for m in sets for b in m]

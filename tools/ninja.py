@@ -112,6 +112,7 @@ class Primitive:
         self.colors = []
         self.indices = []
         self.owners = []        # index of the object that wrote each vertex (read_tree), else None
+        self.numbers = []       # and the place of the vertex in the list of that object
         self.ignore_light = False   # drawn in its own colour whatever the light
         self.ignore_ambient = False
         self.mirror = NO_TEXTURE    # the texture an environment mapped strip reflects
@@ -252,6 +253,7 @@ def _strips(blob, p, t, flags, texture, diffuse, blend, verts, prims):
                 prim.uvs.append((u, v))
                 prim.colors.append(color)
                 prim.owners.append(vert[3] if len(vert) > 3 else None)
+                prim.numbers.append(vert[4] if len(vert) > 4 else None)
 
 
 def _volumes(blob, p, t, verts, prims):
@@ -348,8 +350,8 @@ def read_tree(blob, objs, root):
         verts = parse_vertices(blob, vlist)
         if not verts:
             continue
-        for k, (pos, normal, color) in verts.items():
-            cache[k] = (pos, normal, color, i)
+        for n, (k, (pos, normal, color)) in enumerate(verts.items()):
+            cache[k] = (pos, normal, color, i, n)
         found = {}
         if parse_polygons(blob, plist, cache, found):
             prims.extend(found.values())
