@@ -1,9 +1,7 @@
-# Jet Set Radio
+This is a port of Jet Set Radio (the Xbox 360 arcade release) to Redot / Godot. It reads the game's files from your own copy of the game;
+no game data is included in this repository.
 
 > **WIP:** work in progress, not playable as a game yet.
-
-A port of Jet Set Radio (the Xbox 360 arcade release) to Redot / Godot. It reads the game's files from your own copy of the game;
-no game data is included in this repository.
 
 The front end runs (title, garage, area map, loading) and you can skate around a stage as any of the ten
 characters; missions, tricks and graffiti are not there yet.

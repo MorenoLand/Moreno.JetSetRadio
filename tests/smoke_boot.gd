@@ -6,7 +6,8 @@ extends SceneTree
 func _initialize() -> void:
 	var failed := 0
 	for path in _scripts("res://scripts"):
-		if load(path) == null:
+		var script: Script = load(path)
+		if script == null or not script.can_instantiate():
 			push_error("%s did not load" % path)
 			failed += 1
 	var scene: PackedScene = load("res://scenes/main.tscn")

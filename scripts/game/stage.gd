@@ -37,11 +37,6 @@ const REVERT_MIN := 0.1                # a revert needs this much of the stick (
 const FLUNG_MIN := 0.05                # a stick released below this (DAT_0061D0C0) counts as flung (DAT_00618E48)
 const STICK_FEEL := 0.05               # of the stick the movement code feels (DAT_00619508)
 const STICK_FULL := 0.9                # and this much is a full push (DAT_0061D1C8)
-const ANIM_RATE_MAX := 2.0             # the playback rate of the clips is clamped here (DAT_00618D9C)
-const ANIM_RATE_BURST := 1.3           # and is this while the boost burst runs (DAT_0061D1C4)
-const ANIM_FADE := 0.1                 # a motion change fades over six ticks (step 0.1667, DAT_0061D138)
-const SKATE_SLOTS := [95, 60, 62, 64, 68, 69, 70, 71, 28]   # T1 slots of the animations 0 to 8 (FUN_004EA780)
-const SKATE_MIRROR_SLOT := 66          # T1 slot of the animation 58, the figure turned round (backward skating)
 const HISTORY := 8                     # the stick samples the checks look back on (+0x194, +0x1B8)
 const TIME_LIMIT := 60.0             # the countdown of the HUD
 const CAN_RADIUS := [5.0, 7.5]            # pickup spheres of the small and the large can
@@ -82,7 +77,6 @@ const MOTION_STOP := 16                       # FUN_004ED700 and a landing with 
 const MOTION_FALL_SLOW := 13                  # the skid stop and the landing by the speed: under 0.925926 a frame
 const MOTION_FALL_MEDIUM := 12                # under 1.85185 (+0x28 of the shared block)
 const MOTION_FALL_FAST := 14                  # over it
-const LOOPING_KINDS := [0, 1, 2, 3, 4, 5, 8, 9]     # the handlers that wrap their clip around; 6 and 7 hold its last frame
 const MODE_GROUND := 0                        # the state of the player code: FUN_004EEA60 and its kin
 const MODE_AIR := 1                           # FUN_004E6770, from a take-off or the end of the ground
 const MODE_CRASH := 2                         # FUN_004DACC0, thrown back by a wall
@@ -99,7 +93,6 @@ var _sky: Array = []
 var _zone_nodes: Array = []
 var _body: CharacterBody3D
 var _model: Node3D
-var _player: AnimationPlayer
 var _camera: Camera3D
 var _speed := 0.0
 var _flat := Vector3.ZERO          # horizontal velocity, follows heading * speed with some slip
@@ -157,9 +150,6 @@ var _air_motion := 0                # +0x200
 var _tired := 0                     # +0x5D4: ticks the skater is slowed for after a hit
 var _crash_motion := 0
 var _jump_latch := false            # a press of the button waiting for the tick
-var _hold_motion := 0.0            # seconds of a one-shot motion the port holds the figure for (a landing)
-var _next_gesture := 6.0
-var _since_change := 0.0
 var _hud: Label
 var _blocker := ""                 # what the skater last ran into (shown with F1)
 var _effects: Array = []           # sound test: every effect file, stepped through with , and . (F1)
@@ -200,17 +190,13 @@ var _rail_free := true               # +0x1EC = 0: the ground ray of a skater in
 var _grind_left := 6                 # +0x1E8: ticks of standing still the rail allows
 var _grind_distance := 0.0           # +0x3D4: how far the rail has carried the skater
 var _grind_variant := 0              # +0x1E4
-var _current_motion := -1
 var _debug_motion := -1
 var _debug_clip := -1                  # the port's own: play a slot of the character file straight (--clip=)
-var _clip_current := -1                 # the slot the debug clip handle has running
 var _scripted: Array = []              # the presses of --keys= and the holds of --hold=, on the stage's own ticks
 var _ticks := 0                        # the ticks the stage has run: the times of those presses count in them
-var _motions: Dictionary = {}          # the game's motion table (assets/motions.json)
-var _slots: Array = []                 # frame counts of the animation slots
-var _root_node: Node3D                 # the node every clip turns: the root of the skater model
-var _mirror := false                   # the second half of the motion table, skating backwards (+0x1DC)
 var _motion_goal := 0                  # the motion the physics asks for
+var _anim := SkaterAnimator.new()
+var _shown_heading := 0               # +0x67C: the drawn figure turns to the heading ten degrees a tick
 var _anim_rate := 1.0                  # the factor the acceleration leaves on the clip rate (+0x17C)
 var _braking := false                  # +0x210
 var _brake_accel := 0.0                # +0x20C
@@ -221,20 +207,6 @@ var _skid_latch := false               # +0x228, a skid hop owns the motion
 var _idle_count := 0                   # +0x5C4, in frames
 var _burst := 0                         # +0x10C, frames left of a boost burst
 var _burst_cool := 0                    # +0x110, frames until the next one
-var _boost_blend := 0.0                # +0x5B0, how far into the boost clip
-var _skel: Skeleton3D                  # the bones the clips pose
-var _pose_cache: Dictionary = {}       # slot -> the pose of every frame, sampled once
-var _anim_slot := -1                   # the slot the current motion shows
-var _anim_kind := -1                   # the handler of that motion, -1 for a raw --clip
-var _anim_frame := 0.0                 # +0x5AC: the frame the motion is on
-var _anim_frames := 0                  # the frames of the clip it wraps or holds at
-var _anim_step := 1.0                  # frames the clip advances a tick (+0x17C and the motion rate)
-var _anim_loop := true                 # kinds 0 to 5 wrap their clip, 6 and 7 play a clip that is not looped once
-var _anim_chain: Dictionary = {}       # the second clip of a kind 6 motion, which takes over from the first (+0x604)
-var _fade_from: Dictionary = {}        # the pose a change of motion grows out of
-var _fade_weight := 1.0                # how far into the new motion the fade is
-var _fade_step := 0.0                  # how much of it a tick adds (the motion's scale)
-var _shown_pose: Dictionary = {}       # the pose on the bones, the start of the next fade
 var _stick_angle := 0                  # +0x6E << 8: the stick angle of this tick, the game's units
 var _stick_mag := 0.0                  # +0x6F / 255
 var _stick_target := 0                 # +0x190: camera yaw minus the stick angle
@@ -299,13 +271,9 @@ func _ready() -> void:
 	_model = data.get("skater") as Node3D
 	if _model:
 		_body.add_child(_model)
-		_player = Assets.player_of(_model)
-		_load_motions()
-		_root_node = _root_of(_player)
-		# the clips are sampled and blended by hand, as the game does: the player never advances on its own
-		_skel = _skeleton_of(_model)
-		if _player:
-			_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		_angle_hist.resize(HISTORY)
+		_mag_hist.resize(HISTORY)
+		_anim.setup(_model)
 
 	_camera = Camera3D.new()
 	_camera.near = 0.5
@@ -649,6 +617,7 @@ func _place(at: Vector3, yaw: float) -> void:
 	_reset_motion()
 	_peak = at.y
 	_heading = yaw
+	_shown_heading = _angle_bams(yaw)
 	_start = at
 	_started = true
 	_reset_camera()
@@ -1348,7 +1317,7 @@ func _place_at_point() -> void:
 	_tag["state"] = 0
 	_tag["k"] = 0
 	var start: Array = Assets.json("gestures").get("start", [128])
-	_play_loop(int(start[randi() % start.size()]), 1.0)
+	_motion_goal = int(start[randi() % start.size()])
 
 
 func _gesture_motion(g: int) -> int:
@@ -1396,7 +1365,7 @@ func _gesture() -> int:
 				return 1
 			if _angle_diff(a, cur) <= 0 or _angle_diff(b, cur) >= 0:
 				return 1
-			_play_loop(_gesture_motion(gid), 1.0)
+			_motion_goal = _gesture_motion(gid)
 			_tag["k"] = int(_tag["k"]) + 1
 			if int(_tag["k"]) < count:
 				return 1
@@ -1409,7 +1378,7 @@ func _gesture() -> int:
 		else:
 			if _angle_diff(c, prev) < 0 or _angle_diff(c, cur) > 0:
 				return 0
-		_play_loop(_gesture_motion(gid), 1.0)
+		_motion_goal = _gesture_motion(gid)
 		_tag["state"] = 1
 	elif int(_tag["state"]) != 1:
 		return 1
@@ -1440,7 +1409,6 @@ func _update_tag(delta: float) -> void:
 		_tag["pause"] = float(_tag["pause"]) - delta
 		if float(_tag["pause"]) <= 0.0:
 			_tag = {}
-		_update_camera(delta)
 		return
 	if Input.is_action_just_pressed("jump"):
 		_tag = {}
@@ -1454,18 +1422,16 @@ func _update_tag(delta: float) -> void:
 		if int(sp["next"]) >= (sp["data"]["points"] as Array).size():
 			_finish_tag(sp)
 			_tag = {}
-			_update_camera(delta)
 			return
 		_tag["step"] = int(sp["next"])
 		_place_at_point()
 	elif result == 3:
 		_tag["pause"] = 0.5
-		_play_loop(133, 1.0)
+		_motion_goal = 133
 	if not _tag.is_empty():
 		var st := _stick_game()
 		_tag["prev_angle"] = st.x
 		_tag["prev_mag"] = st.y
-	_update_camera(delta)
 
 
 func _finish_tag(sp: Dictionary) -> void:
@@ -1646,14 +1612,14 @@ func _physics_process(delta: float) -> void:
 	_update_people(delta)
 	if not _tag.is_empty():
 		_update_tag(delta)
+		_animate()
+		_show_orientation()
+		_update_camera(delta)
 		return
-	_since_change += delta
 	# FUN_004CE390, the tick of the player object: the counters run down, a motion that had the movement held ends
 	# with its clip, the stick samples shift along and the new one is read
 	if _tired > 0:
 		_tired -= 1
-	if _skid_latch and _clip_done():
-		_skid_latch = false
 	_angle_hist.push_front(_stick_angle)
 	_mag_hist.push_front(_stick_mag)
 	_angle_hist.resize(HISTORY)
@@ -1680,19 +1646,18 @@ func _physics_process(delta: float) -> void:
 	if _body.global_position.y < _bounds.position.y - 200.0:
 		_body.global_position = _start
 		_reset_motion()
+	_animate()
 	_show_orientation()
-	_animate(delta, _mode == MODE_GROUND)
 	_update_camera(delta)
 	if _trace and (_trace_ticks or Engine.get_physics_frames() % 15 == 0):
 		print("trace ", _body.global_position, " mode ", _mode, " speed ", snappedf(_speed / TICK, 0.001),
 				" vy ", snappedf(_vy, 0.001), " slope ", _slope, " heading ", snappedf(rad_to_deg(_heading), 1.0),
 				" camera ", snappedf(rad_to_deg(_camera_yaw), 1.0), " stick ", _stick_angle, " target ", _stick_target,
-				" motion ", _current_motion, " clip ", ("m%03d" % _anim_slot if _anim_slot >= 0 else "-"),
-				" frame ", snappedf(_anim_frame, 0.1), " lean ", snappedf(_lean, 0.01), " wall ", _wall_ahead,
+				" motion ", _anim.motion, " clip ", _anim.slot, " frame ", snappedf(_anim.frame, 0.1), " lean ", snappedf(_lean, 0.01), " wall ", _wall_ahead,
 				" blocked by ", _blocker)
 	if _hud.visible:
 		_hud.text = "%s   speed %.2f   motion %d   cans %d   at %s\n blocked by: %s\n sound test (, . /): %s\n arrows/WASD move   Shift boost   Space jump   Q E R F camera   Esc back   [ ] step through motions" % [
-				str(data.get("name", "")), _speed / TICK, _current_motion, _can_count, str(_body.global_position.snapped(Vector3.ONE)), _blocker,
+				str(data.get("name", "")), _speed / TICK, _anim.motion, _can_count, str(_body.global_position.snapped(Vector3.ONE)), _blocker,
 				_effect_labels[_effect_index] if _effect_index >= 0 else "-"]
 
 
@@ -2012,7 +1977,7 @@ func _reset_motion() -> void:
 
 
 func _show_orientation() -> void:
-	# FUN_004EB830 turns the drawn figure to the ground a fifth of the way a tick; the heading it takes as it is
+	# FUN_004EB830 turns the drawn figure to the ground a fifth of the way a tick and to the heading by ten degrees at most
 	var target_pitch := 0
 	var target_roll := 0
 	if _mode != MODE_AIR:
@@ -2020,8 +1985,9 @@ func _show_orientation() -> void:
 		target_roll = _tilt_roll
 	_shown_pitch = _wrap_bams(_shown_pitch + _wrap_bams(target_pitch - _shown_pitch) / 5)
 	_shown_roll = _wrap_bams(_shown_roll + _wrap_bams(target_roll - _shown_roll) / 5)
+	_shown_heading = _rotate_bams(_shown_heading, _angle_bams(_heading), 0x71c)
 	_body.basis = Basis(Vector3.RIGHT, _bams_rad(_shown_pitch)) * Basis(Vector3.BACK, _bams_rad(_shown_roll)) \
-			* Basis(Vector3.UP, _heading)
+			* Basis(Vector3.UP, _bams_rad(_shown_heading))
 
 
 # ---- on the ground
@@ -2163,7 +2129,7 @@ func _bump(motion: int) -> void:
 	_motion_goal = motion
 	_skid_latch = true
 	_braking = false
-	_tired = _slot_frames(_motion_slot(motion))
+	_tired = _anim.frames_of(motion)
 	_sfx(_se_fall)
 
 
@@ -2187,7 +2153,6 @@ func _crash(wall: Vector3, pace: float) -> void:
 		_brake_accel = -old / _sf(0xD8)
 		_motion_goal = 82
 	_crash_motion = _motion_goal
-	_play_motion(_motion_goal, true)
 	_sfx(_se_fall)
 
 
@@ -2256,23 +2221,27 @@ func _start_jump(kind: int = JUMP_NORMAL) -> void:
 	_launch_from(_slope)
 	var pace := absf(_speed) / TICK
 	_skid_latch = false
+	var hop := _skid_hop()
 	if kind == JUMP_PIPE:
 		_pipe_launch()
 	elif pace > _cf(0x10C) and not PIPE_TYPES.has(_surface):
 		# the long jump: one of two motions of 48 frames, half of them up and half down
 		_air_motion = 62
-		_motion_goal = [56, 57][randi() % 2]
-		var frames := _slot_frames(_motion_slot(_motion_goal))
+		_motion_goal = [60, 61][randi() % 2] if hop else [56, 57][randi() % 2]
+		var frames: int = _anim.frames_of(_motion_goal)
 		_set_fall(_cf(0xC0), frames >> 1, frames >> 1)
 		_long_jump = true
 		_launch_camera = 6
 		_speed *= float(total) / float(maxi(frames, 1))
-	elif kind != JUMP_WALL and _skid_hop():
-		_air_motion = 17
-		_motion_goal = 17
 	elif kind == JUMP_WALL:
 		_air_motion = 74
-		_motion_goal = 48 if _wall_side else 53
+		_motion_goal = (49 if hop else 48) if _wall_side else (54 if hop else 53)
+	elif GRIND_MOTIONS.has(_motion_goal):
+		_air_motion = _motion_goal + (2 if hop else 1)
+		_motion_goal = _air_motion
+	elif hop:
+		_air_motion = 17
+		_motion_goal = 17
 	else:
 		if pace > 1.38889:
 			_air_motion = 62
@@ -2288,23 +2257,23 @@ func _start_jump(kind: int = JUMP_NORMAL) -> void:
 		_speed = clampf(_cf(0xC8) * _speed, -_cf(0xD0) * TICK, _cf(0xD0) * TICK)
 		if _speed < _cf(0xE8) * TICK and _stick_mag > 0.2:
 			_speed = minf(_speed + _cf(0xE8) * TICK, _cf(0xE8) * TICK)
-	# FUN_004E6CC0: the take-off turn; FUN_004E6DE0 off a wall
-	if kind == JUMP_NORMAL and _stick_mag > 0.5:
-		var off := int(float(_wrap_bams(_angle_bams(_heading) - _stick_target)) * _sf(0x4C))
-		if absi(off) < _si(0x48):
-			var limit := _si(0x44)
-			var turn := off
-			if off > limit:
-				turn = limit
-			elif off < -limit:
-				turn = -limit
-			_set_heading_bams(_angle_bams(_heading) - turn)
+	# FUN_004E6CC0: the take-off turn, FUN_004E6D50 off a rail, FUN_004E6DE0 off a wall
+	if kind == JUMP_NORMAL:
+		_take_off_turn(0x44, 0x48, 0x4C)
+	elif kind == JUMP_RAIL:
+		_take_off_turn(0x50, 0x54, 0x58)
 	elif kind == JUMP_WALL:
 		_wall_jump_turn()
 	_sfx(_se_jump)
 	if _trace:
 		print("trace jump at ", _body.global_position, " kind ", kind, " speed ", snappedf(_speed / TICK, 0.001), " heading ", snappedf(rad_to_deg(_heading), 1.0), " launch ", _launch, " motion ", _motion_goal)
 	_air_move()
+
+
+func _take_off_turn(limit: int, widest: int, part: int) -> void:
+	var off := int(float(_wrap_bams(_angle_bams(_heading) - _stick_target)) * _sf(part))
+	if _stick_mag > 0.5 and absi(off) < _si(widest):
+		_set_heading_bams(_angle_bams(_heading) - clampi(off, -_si(limit), _si(limit)))
 
 
 func _wall_jump_turn() -> void:
@@ -2339,7 +2308,7 @@ func _pipe_launch() -> void:
 	_vy = maxf(along.y, _cf(0xFC))
 	_air_motion = 58 + randi() % 2
 	_motion_goal = _air_motion
-	var frames := _slot_frames(_motion_slot(_air_motion))
+	var frames: int = _anim.frames_of(_air_motion)
 	var half := maxi(frames >> 1, 1)
 	_rise = _vy / float(half)
 	_fall = _rise
@@ -2459,18 +2428,7 @@ func _air_logic() -> void:
 
 func _falling_variant(motion: int) -> int:
 	# the take-off motion gives way to the one with the figure falling: the next number
-	match motion:
-		17:
-			return 18
-		62:
-			return 63
-		65:
-			return 66
-		68:
-			return 69
-		71:
-			return 72
-	return 63
+	return motion + 1 if motion in [17, 24, 28, 32, 36, 40, 44, 49, 54, 65, 68, 71] else 63
 
 
 func _air_move() -> void:
@@ -2647,7 +2605,6 @@ func _move_tick(grounded: bool) -> void:
 					# the stick was thrown right to the side: the hop of motion 15 takes the motion over
 					_motion_goal = MOTION_SKID_HOP
 					_skid_latch = true
-					_hold_motion = 0.0
 				_idle_count = 0
 			else:
 				_brake_tick()
@@ -2819,7 +2776,7 @@ func _accelerate(aim: float, mag: float) -> void:
 func _boost_press(mag: float) -> void:
 	# FUN_004EEA60: a push on the boost button with the stick all the way over starts a burst, unless the last
 	# one is still cooling down (the zones where the boost is off are not carried)
-	if _boost_pressed() and mag > STICK_FULL and not _mirror and _burst_cool == 0 and not _trick_zone():
+	if _boost_pressed() and mag > STICK_FULL and not _anim.mirror and _burst_cool == 0 and not _trick_zone():
 		_burst = BURST_FRAMES
 		_burst_cool = BURST_FRAMES
 
@@ -2842,481 +2799,35 @@ func _trick_zone() -> bool:
 	return false
 
 
-func _load_motions() -> void:
-	# the motion tables of the game, built from the exe by tools/motions.py
-	_motions = Assets.json("motions")
-	_slots = _motions.get("slots", [])
-	_angle_hist.resize(HISTORY)
-	_mag_hist.resize(HISTORY)
-
-
-func _root_of(player: AnimationPlayer) -> Node3D:
-	# the node the clips turn (FUN_00489DF0 is handed it): the target of the rotation tracks, which every clip
-	# of a character file animates
-	if player == null:
-		return null
-	for name in player.get_animation_list():
-		var anim := player.get_animation(name)
-		for i in anim.get_track_count():
-			if anim.track_get_type(i) != Animation.TYPE_ROTATION_3D:
-				continue
-			var link := String(anim.track_get_path(i).get_concatenated_names())
-			var bases: Array[Node] = [player]
-			var base: Node = player.get_node_or_null(player.root_node) if player.root_node else null
-			if base != null:
-				bases.push_front(base)
-			bases.append(player.get_parent())
-			for b in bases:
-				var node: Node = b.get_node_or_null(link) if b != null else null
-				if node is Node3D:
-					return node
-	return null
-
-
-func _skeleton_of(node: Node) -> Skeleton3D:
-	# the bones the clips pose. A character file holds one skeleton under its root
-	if node is Skeleton3D:
-		return node
-	for child in node.get_children():
-		var found := _skeleton_of(child)
-		if found:
-			return found
-	return null
-
-
-func _motion_def(motion: int) -> Dictionary:
-	# FUN_004EC7A0: the record of a motion. Skating backwards the second half of the table is read (the motions
-	# there have the figure turned and the feet the other way round, +0x1DC)
-	var list: Array = _motions.get("motions", [])
-	if motion < 0 or motion >= list.size():
-		return {}
-	return list[motion]["alternate_def"] if _mirror else list[motion]["normal_def"]
-
-
-func _motion_slot(motion: int) -> int:
-	# FUN_004EC7D0 picks the slot of the character file out of the record (the second column of the animation
-	# table, used by a skater without energy, is not carried)
-	var def := _motion_def(motion)
-	return int(def.get("slot", -1))
-
-
-func _slot_frames(slot: int) -> int:
-	# the frames the clip of a slot holds (assets/motions.json, from the game's own table)
-	if slot < 0 or slot >= _slots.size():
-		return 0
-	return int(_slots[slot].get("frames", 0))
-
-
-func _motion_name(motion: int) -> String:
-	if _player == null:
-		return ""
-	var slot := _motion_slot(motion)
-	if slot < 0 or slot >= _slots.size() or not _player.has_animation("m%03d" % slot):
-		return ""
-	return "m%03d" % slot
-
-
-func _length_of(motion: int) -> float:
-	# how long the motion takes at the rate of this tick, in seconds: the frames of its clip over the frames a
-	# tick it advances (the game counts the same frames, TICK to the second)
-	var frames := _slot_frames(_motion_slot(motion))
-	var rate := _rate_of(motion)
-	if frames <= 0 or rate <= 0.0:
-		return 0.0
-	return float(frames) / (rate * TICK)
-
-
-func _rate_of(motion: int) -> float:
-	# FUN_004EB830: how far a clip advances a tick. Kinds 3 and 4 are the two skating ones: the rate of the
-	# record times the factor the acceleration leaves (+0x17C), leaning into a turn on the boost clip, and a
-	# boost burst (1.3), a trick zone or the clamp of two over it
-	var def := _motion_def(motion)
-	if def.is_empty():
-		return 1.0
-	var kind := int(def.get("kind", 0))
-	var rate := float(def.get("rate", 1.0))
-	if kind == 8 or kind == 9:
-		# FUN_004EB150: the clip of the stairs goes by the speed once it is over 0.463 a tick
-		var pace := absf(_speed) / TICK
-		return pace * 2.16 if pace >= 0.462963 else 1.0
-	if kind != 3 and kind != 4:
-		return rate
-	if kind == 4 and absf(_lean) >= 0.1:
-		rate = (absf(_lean) + 1.0) * rate
-	else:
-		rate = rate * _anim_rate
-	if _burst > 0:
-		return ANIM_RATE_BURST
-	if _trick_zone():
-		return ANIM_RATE_MAX
-	return minf(rate, ANIM_RATE_MAX)
-
-
-func _blend_pair(a: int, b: int) -> bool:
-	# the two halves of the skating blend: the boost clip changes over without a fade
-	return (a == MOTION_SKATE and b == MOTION_BOOST) or (a == MOTION_BOOST and b == MOTION_SKATE)
-
-
 func _clip_done() -> bool:
-	# +0x5BC: a motion whose handler holds the last frame of its clip has arrived there (FUN_00489DF0 reports it)
-	if _anim_slot < 0:
-		return true
-	if _anim_loop or not _anim_chain.is_empty():
-		return false
-	return _anim_frame >= float(maxi(_anim_frames - 1, 0))
+	return _anim.ended
 
 
-func _fold_root() -> void:
-	# FUN_004EB830: the angle a clip has turned the figure by is folded into the heading, so that a change of
-	# motion does not snap it round, and the clip's own root angle starts over from the heading
-	if _root_node == null:
+func _animate() -> void:
+	# the figure of the motion the movement asked for (SkaterAnimator); the turn of a motion that is left goes into the
+	# heading, and one that comes in turned round sends the skater the other way
+	if _model == null:
 		return
-	var yaw := _root_node.rotation.y
-	if absf(yaw) < 0.0001:
-		return
-	_heading = wrapf(_heading + yaw + (PI if _mirror else 0.0), -PI, PI)
-	_root_node.rotation.y = PI if _mirror else 0.0
-
-
-func _leave_motion(next: int) -> void:
-	# FUN_004EB830: a change of motion folds the clip being left into the heading and keeps the mirror of the
-	# motion table (+0x1DC) up to date: the bit 8 of the motion left and the bit 4 of the new one set it, the
-	# bit 0x20 of the one left and the bit 0x10 of the new one clear it
-	var prev := _motion_def(_current_motion)
-	var incoming := _motion_def(next)
-	if prev.is_empty() or incoming.is_empty():
-		return
-	var prev_flags := int(prev.get("flags", 0))
-	var next_flags := int(incoming.get("flags", 0))
-	if (prev_flags & 2) != 0 and not ((prev_flags & 1) != 0 and next == MOTION_SKID_HOP) \
-			and int(incoming.get("kind", 0)) != 7:
-		_fold_root()
-	if (next_flags & 0x40) != 0:
-		# a motion that turns the skater right round on its way in: the fold takes half a turn too and sends
-		# the skater the other way
-		_fold_root()
-		_speed = -_speed
-		_brake_accel = -_brake_accel
-	if next == 17:
-		return
-	if (prev_flags & 8) != 0:
-		_mirror = true
-	elif (prev_flags & 0x20) != 0:
-		_mirror = false
-	if (next_flags & 4) != 0:
-		_mirror = true
-	elif (next_flags & 0x10) != 0:
-		_mirror = false
-
-
-func _play_clip(slot: int) -> void:
-	# the port's own handle for looking at one clip of the character file by its slot (--clip=, the [ and ]
-	# keys step through them with F1): the clips of a slot are the game's numbering of the animation list
-	if _skel == null or _player == null or slot == _clip_current:
-		return
-	var name := "m%03d" % slot
-	if not _player.has_animation(name):
-		return
-	_clip_current = slot
-	_anim_kind = -1
-	_anim_slot = slot
-	_anim_frames = _slot_frames(slot)
-	_anim_frame = 0.0
-	_anim_loop = true
-	_anim_step = 1.0
-	_fade_from = {}
-	_fade_weight = 1.0
-
-
-func _play_motion(motion: int, restart: bool = false) -> void:
-	# a motion of the game's list: the slot it plays, whether its clip wraps around or holds its last frame (the
-	# kinds of FUN_00489DF0), and how fast it advances. The clips themselves are sampled by hand (FUN_0048DEE0)
-	if _skel == null or _player == null:
-		return
-	var def := _motion_def(motion)
-	if def.is_empty():
-		return
-	var slot := _motion_slot(motion)
-	if slot < 0 or not _player.has_animation("m%03d" % slot):
-		return
-	if motion == _current_motion and not restart:
-		# the same motion keeps its frame; only the rate of it follows the speed
-		_anim_step = _rate_of(motion)
-		return
-	var previous := _current_motion
-	if previous >= 0:
-		_leave_motion(motion)
-	var kind := int(def.get("kind", 0))
-	# a change of motion grows out of the pose that was on the bones over the step the motion carries; the two
-	# halves of the skating blend cut over instead
-	if _anim_slot >= 0 and not _shown_pose.is_empty() and not _blend_pair(previous, motion):
-		_fade_from = _shown_pose
-		_fade_weight = 0.0
-	else:
-		_fade_from = {}
-		_fade_weight = 1.0
-	_fade_step = float(def.get("scale", 1.0 / 6.0))
-	_current_motion = motion
-	_anim_kind = kind
-	_anim_slot = slot
-	_anim_frames = _slot_frames(slot)
-	_anim_frame = 0.0
-	_anim_loop = kind in LOOPING_KINDS
-	_anim_chain = {}
-	if kind == 6:
-		# FUN_004EB3A0: the first clip plays once or round and round by the flag of its animation (+8 of the animation
-		# table is 1 for a clip that plays once); a second clip, when the motion names one, grows out of the end of the
-		# first over `blend_step` a tick and then plays the same way
-		_anim_loop = int(def.get("once", 1)) == 0
-		var slot_b := int(def.get("slot_b", -1))
-		if not _anim_loop and slot_b >= 0 and _player.has_animation("m%03d" % slot_b):
-			_anim_chain = {"slot": slot_b, "once": int(def.get("once_b", 1)), "step": float(def.get("blend_step", 1.0))}
-	_anim_step = _rate_of(motion)
-	# FUN_004EB830 sets the weight of the boost overlay on the way into the two skating motions: one on the
-	# boost, none on the plain skate
-	if kind == 4:
-		_boost_blend = 1.0
-	elif kind == 3:
-		_boost_blend = 0.0
-	_since_change = 0.0
-
-
-func _play_once(motion: int, _speed: float) -> void:
-	# for the motions no part of the state machine asks for (a landing, a knock-down): the figure is held until
-	# the clip is done. What the code itself waits for is the event +0x5BC
-	_play_motion(motion, true)
-	_hold_motion = _length_of(motion)
-
-
-func _play_loop(motion: int, _speed: float) -> void:
-	_play_motion(motion)
-
-
-func _play_hold(motion: int) -> void:
-	_play_motion(motion)
-
-
-func _anim_tick() -> void:
-	# one tick of the game's frame clock: the clip advances by the rate, the layers are sampled at the frame it
-	# lands on and the pose is written on the bones (FUN_00489DF0, FUN_004EA780, FUN_004EB830)
-	if _skel == null or _anim_slot < 0:
-		return
-	_anim_frame += _anim_step
-	if _anim_frames > 0:
-		if _anim_loop:
-			_anim_frame = fposmod(_anim_frame, float(_anim_frames))
-		else:
-			_anim_frame = minf(_anim_frame, float(_anim_frames - 1))
-			if not _anim_chain.is_empty() and _anim_frame >= float(_anim_frames - 1):
-				# the first clip is over: the second one starts, faded in from where the first stopped
-				var chain := _anim_chain
-				_anim_chain = {}
-				if not _shown_pose.is_empty():
-					_fade_from = _shown_pose
-					_fade_weight = 0.0
-					_fade_step = clampf(float(chain["step"]), 0.01, 1.0)
-				_anim_slot = int(chain["slot"])
-				_anim_frames = _slot_frames(_anim_slot)
-				_anim_frame = 0.0
-				_anim_loop = int(chain["once"]) == 0
-	var pose: Dictionary
-	if _anim_kind == 3 or _anim_kind == 4:
-		pose = _skate_pose(_anim_frame)
-	elif _anim_kind == -1:
-		pose = _pose_at(_anim_slot, _anim_frame)
-	if pose.is_empty():
-		return
-	if not _fade_from.is_empty() and _fade_weight < 1.0:
-		# FUN_0048DEE0: the old pose held in +0x590 grows into the new one over the motion's scale
-		pose = _blend_pose(_fade_from, pose, _fade_weight)
-		_fade_weight = minf(1.0, _fade_weight + _fade_step)
-	_shown_pose = pose
-	_apply_pose(pose)
-
-
-func _pose_at(slot: int, frame: float) -> Dictionary:
-	# the pose of a clip at a fractional frame: the game's blend of two frames (FUN_004898B0, FUN_0048DEE0)
-	var frames := _slot_frames(slot)
-	if frames <= 0:
-		return {}
-	var last := frames - 1
-	var f := clampf(frame, 0.0, float(last))
-	var first := int(floor(f))
-	var weight := f - float(first)
-	var a := _slot_frame(slot, first)
-	if weight < 0.0001 or first >= last:
-		return a
-	return _blend_pose(a, _slot_frame(slot, mini(first + 1, last)), weight)
-
-
-func _slot_frame(slot: int, frame: int) -> Dictionary:
-	# the sampled poses of a slot, made the first time one of its frames is asked for
-	var poses: Array = _pose_cache.get(slot, [])
-	if poses.is_empty():
-		poses = _sample_slot(slot)
-		_pose_cache[slot] = poses
-	if poses.is_empty():
-		return {}
-	return poses[clampi(frame, 0, poses.size() - 1)]
-
-
-func _sample_slot(slot: int) -> Array:
-	# every frame of a clip, read off the skeleton once. The clips are 30 frames a second, the table of the game
-	# gives their count
-	var name := "m%03d" % slot
-	if _player == null or _skel == null or not _player.has_animation(name):
-		return []
-	var frames := _slot_frames(slot)
-	if frames <= 0:
-		frames = maxi(1, int(round(_player.get_animation(name).length * 30.0)))
-	var poses: Array = []
-	_player.stop()
-	_player.get_animation(name).loop_mode = Animation.LOOP_NONE
-	_player.speed_scale = 1.0
-	_skel.reset_bone_poses()
-	_player.play(name, 0.0)
-	for i in frames:
-		_player.seek(float(i) / 30.0, true)
-		poses.append(_read_pose())
-	_player.stop()
-	return poses
-
-
-func _read_pose() -> Dictionary:
-	var count := _skel.get_bone_count()
-	var pos := PackedVector3Array()
-	var rot: Array[Quaternion] = []
-	var scl := PackedVector3Array()
-	pos.resize(count)
-	rot.resize(count)
-	scl.resize(count)
-	for i in count:
-		pos[i] = _skel.get_bone_pose_position(i)
-		rot[i] = _skel.get_bone_pose_rotation(i)
-		scl[i] = _skel.get_bone_pose_scale(i)
-	return {"pos": pos, "rot": rot, "scl": scl}
-
-
-func _apply_pose(pose: Dictionary) -> void:
-	if _skel == null or pose.is_empty():
-		return
-	var pos: PackedVector3Array = pose["pos"]
-	var rot: Array[Quaternion] = pose["rot"]
-	var scl: PackedVector3Array = pose["scl"]
-	for i in mini(_skel.get_bone_count(), pos.size()):
-		_skel.set_bone_pose_position(i, pos[i])
-		_skel.set_bone_pose_rotation(i, rot[i])
-		_skel.set_bone_pose_scale(i, scl[i])
-
-
-func _blend_pose(a: Dictionary, b: Dictionary, weight: float) -> Dictionary:
-	# FUN_0048DEE0: a pose between two others, bone by bone
-	if a.is_empty():
-		return b
-	if b.is_empty():
-		return a
-	var w := clampf(weight, 0.0, 1.0)
-	if w <= 0.0:
-		return a
-	if w >= 1.0:
-		return b
-	var pa: PackedVector3Array = a["pos"]
-	var ra: Array[Quaternion] = a["rot"]
-	var sa: PackedVector3Array = a["scl"]
-	var pb: PackedVector3Array = b["pos"]
-	var rb: Array[Quaternion] = b["rot"]
-	var sb: PackedVector3Array = b["scl"]
-	var count := mini(pa.size(), pb.size())
-	count = mini(count, mini(ra.size(), rb.size()))
-	count = mini(count, mini(sa.size(), sb.size()))
-	var pos := PackedVector3Array()
-	var rot: Array[Quaternion] = []
-	var scl := PackedVector3Array()
-	pos.resize(count)
-	rot.resize(count)
-	scl.resize(count)
-	for i in count:
-		pos[i] = pa[i].lerp(pb[i], w)
-		rot[i] = ra[i].slerp(rb[i], w)
-		scl[i] = sa[i].lerp(sb[i], w)
-	return {"pos": pos, "rot": rot, "scl": scl}
-
-
-func _skate_pose(frame: float) -> Dictionary:
-	# FUN_004EA780: the skating layers. The base walks 0 to 1 to 2 to 3 by the speed; the strides walk 4 to 5 and
-	# 6 to 7 over the same bands; the lean picks the side of the strides and walks the whole layer into it with
-	# weight |lean|; the boost overlay 8 covers the result while the boost clip is on
-	var speed := _speed / TICK
-	var base_a := 0
-	var base_b := 0
-	var base_w := 0.0
-	if speed >= 2.314815:
-		base_a = 3
-		base_b = 3
-	elif speed >= 1.851852:
-		base_a = 2
-		base_b = 3
-		base_w = (speed - 1.851852) * 2.16
-	elif speed >= 0.925926:
-		base_a = 1
-		base_b = 2
-		base_w = (speed - 0.925926) * 1.08
-	elif speed >= 0.462963:
-		base_a = 0
-		base_b = 1
-		base_w = (speed - 0.462963) * 2.16
-	var base := _blend_pose(_pose_at(SKATE_SLOTS[base_a], frame), _pose_at(SKATE_SLOTS[base_b], frame),
-			clampf(base_w, 0.0, 1.0))
-	var pose: Dictionary
-	if _mirror:
-		# animation 58 alone: the figure is turned round
-		pose = _pose_at(SKATE_MIRROR_SLOT, frame)
-	else:
-		var stride_a := 4
-		var stride_b := 4
-		var other_a := 6
-		var other_b := 6
-		var stride_w := 0.0
-		if speed >= 1.851852:
-			stride_a = 5
-			stride_b = 5
-			other_a = 7
-			other_b = 7
-		elif speed >= 0.925926:
-			stride_b = 5
-			other_b = 7
-			stride_w = clampf((speed - 0.925926) * 1.08, 0.0, 1.0)
-		var left := _blend_pose(_pose_at(SKATE_SLOTS[stride_a], frame),
-				_pose_at(SKATE_SLOTS[stride_b], frame), stride_w)
-		var right := _blend_pose(_pose_at(SKATE_SLOTS[other_a], frame),
-				_pose_at(SKATE_SLOTS[other_b], frame), stride_w)
-		var stride := left if _lean < 0.0 else right
-		pose = _blend_pose(base, stride, clampf(absf(_lean), 0.0, 1.0))
-	if _boost_blend > 0.0:
-		pose = _blend_pose(pose, _pose_at(SKATE_SLOTS[8], frame), clampf(_boost_blend, 0.0, 1.0))
-	return pose
-
-
-func _animate(delta: float, _grounded: bool) -> void:
-	# the clip of the motion the movement asked for, at the rate the game's own handlers give it
-	if _skel == null:
-		return
+	_anim.pace = _speed / TICK
+	_anim.lean = _lean
+	_anim.slope = _slope
+	_anim.off_downhill = absi(_wrap_bams(_angle_bams(_heading) - _angle_bams(_downhill)))
+	_anim.burst = _burst > 0
+	_anim.rate_factor = _anim_rate
+	_anim.trick = _trick_zone()
 	if _debug_clip >= 0:
-		_play_clip(_debug_clip)
-		_anim_tick()
-		return
-	if _debug_motion >= 0:
-		_play_motion(_debug_motion)
-		_anim_tick()
-		return
-	_hold_motion = maxf(_hold_motion - delta, 0.0)
-	if _hold_motion <= 0.0:
-		_play_motion(_motion_goal)
-	_anim_tick()
-
-
-func _is_gesture(_motion: int) -> bool:
-	return false
+		_anim.play_slot(_debug_clip)
+	else:
+		_anim.play(_debug_motion if _debug_motion >= 0 else _motion_goal)
+		if _anim.turned != 0.0:
+			_heading = wrapf(_heading + _anim.turned, -PI, PI)
+			_shown_heading = _angle_bams(_heading)
+		if _anim.reversed:
+			_speed = -_speed
+			_brake_accel = -_brake_accel
+	_anim.tick()
+	if _skid_latch and _anim.ended:
+		_skid_latch = false
 
 
 func _keep_inside() -> void:
@@ -3486,13 +2997,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_BRACKETRIGHT:
 			if _debug_clip >= 0:
 				_debug_clip += 1
-				_clip_current = -1
 			else:
 				_debug_motion = maxi(_debug_motion, -1) + 1
 		elif event.keycode == KEY_BRACKETLEFT:
 			if _debug_clip >= 0:
 				_debug_clip = maxi(_debug_clip - 1, 0)
-				_clip_current = -1
 			else:
 				_debug_motion = maxi(_debug_motion - 1, -1)
 		elif (event.keycode == KEY_PERIOD or event.keycode == KEY_COMMA) and not _effects.is_empty():
