@@ -7,6 +7,8 @@ signal event(kind: int, values: Array)
 signal ended(won: bool)
 
 const ROUND := 9
+const LESSON := 4                      # a move that was shown has to be made, and the part that shows it
+const WATCH := 6
 const DISTRICTS := 6
 const ALL := 6                         # the group of a tag trigger that counts every district
 const REACH := 1.2                     # of the squared distance from the middle of a line to its farthest corner
@@ -70,6 +72,30 @@ func counts(district: int, number: int) -> bool:
 
 func leaves_out(district: int, number: int) -> bool:
 	return float(number) in rules["absent"][district]
+
+
+## The part of a mission a stage is asked for: --mission=member[,block[,places]] or what the screen before it said; -1 for a stage without rules.
+static func asked(data: Dictionary) -> Array[int]:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--mission="):
+			var given := a.substr(10).split_floats(",", false)
+			return [int(given[0]), int(given[1]) if given.size() > 1 else 0, int(given[2]) if given.size() > 2 else 0]
+	return [int(data.get("mission", -1)), int(data.get("block", 0)), int(data.get("places", 0))]
+
+
+## The recording a part shows, {} when the player skates it. Its "scene" is the character.
+static func shown(part: Array[int]) -> Dictionary:
+	if part[0] < 0:
+		return {}
+	var table: Dictionary = Assets.json("missions")
+	var block: Dictionary = table["data"][part[0]]["blocks"][part[1]]
+	return table["sets"][int(block["set"])][part[2]]["recordings"][0][0][0] if int(block["type"]) == WATCH else {}
+
+
+## A lesson is over (FUN_00438450).
+func lesson(passed: bool) -> void:
+	if not over:
+		run(rules["stage_one"] if passed else rules["stage_two"])
 
 
 func total() -> int:

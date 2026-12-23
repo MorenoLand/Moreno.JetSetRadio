@@ -2,6 +2,7 @@ class_name Recording
 extends Pad
 # A recorded pad (FUN_004E91C0): each record is [ticks it is held on top of one, buttons, angle, length of the stick].
 const JUMP := 1
+const SPRAY := 4
 const BOOST := 8
 
 var over := false
@@ -14,7 +15,7 @@ var _before := 0
 
 func _init(records: Array) -> void:
 	_records = records
-	_left = int(records[0][0]) + 1       # FUN_004E9120: the first tick only takes it up, and the first record is a pad at rest
+	_left = int(records[0][0])           # FUN_004E9120: the first record is the pad at rest it starts from
 
 
 func step() -> void:
@@ -39,6 +40,10 @@ func jump_pressed() -> bool:
 
 func jump_down() -> bool:
 	return _now & JUMP != 0
+
+
+func spray_pressed() -> bool:
+	return _now & SPRAY != 0 and _before & SPRAY == 0
 
 
 func boost_held() -> bool:

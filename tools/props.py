@@ -47,6 +47,8 @@ HULLS = {"1": 0x82D7EA28, "2": 0x82D816B0, "3": 0x82CCFCD0, "5": 0x82C9E7F8, "6"
 # addresses in the executable: the zone list of the stage, its table of neighbours, and the sizes of the groups of blocks
 ZONES = {"1": (0x8F6784, 0x827338, (5, 17, 7, 22, 0, 12)), "2": (0x8F8788, 0x834948, (48, 14, 19, 17, 0, 16)),
          "3": (0x843B8C, 0x847120, (6, 6, 4, 4, 14, 12)), "5": (0x810C9C, 0x814808, (71,)), "6": (0x806154, 0x80B530, (81,))}
+# the hulls of the parked cars by kind, in the program: one table a stage, one hull for every kind of stage 2
+CAR_HULLS = {"1": (0x8F85B0, 18), "2": (0x8FA23C, 1), "3": (0x8456C0, 10), "5": (0x812338, 18), "6": (0x806BA0, 18)}
 RANDOM = [600, 800, 1000]
 THROW_A = {"do": "throw", "gain": 1.0, "up": 0.5, "spin": RANDOM, "random": True, "bounce": "kick", "ticks": 60}
 THROW_B = {"do": "throw", "gain": 0.6, "up": 0.5, "spin": RANDOM, "random": True, "bounce": "flat", "ticks": 30}
@@ -181,7 +183,12 @@ class Stage:
     def hull(self, kind):
         """The shapes of a type in the space of the placement: ["box", eight corners], ["ball", centre, radius] and
         ["mesh", mask, surface type, nine floats a triangle]."""
-        address = struct.unpack_from(">I", self.image, HULLS[self.stage] + 4 * kind - 0x82000000)[0]
+        return self.shapes(struct.unpack_from(">I", self.image, HULLS[self.stage] + 4 * kind - 0x82000000)[0])
+
+    def car_hulls(self):
+        return [self.shapes(address) for address in self.program_words(*CAR_HULLS[self.stage])]
+
+    def shapes(self, address):
         out = []
         self._shapes(address, layout.matrix((0.0, 0.0, 0.0), (0, 0, 0)), out)
         return out
@@ -277,7 +284,7 @@ def export(game, exe, out_dir, stage):
     os.makedirs(os.path.join(out_dir, "props"), exist_ok=True)
     with open(os.path.join(out_dir, "props", "stage%s.json" % stage), "w") as f:
         json.dump({"types": {str(k): v for k, v in sorted(kinds.items())}, "places": places, "zones": zones, "near": near,
-                   "groups": list(ZONES[stage][2])}, f,
+                   "groups": list(ZONES[stage][2]), "cars": s.car_hulls()}, f,
                   separators=(",", ":"))
     return len(places), len(kinds), sum(1 for h in held if h >= 0)
 

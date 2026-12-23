@@ -75,6 +75,9 @@ const JUMP_PIPE := 3                          # 0x4808, off a curved ramp
 var character := 0
 var pad := Pad.new()
 var silent := false
+var goals: Goals                       # what a lesson asks for
+var _ground_ticks := 0                 # +0xF8
+var seen := false                      # the camera that follows has run once: until then its angle reads 0 (FUN_004D1060)
 var waiting := true                      # FUN_004CD550: a skater waits for the camera, and a tick to begin
 var model: Node3D
 var speed := 0.0
@@ -183,11 +186,16 @@ func place(at: Vector3, yaw: float) -> void:
 	heading = yaw
 	shown_heading = angle_bams(yaw)
 	waiting = true
+	seen = false
 
 
 ## One tick of the player object (FUN_004CE390); `view` is the way the camera looks. The counters run down, a motion that had the movement
 ## held ends with its clip, the stick samples shift along and the new one is read.
 func tick(view: float) -> void:
+	if goals:
+		goals.enter(global_position)
+	if mode != MODE_GROUND:
+		_ground_ticks = 0
 	if _tired > 0:
 		_tired -= 1
 	_angle_hist.push_front(stick_target)
@@ -198,7 +206,7 @@ func tick(view: float) -> void:
 	stick_angle = int(stick.x)
 	_stick_mag = stick.y
 	# +0x190: the angle of the stick against the way the camera looks, which the turning aims for
-	stick_target = wrap_bams((0 if waiting else angle_bams(view)) - stick_angle)
+	stick_target = wrap_bams((angle_bams(view) if seen and not waiting else 0) - stick_angle)
 	var press := pad.jump_pressed()
 	match mode if not waiting else MODE_END:
 		MODE_GROUND:
@@ -211,6 +219,7 @@ func tick(view: float) -> void:
 			_grind_tick(press)
 		MODE_WALL:
 			_wall_ride_tick(press)
+	seen = not waiting
 	flat = Vector3(sin(heading), 0.0, cos(heading)) * speed
 	_keep_inside()
 
@@ -375,6 +384,9 @@ func _wall_ride_tick(press: bool) -> void:
 	_ride_left -= 1
 	if _ride_left < 0:
 		ledge_fall(global_position)
+		return
+	if goals:
+		goals.along(Goals.WALL, global_position, speed / TICK)
 
 
 func _wall_ride_move() -> void:
@@ -442,6 +454,8 @@ func _grind_tick(press: bool) -> void:
 		_rail_free = true
 		_start_jump(JUMP_RAIL)
 		return
+	if goals:
+		goals.along(Goals.GRIND, global_position, speed / TICK)
 	_grind_distance += absf(speed) / TICK
 	if _grind_distance > _sf(0x9C):
 		_grind_distance = 0.0
@@ -516,7 +530,7 @@ func _grind_move() -> void:
 		_idle_count = 0
 		return
 	_align_to_rail(hit)
-	var pushed := probe.push_out(global_position, _ground_heights(), _cf(0x11C), tilt * Vector3.UP)
+	var pushed := _push_out(global_position)
 	global_position = pushed["pos"]
 	if not (pushed["walls"] as Array).is_empty():
 		# FUN_004E6600: into a wall it falls with no speed
@@ -528,6 +542,7 @@ func _grind_move() -> void:
 func reset_motion() -> void:
 	# the state of a skater put down on the ground (FUN_004EDF00): standing, the ground under it unknown
 	mode = MODE_GROUND
+	_ground_ticks = 0
 	speed = 0.0
 	flat = Vector3.ZERO
 	vy = 0.0
@@ -570,6 +585,9 @@ func _ground_tick(press: bool) -> void:
 	_ground_move(false)
 	if mode != MODE_GROUND:
 		return
+	_ground_ticks += 1
+	if goals and _ground_ticks == Goals.STAND_TICKS:
+		goals.done(Goals.STAND, global_position)
 	if press:
 		# FUN_004EEA60: on a curved ramp going up at more than 182 of 65536 and over 1.85 a tick the jump is the ramp's own
 		if PIPE_TYPES.has(_surface) and _surface == 10 and slope > _ci(0x108) and speed > _cf(0x104) * TICK:
@@ -605,9 +623,9 @@ func _set_ground(n: Vector3) -> void:
 
 
 func _ground_heights() -> Array:
-	# the heights of the spheres up the body on the ground (+0x144, +0x150, +0x15C)
+	# the heights of the spheres up the body on the ground (+0x144, +0x150); the lowest one (+0x15C) meets fewer walls
 	var list: Array = []
-	for off in [0x144, 0x150, 0x15C]:
+	for off in [0x144, 0x150]:
 		var h := _cf(off)
 		if not list.has(h):
 			list.append(h)
@@ -623,6 +641,13 @@ func _air_heights() -> Array:
 	return list
 
 
+func _push_out(at: Vector3) -> Dictionary:
+	var upright := tilt * Vector3.UP
+	var pushed := probe.push_out(at, _ground_heights(), _cf(0x11C), upright)
+	var low := probe.push_out(pushed["pos"], [_cf(0x15C)], _cf(0x11C), upright, false, true)
+	return {"pos": low["pos"], "walls": pushed["walls"] + low["walls"]}
+
+
 func _ground_move(crashing: bool) -> void:
 	# FUN_004D68A0 and FUN_004D9960: the skater goes ahead by its speed along the ground it stands on, a ray from
 	# five above to five below finds the ground there and the skater is put on it. Nothing under the feet and it falls
@@ -633,8 +658,9 @@ func _ground_move(crashing: bool) -> void:
 	var hit := probe.ground(to + up, to - up)
 	var on: Vector3 = hit["position"] if not hit.is_empty() else to
 	var moved := Vector3(on.x - from.x, 0.0, on.z - from.z)
-	var pushed := probe.push_out(on, _ground_heights(), _cf(0x11C), tilt * Vector3.UP)
-	on = pushed["pos"]
+	# the spheres are where the step ends before the ground is known: one that goes down a kerb passes over it
+	var pushed := _push_out(to)
+	on += (pushed["pos"] as Vector3) - to
 	global_position = on
 	var walls: Array = pushed["walls"]
 	if hit.is_empty():
@@ -838,6 +864,8 @@ func _start_jump(kind: int = JUMP_NORMAL) -> void:
 		_take_off_turn(0x50, 0x54, 0x58)
 	elif kind == JUMP_WALL:
 		_wall_jump_turn()
+	if goals:
+		goals.jump(global_position, _long_jump)
 	_sfx(se_jump)
 	if trace:
 		print("trace jump at ", global_position, " kind ", kind, " speed ", snappedf(speed / TICK, 0.001), " heading ", snappedf(rad_to_deg(heading), 1.0), " launch ", _launch, " motion ", motion_goal)
@@ -1178,6 +1206,8 @@ func _move_tick(grounded: bool) -> void:
 				if (motion_goal == MOTION_FALL_MEDIUM or motion_goal == MOTION_FALL_FAST) and _skid_hop():
 					# the stick was thrown right to the side: the hop of motion 15 takes the motion over
 					motion_goal = MOTION_SKID_HOP
+					if goals:
+						goals.done(Goals.HOP, global_position)
 					_skid_latch = true
 				_idle_count = 0
 			else:
@@ -1246,6 +1276,18 @@ func _lean_step() -> void:
 		lean = maxf(lean - LEAN_STEP, -minf(float(-goal) / LEAN_FULL, 1.0))
 	else:
 		lean = move_toward(lean, 0.0, LEAN_STEP)
+
+
+## The motion of the arms for a small spot, by where it is from the skater (FUN_004CD5B0).
+func spray_motion(at: Vector3) -> int:
+	var to := (tilt * Basis(Vector3.UP, heading)).inverse() * (at - global_position)
+	var side := angle_bams(atan2(-to.x, to.z))
+	var beside := absi(side) > 0x4000 and Vector2(to.x, to.z).length() > 5.0
+	if to.y < 5.0 or to.y > 20.0:
+		return (0xA4 if side > 0 else 0xA3) if beside else (0xA1 if to.y < 5.0 else 0xA2)
+	if absi(side) <= 0x2AAA:
+		return 0xA0
+	return (0xA6 if side < 0x5556 else 0xA4) if side > 0 else (0xA5 if side > -0x5556 else 0xA3)
 
 
 func _revert_check() -> bool:

@@ -60,6 +60,8 @@ var _overlay_ticks := 0
 var _overlay_frame := 0.0
 var _overlay_mix := 0.0
 var _raw := -1
+var _spray := -1                       # the motion of the arms over whatever else plays (+0x294, +0x2B8)
+var _spray_frame := 0.0
 
 
 func setup(model: Node3D) -> void:
@@ -94,6 +96,19 @@ func overlay(anim: int, ticks: int) -> void:
 	_overlay = anim
 	_overlay_ticks = ticks
 	_overlay_frame = 0.0
+
+
+## The motion of a small spot (FUN_004CEFE0), which ends the one that was laid over (FUN_004EA190).
+func spray(anim: int) -> void:
+	_spray = anim
+	_spray_frame = 0.0
+	_overlay = -1
+	_overlay_ticks = 0
+	_overlay_mix = 0.0
+
+
+func spraying() -> bool:
+	return _spray >= 0
 
 
 func play(id: int, turns := true) -> void:
@@ -292,7 +307,12 @@ func _stair_rate() -> float:
 
 
 func _overlaid(pose: Dictionary) -> Dictionary:
-	# the end of FUN_004EB830: a second motion laid over the first for a number of ticks
+	# the end of FUN_004EB830: the arms of a small spot, then a second motion laid over the first for a number of ticks
+	if _spray >= 0:
+		var arms := slot_of(_spray)
+		pose = _covered(pose, arms, _spray_frame)
+		_spray_frame += 1.0
+		_spray = _spray if _spray_frame <= float(_frames(arms) - 1) else -1
 	_overlay_mix = minf(_overlay_mix + FADE, 1.0) if _overlay_ticks > 0 else maxf(_overlay_mix - FADE, 0.0)
 	_overlay_ticks = maxi(_overlay_ticks - 1, 0)
 	if _overlay_mix <= 0.0 or _overlay < 0:

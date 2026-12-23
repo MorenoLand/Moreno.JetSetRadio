@@ -10,6 +10,8 @@ const LAYER_WALL := 2
 const LAYER_SIDE := 1 << 21           # the walls the spheres of the body meet on the ground
 const LAYER_CEILING := 1 << 22        # the ceilings
 const LAYER_AIR_SIDE := 1 << 23       # and the surfaces that are walls to it in the air only
+const LAYER_LOW := 1 << 25            # those the lowest sphere of a skater on the ground meets: kerbs are not among them
+const LOW_TYPES := [1, 4, 18, 55, 56]  # DAT_00900304
 const LAYER_RIDE := 1 << 24           # the walls of type 4, which can be ridden
 const RAY_GROUND := 0x81              # the mask of the ground ray of the skater
 const RAY_CAMERA := 3                 # and of the ray of the camera
@@ -37,7 +39,7 @@ static func layer_of(mask: int, kind: int) -> int:
 	if mask == 2 and kind == 11:
 		return mask | LAYER_CEILING
 	if mask == 2:
-		return mask | LAYER_SIDE | (LAYER_RIDE if kind == 4 else 0)
+		return mask | LAYER_SIDE | (LAYER_RIDE if kind == 4 else 0) | (LAYER_LOW if kind in LOW_TYPES else 0)
 	return mask | LAYER_AIR_SIDE if mask == 1 and kind in [10, 55, 56] else mask
 
 
@@ -68,7 +70,7 @@ func ground(from: Vector3, to: Vector3, mask: int = RAY_GROUND) -> Dictionary:
 	return hit
 
 
-func push_out(at: Vector3, heights: Array, radius: float, up: Vector3 = Vector3.UP, air: bool = false) -> Dictionary:
+func push_out(at: Vector3, heights: Array, radius: float, up: Vector3 = Vector3.UP, air: bool = false, low: bool = false) -> Dictionary:
 	# FUN_004D4950 and FUN_004D42F0: the spheres are pushed out of what they overlap, by the depth and along the way
 	# the surface faces: walls sideways, ceilings down. With the game's collision data the layers say which surface is
 	# which (on the ground the spheres see the walls of mask 2, in the air the surfaces of type 10 as well). Without it
@@ -80,7 +82,7 @@ func push_out(at: Vector3, heights: Array, radius: float, up: Vector3 = Vector3.
 	_query.exclude = [body]
 	var wall_mask := 0xFFFFFFFF
 	if typed:
-		wall_mask = (LAYER_SIDE | LAYER_AIR_SIDE) if air else LAYER_SIDE
+		wall_mask = LAYER_LOW if low else (LAYER_SIDE | LAYER_AIR_SIDE) if air else LAYER_SIDE
 	var pos := at
 	var walls: Array[Vector3] = []
 	var ceiling := false

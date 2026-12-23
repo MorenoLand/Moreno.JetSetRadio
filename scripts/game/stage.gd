@@ -29,6 +29,8 @@ const CAM_CHEST := 10.0                # the point the camera keeps in view from
 const CAM_CLEAR := 4.0                 # the distance the camera stands off a wall that is in the way (DAT_006194F0)
 const CAM_SMOOTH := 0.3                # the picture moves this much of the way to the wanted view a tick (DAT_006196D4)
 const CAM_FOV := 59.7                  # 0x3555 of 65536 is 75 degrees: taken as the width of a 4:3 picture, a height of 59.7
+const SPRAY_OUT := 30.0
+const SPRAY_FOV := 73.7                # 0x4000, 90 degrees across
 const SKY_SCALE := 4.0
 
 const CAMERA_WON := 0                         # the camera motions of a character (assets/skaters.json)
@@ -46,6 +48,7 @@ var _cam_eye := Vector3.ZERO            # +0x88: where the camera wants its eye
 var _cam_look := Vector3.ZERO           # +0xA0: the point it wants to look at
 var _cam_eye_shown := Vector3.ZERO      # +0x7C: where they are on the screen
 var _cam_look_shown := Vector3.ZERO     # +0x94
+var _sprayed := {}                     # the small spot whose motion is playing: its place and the way it faces
 var _cam_lift := 0.0                    # +0xD0
 var _cam_roll := 0                      # +0xC8: the camera turned about the way it looks, 1/65536 of a turn
 var _typed := false                 # the stage is solid by the game's own collision data (assets/collision)
@@ -61,7 +64,7 @@ var _can_count := 0
 var _item_count := 0
 var _can_label: Label
 var _hud_view: Hud
-var _cars: Array = []              # parked vehicles (static)
+var _car_templates := {}           # vehicle type -> the mesh instance of the stage file that is copied per parked car
 var _traffic_templates := {}       # vehicle type -> the mesh instance of the stage file that is copied per car
 var _traffic: Array = []           # driving vehicles: {node, route, frame, speed}
 var _traffic_clock := 0.0
@@ -135,7 +138,7 @@ func _ready() -> void:
 
 	add_child(_skater)
 	_skater.silent = _background
-	_skater.setup(int(data.get("character", 0)), data.get("skater") as Node3D, _typed)
+	_skater.setup(int(data.get("figure", data.get("character", 0))), data.get("skater") as Node3D, _typed)
 
 	_camera = Camera3D.new()
 	_camera.near = 0.5
@@ -184,6 +187,7 @@ func _ready() -> void:
 		set_process_unhandled_input(false)
 	_load_demo()
 	_load_mission()
+	_load_cars()
 	_load_cans()
 	_load_points()
 	_load_spots()
@@ -195,7 +199,7 @@ func _ready() -> void:
 	_spawn()
 	if _mission:
 		_mission.begin(_skater.global_position)
-		if int(_mission.rules["intro"]) >= 0 and _argument("--spawn=") == "" and _close_up == 0.0:
+		if _demo.is_empty() and int(_mission.rules["intro"]) >= 0 and _argument("--spawn=") == "" and _close_up == 0.0:
 			_follow_path(CAMERA_BEGINS + int(_mission.rules["intro"]))
 
 
@@ -319,7 +323,8 @@ func _collect_stage(node: Node) -> void:
 			n.visible = false
 			_traffic_templates[int(str(n.name).substr(8))] = n
 		elif n is MeshInstance3D and str(n.name).begins_with("car_"):
-			_make_car(n as MeshInstance3D)
+			n.visible = false
+			_car_templates[int(str(n.name).substr(4))] = n
 		elif n is Node3D and str(n.name).begins_with("prop_"):
 			n.visible = false
 			_prop_templates[int(str(n.name).substr(5))] = n
@@ -490,6 +495,7 @@ func _spawn() -> void:
 		var s: Array = _demo["start"]
 		_place(Vector3(s[0], s[1], s[2]), Skater.facing(int(_demo["heading"])))
 		_skater.speed = float(_demo["speed"]) * Skater.TICK
+		_skater.waiting = false
 		return
 	var given := _argument("--spawn=")
 	if given != "":
@@ -559,16 +565,20 @@ func _spawn() -> void:
 
 
 func _load_mission() -> void:
-	# --mission=member[,block[,places]]; -1 for a stage without rules
-	var given := _argument("--mission=").split_floats(",", false)
-	var member := int(given[0]) if not given.is_empty() else int(data.get("mission", FIRST_MISSION.get(str(data.get("stage_id", "1")), -1)))
+	var part := Mission.asked(data if data.has("mission") else data.merged({"mission": FIRST_MISSION.get(str(data.get("stage_id", "1")), -1)}))
+	var member := part[0]
 	if _background or not _demo.is_empty() or member < 0 or Assets.json("missions").is_empty():
 		_start_music()
 		return
 	data["mission"] = member
-	data["block"] = int(given[1]) if given.size() > 1 else int(data.get("block", 0))
-	data["places"] = int(given[2]) if given.size() > 2 else int(data.get("places", 0))
+	data["block"] = part[1]
+	data["places"] = part[2]
 	_mission = Mission.new(member, int(data["block"]))
+	_demo = Mission.shown(part)
+	if not _demo.is_empty():
+		_skater.pad = Recording.new(_demo["records"])
+	elif int(_mission.rules["type"]) == Mission.LESSON:
+		_skater.goals = Goals.new(_placed()["goals"])
 	_mission.event.connect(_mission_event)
 	_mission.ended.connect(_mission_ended)
 	_hud_view.left_out = int(_mission.rules["flags"])
@@ -678,13 +688,16 @@ func _won_part() -> void:
 
 func _follow_path(number: int) -> void:
 	var skaters: Array = Assets.json("skaters").get("skaters", [])
-	var id := int(data.get("character", 0))
+	var id := _skater.character
 	var paths: Array = skaters[id].get("cameras", []) if id >= 0 and id < skaters.size() else []
 	_path = paths[number] if number >= 0 and number < paths.size() else {}
 	_path_frame = 0
 
 
 func _update_mission() -> void:
+	if _skater.goals and _skater.goals.result != Goals.DUE:
+		_mission.lesson(_skater.goals.result == Goals.PASSED)
+		_skater.goals = null
 	var tags: Array = []
 	tags.resize(Mission.DISTRICTS)
 	tags.fill(0)
@@ -713,9 +726,16 @@ func _demo_step() -> void:
 		_load_demo()
 		_spawn()
 	else:
+		_leave_demo()
+
+
+func _leave_demo() -> void:
+	_demo = {}
+	_skater.pad = Pad.new()
+	if _mission:
+		_go_on(_mission.next_rules, _mission.next_places, _tune_due)
+	else:
 		finished.emit("title", {})
-		_demo = {}
-		_skater.pad = Pad.new()
 
 
 func _load_cans() -> void:
@@ -726,8 +746,8 @@ func _load_cans() -> void:
 	# the pickups of the stage: [record, node, animation, radius, comes back]. The second table (`items_b`) is drawn as a
 	# flat grey can; what it is for is not known, so it is not placed.
 	var groups: Array = []
-	if _mission and not (Assets.json("missions")["sets"][int(_mission.rules["set"])] as Array).is_empty():
-		var placed: Dictionary = Assets.json("missions")["sets"][int(_mission.rules["set"])][int(data["places"])]
+	var placed := _placed()
+	if not placed.is_empty():
 		entry = {"cans": _joined(placed["cans"]), "items_c": _joined(placed["pieces"])}
 	var soul_places := {}
 	for record in entry.get("items_c", []):
@@ -795,18 +815,25 @@ func _load_points() -> void:
 	add_child(_points_view)
 
 
-func _make_car(node: MeshInstance3D) -> void:
-	# the vehicles spawned from the sector records of a mission set are parked ones: their task has no update function
-	# (`FUN_82379310`); they only react when hit (`FUN_82375e58`, not ported). They are solid here, walls to the spheres
-	# of the skater and not ground to its ray
-	node.create_trimesh_collision()
-	for child in node.get_children():
-		if child is StaticBody3D:
-			child.collision_layer = WorldProbe.LAYER_WALL | WorldProbe.LAYER_SIDE
-			for shape in child.get_children():
-				if shape is CollisionShape3D and shape.shape is ConcavePolygonShape3D:
-					shape.shape.backface_collision = true
-	_cars.append(node)
+## What the mission puts in the stage (tools/missions.py), {} without one.
+func _placed() -> Dictionary:
+	return Assets.json("missions")["sets"][int(_mission.rules["set"])][int(data["places"])] if _mission else {}
+
+
+# The parked cars of the mission (FUN_0042A920): a model by kind, some kinds without one, and the hull of the kind. What a hit does to them
+# is not ported.
+func _load_cars() -> void:
+	var hulls: Array = Assets.json("props/stage" + str(data.get("stage_id", "1")))["cars"]
+	var solids := {}
+	for place in _placed().get("cars", []):
+		var kind := int(place[0])
+		var car: Node3D = _car_templates[kind].duplicate() if _car_templates.has(kind) else Node3D.new()
+		car.visible = true
+		add_child(car)
+		car.transform = Transform3D(Basis(Quaternion(place[4], place[5], place[6], place[7])), Vector3(place[1], place[2], place[3]))
+		if not solids.has(kind):
+			solids[kind] = StageProps.solids_of(hulls[mini(kind, hulls.size() - 1)])
+		StageProps.stand(car, solids[kind], "car %d" % kind)
 
 
 # Driving traffic (tools/traffic.py, `FUN_8238D6C8`, `FUN_82378BB8` and its update `FUN_823786F8`): every record of the
@@ -1190,14 +1217,14 @@ func _update_spots(_delta: float) -> void:
 			sp["count"] = int(sp["count"]) - 1
 			if int(sp["count"]) == 0:
 				_finish_tag(sp)
+				if _skater.goals:
+					_skater.goals.sprayed()
 		icon.visible = not sp["tagged"]
 		if not sp["tagged"]:
 			icon.position = (sp["first"] as Vector3) + Vector3.UP * (14.0 + sin(Time.get_ticks_msec() * 0.004 + i) * 1.5)
 	var near := _spot_near()
 	if _tag_hint:
 		_tag_hint.visible = near >= 0 and _tag.is_empty() and not _background and _cans_left > 0
-	if near >= 0 and _tag.is_empty() and _skater.mode == Skater.MODE_GROUND and Input.is_action_just_pressed("spray") and not _background:
-		_start_tag(near)
 
 
 func _angle_diff(a: float, b: float) -> int:
@@ -1226,6 +1253,16 @@ func _max_cans() -> int:
 	return 20
 
 
+func _spray() -> void:
+	# FUN_004CEFE0, asked in every state of the skater: a small spot is sprayed in passing, on a rail or in the air as well, a large one
+	# only from the ground
+	if _background or not _skater.pad.spray_pressed() or not _skater.mode in [Skater.MODE_GROUND, Skater.MODE_GRIND, Skater.MODE_AIR, Skater.MODE_WALL]:
+		return
+	var near := _spot_near()
+	if near >= 0 and (_skater.mode == Skater.MODE_GROUND or (_spots[near]["data"]["points"] as Array).is_empty()):
+		_start_tag(near)
+
+
 func _start_tag(index: int) -> void:
 	var sp: Dictionary = _spots[index]
 	if Assets.json("gestures").is_empty():
@@ -1240,6 +1277,11 @@ func _start_tag(index: int) -> void:
 		_score += SMALL_SCORE
 		_sfx(Sound.TAG_SMALL)
 		sp["count"] = SMALL_TICKS
+		_skater.anim.spray(_skater.spray_motion(sp["first"]))
+		var front: Array = sp["data"]["front"]
+		_sprayed = {"at": sp["first"], "front": Vector3(front[0], front[1], front[2])}
+		if _skater.goals:
+			_skater.goals.spray(_skater.global_position)
 		return
 	var st := _skater.pad.stick()
 	_tag = {"spot": index, "step": int(sp["next"]), "k": 0, "state": 0, "prev_angle": st.x, "prev_mag": st.y,
@@ -1374,6 +1416,8 @@ func _update_tag(delta: float) -> void:
 		if int(sp["next"]) >= (sp["data"]["points"] as Array).size():
 			_sfx(Sound.TAG_DONE)
 			_finish_tag(sp)
+			if _skater.goals:
+				_skater.goals.done(Goals.TAG, _skater.global_position)
 			_tag = {}
 			return
 		_sfx(Sound.TAG_STEPS[mini(int(_tag["chain"]), Sound.TAG_STEPS.size() - 1)])
@@ -1533,12 +1577,15 @@ func _physics_process(delta: float) -> void:
 		_update_camera(delta)
 		return
 	_skater.tick(_camera_yaw)
+	_spray()
 	_skater.waiting = _skater.waiting and not _path.is_empty()
 	if _skater.global_position.y < _skater.bounds.position.y - 200.0:
 		_skater.global_position = _start
 		_skater.reset_motion()
 	_skater.animate()
 	_skater.show_orientation()
+	if _skater.pad.spray_pressed() and _path.is_empty():
+		_snap_camera()
 	_update_camera(delta)
 	if Skater.trace and (_trace_ticks or Engine.get_physics_frames() % 15 == 0):
 		print("trace ", _skater.global_position, " mode ", _skater.mode, " speed ", snappedf(_skater.speed / Skater.TICK, 0.001),
@@ -1553,16 +1600,21 @@ func _physics_process(delta: float) -> void:
 
 
 func _reset_camera() -> void:
-	# FUN_004D01F0: the camera put 30 behind the skater and 18 up, looking at the point 14 above it
+	_skater.ground_y = _skater.global_position.y
+	_snap_camera()
+	_update_camera(1.0 / Skater.TICK)
+
+
+func _snap_camera() -> void:
+	# FUN_004D01F0: the camera put 30 behind the skater and 18 up, looking at the point 14 above it. The spray button asks for it
+	# at any time (FUN_004CE390, +0x84)
 	var p := _skater.global_position
 	var ahead := Vector3(sin(_skater.heading), 0.0, cos(_skater.heading))
 	_cam_eye = p - ahead * CAM_NEAR + Vector3.UP * CAM_HEIGHT
 	_cam_look = p + Vector3.UP * CAM_LOOK
 	_cam_eye_shown = _cam_eye
 	_cam_look_shown = _cam_look
-	_skater.ground_y = p.y
 	_camera_yaw = _skater.heading
-	_update_camera(1.0 / Skater.TICK)
 
 
 func _camera_mode() -> int:
@@ -1680,8 +1732,24 @@ func _update_camera(delta: float) -> void:
 		if _cam_roll != 0:
 			_camera.rotate_object_local(Vector3(0.0, 0.0, 1.0), Skater.bams_rad(_cam_roll))
 	_camera.fov = CAM_FOV
+	if not _sprayed.is_empty():
+		_spray_camera()
 	for sky in _sky:
 		sky.global_position = _camera.global_position
+
+
+func _spray_camera() -> void:
+	# the end of FUN_004D1680: while the motion of a small spot plays the picture is taken from 30 out of the wall, at the middle between
+	# the spot and the chest. Not in a lesson that is shown (FUN_004CC230)
+	if not _skater.anim.spraying():
+		_sprayed = {}
+	elif not _skater.pad is Recording:
+		var chest := _skater.global_position + Vector3.UP * CAM_CHEST
+		_camera.position = chest + _sprayed["front"] * SPRAY_OUT
+		var look: Vector3 = (chest + _sprayed["at"]) * 0.5
+		var upright := absf((look - _camera.position).normalized().y) < 0.999
+		_camera.look_at(look, Vector3.UP if upright else Vector3(sin(_skater.heading), 0.0, cos(_skater.heading)))
+		_camera.fov = SPRAY_FOV
 
 
 func _path_camera() -> void:
@@ -1738,8 +1806,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_skater.pad.latch = true
 	if not _demo.is_empty() and (event.is_action_pressed("back") or event.is_action_pressed("confirm")
 			or (event is InputEventKey and event.pressed and not event.echo and event.keycode != KEY_F1)):
-		_demo = {}
-		finished.emit("title", {})
+		_leave_demo()
 	elif event.is_action_pressed("back"):
 		finished.emit("garage", {"character": data.get("character", 0)})
 	elif event is InputEventKey and event.pressed and not event.echo and Screen.debug:

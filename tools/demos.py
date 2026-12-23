@@ -19,7 +19,7 @@ import afs
 def read_stream(data, offset):
     scene, speed, x, y, z, pitch, heading, roll = struct.unpack_from(">If3f3i", data, offset)
     records = []
-    q = offset + 0x24
+    q = offset + 0x20
     while q + 4 <= len(data):
         strength, angle, buttons, wait = data[q:q + 4]
         records.append([wait & 0x7F, buttons, angle, strength])

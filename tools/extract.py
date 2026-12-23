@@ -243,7 +243,6 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
     vehicles = 0
     last = len(layout.FAMILIES.get(stem.upper(), [])) - 1      # the props: node trees of their own, see _add_props
     car_groups = {}
-    car_places = {}
     for pl in placements:
         if pl.root in objs:
             placed_roots.add(pl.root)
@@ -252,20 +251,17 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
             instances.append((pl.root, layout.matrix(pl.pos, pl.rot, pl.scl), bindings.header(pl.list) if pl.list else None, False,
                               None, None))
     if placements:
-        # vehicles the missions of the stage put in the world
-        for sp in mission.stage_spawns(stem.upper(), game):
-            model = mission.vehicle_model(bindings.image, stem.upper(), sp.kind)
+        # the parked vehicles the missions of the stage put in the world: one template a kind, placed by the game (tools/missions.py)
+        for kind in sorted({sp.kind for sp in mission.stage_spawns(stem.upper(), game)}):
+            model = mission.vehicle_model(bindings.image, stem.upper(), kind)
             if not model or not model[0]:
                 continue
             p = model[0]
             root = 0x8C000000 | (p & 0x01FFFFFF) if 0x20000000 <= p < 0x22000000 else p
             if root in objs:
                 header = bindings.header(model[1]) if model[1] else None
-                # every vehicle is a node of its own so that the game can drive it (see stage.gd)
-                if root not in car_groups:
-                    car_groups[root] = {}
-                    instances.append((root, None, header, False, car_groups[root], None))
-                car_places.setdefault(root, []).append(sp)
+                car_groups[kind] = {}
+                instances.append((root, None, header, False, car_groups[kind], None))
                 vehicles += 1
     # the vehicle types of the moving traffic (tools/traffic.py): one template each, copied by the game per car
     traffic_groups = {}
@@ -396,15 +392,8 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
                 break
     for kind, groups in traffic_groups.items():
         builder.add_node("traffic_%d" % kind, mesh=builder.mesh("traffic_%d" % kind, prims_for(groups)))
-    for root, groups in car_groups.items():
-        mesh = builder.mesh("car_%x" % root, prims_for(groups))
-        for n, sp in enumerate(car_places[root]):
-            q = _quat(layout.matrix(sp.pos, sp.rot))
-            at = list(sp.pos)
-            if flip_z:
-                at[2] = -at[2]
-                q = (-q[0], -q[1], q[2], q[3])
-            builder.add_node("car_%d_%x" % (n, root), mesh=mesh, translation=at, rotation=q)
+    for kind, groups in car_groups.items():
+        builder.add_node("car_%d" % kind, mesh=builder.mesh("car_%d" % kind, prims_for(groups)))
     if placements:
         _add_props(builder, bindings, prims_for, blob, objs, stem, slots_for, fallback, game, exe)
         props.export(game, exe, out_dir, stem.upper())

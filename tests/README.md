@@ -30,6 +30,11 @@ and where it leads; also the ranks and the tunes. `-- --shots=FOLDER` saves pict
 `demo_check.gd` plays the first recorded demonstration: the skater has to reach the rail and make every jump the recording asks for.
 `-- --trace` prints what it does.
 
+`lesson_check.gd` plays the recording of every lesson, the skater who shows the moves, and holds it against what the lesson asks for.
+`-- --only=MEMBER,BLOCK` plays one (the whole run takes a while).
+
+`progress_check.gd` and `garage_check.gd` check the saves and the garage.
+
 Screens can be checked by starting the game at one and saving a picture (see the README for the arguments):
 
 ```

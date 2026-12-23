@@ -88,6 +88,7 @@ python tools/layout.py --stage 1
 
 The props of the stages: where they stand, their hulls, motions and sounds, and which behaviour the game gives each type. Writes
 `assets/props/stage<N>.json`, with the blocks of the stage; `extract.py` calls it and puts one model per type into the stage file.
+`cars` holds the hulls of the parked cars by kind: a car can be ridden on, its roof is ground.
 
 ```
 python tools/props.py [--game DIR] [--exe DIR] [--out DIR] [--stage N ...]
@@ -108,7 +109,9 @@ Writes the rules and placements of all missions to `assets/missions.json`: `data
 the triggers and event lists, and the events they name by number), `sets` the members of `MISSIONSET.AFS` (paint cans, items and graffiti
 pieces for each of the six districts). A block's `set` is the member of `sets` it uses, its `slot` the stage. `ranks` are the limits
 of its ranks, `intro` the camera motion it opens with and `ends` the places of the pose at its end. A heading is the way the skater
-looks turned by half a turn, as in the recorded demonstrations.
+looks turned by half a turn, as in the recorded demonstrations. A set also has its parked `cars` (kind, place, turn), its
+`recordings` (the parts a recorded skater plays, each with its records, how near the player has to be and flags) and the `goals` of a
+lesson (the moves asked for, each with the boxes it has to be made in and the boxes that must not be entered).
 
 ```
 python tools/missions.py
@@ -118,7 +121,8 @@ python tools/missions.py
 
 Converts stage geometry into glTF files under `assets/models/` and writes `assets/index.json`, which the viewer reads. Next to
 each stage it writes lineups of the vehicles (`stage<N>_vehicles.glb`) and of the people (`stage<N>_people.glb`) of the stage,
-and `assets/stages.json` with the place where the missions of each stage begin.
+and `assets/stages.json` with the place where the missions of each stage begin. The parked cars are in the stage file as one model per
+kind; the game places those of the mission.
 
 ```
 python tools/extract.py                # stages 1 2 3 5 6
@@ -218,7 +222,7 @@ python tools/gestures.py "path/to/PC release"
 
 Reads the movement parameters of the skaters (the block they share and the block of each of the 16 characters) from the PC
 release's executable and writes `assets/physics.json`: every block as the integers and as the floats of the same dwords. The
-movement in `scripts/game/stage.gd` reads them by their offset; [movement.md](movement.md) says what they do.
+movement in `scripts/game/skater.gd` reads them by their offset; [movement.md](movement.md) says what they do.
 
 ```
 python tools/physics.py "path/to/PC release"

@@ -1,7 +1,7 @@
 # Movement of the skater
 
 The player code of the PC release runs in ticks, thirty to the second (the main loop waits 32 ms for each). Every speed and
-distance in it is a number for one tick; `scripts/game/stage.gd` keeps speeds as units a second (the number times 30) and
+distance in it is a number for one tick; `scripts/game/skater.gd` keeps speeds as units a second (the number times 30) and
 steps the movement once in each physics tick (`project.godot` sets 30).
 
 The numbers come from two blocks in the executable, written by `tools/physics.py` to `assets/physics.json`: one every skater
@@ -68,8 +68,12 @@ turns), 18 units above the ground the skater last stood on (it does not follow a
 the eye along that line, 14 above the ground, or at the skater when that is higher. The picture is a third of the way a tick (0.3)
 from where it was to the camera's view. Something in the way, found with a ray from 10 above the skater to the eye, stands the
 eye 4 in front of it. The look keys (`Q`, `E`, the right stick, the mouse with the right button) turn the line about the skater;
-that is the port's own. The field of view, 0x3555 of a turn in the game's camera, is taken as the width of a 4:3 picture
-(75 degrees), a height of 59.7 degrees; the game's special cameras (grind, wall jump, trick) are not carried.
+that is the port's own. The spray button puts the camera behind the skater at once: 30 back, 18 up, looking 14 above the feet. While
+the motion of a small spot plays the picture is taken from 30 out of the wall, at the middle between the spot and the chest, 90
+degrees wide. The field of view, 0x3555 of a turn in the game's camera, is taken as the width of a 4:3 picture
+(75 degrees), a height of 59.7 degrees.
+
+The stick is an angle against the way the camera looks, so whatever turns the camera turns the skater.
 
 ## What the skater is tested against
 

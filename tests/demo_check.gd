@@ -30,7 +30,10 @@ func _run() -> void:
 	var rail := -1
 	var before := 0
 	var presses: Array = []
-	for n in TICKS:
+	var length := TICKS
+	for a in OS.get_cmdline_user_args():
+		length = int(a.get_slice("=", 1)) if a.begins_with("--ticks=") else length
+	for n in length:
 		await physics_frame
 		var mode: int = stage._skater.mode
 		if tell and (mode != before or stage._skater.pad.jump_pressed()):

@@ -5,7 +5,8 @@
 A member of either archive is a chain of blocks, tagged JMDc (rules) or JMSc (placements). A block of rules names its
 events by lists: records of 32 bytes {kind, seven arguments}, ended by kind 0. Seven tables start such a list when
 something happens (TRIGGERS), +0x5C is the list of the start. Some arguments are the address of another event: they are
-written as its number. A block of placements holds one list per district (six) of paint cans, items and graffiti pieces. Members with the older tag JMSb are
+written as its number. A block of placements holds one list per district (six) of paint cans, items and
+graffiti pieces, the parked cars [kind, place, turn as a quaternion], the recordings of skaters that are not the player's and the goals of a lesson. Members with the older tag JMSb are
 all the same leftover file in another layout: they are written as an empty list.
 
 Writes <out>/missions.json {"data": [[block...]...], "sets": [[block...]...]}.
@@ -17,6 +18,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
+import demos
+import extract
+import layout
 
 # the spots of each district by number: those that count for the mission, those it leaves out, those with the other marker
 SPOTS = {"counted": 0x64, "absent": 0x68, "marked": 0x6C}
@@ -26,6 +30,8 @@ WORDS = {"slot": 0x08, "chapter": 0x0C, "set": 0x10, "type": 0x14, "scene": 0x18
 # offset of the table, bytes of a record, index of the word with its event list, whether the first word ends the table when negative
 TRIGGERS = {"lines": (0x34, 20, 4, False), "scores": (0x44, 8, 1, True), "tags": (0x3C, 12, 2, True), "near": (0x38, 24, 5, False),
             "taken": (0x40, 16, 3, False), "first": (0x48, 16, 3, False), "second": (0x4C, 16, 3, False), "routes": (0x50, 12, 2, False)}
+LAST_GOAL = 9
+SECTORS = 72
 REFERS = {1, 4, 5, 0xA, 0xB, 0xD}        # the first argument of these kinds is another event
 
 
@@ -140,7 +146,48 @@ def placements(member, at):
         table = member.at(member.words(at + offset)[0])
         districts = member.words(table, DISTRICTS) if table is not None else [0] * DISTRICTS
         block[name] = [[member.floats(p, 3) + list(member.ints(p + 12, extra)) for p in member.pointers(d)] for d in districts]
+    block["cars"] = []
+    table = member.at(member.words(at + 0x34)[0])
+    for sector in range(SECTORS if table is not None else 0):
+        for p in member.pointers(member.words(table + 4 * sector)[0]):
+            place = member.floats(p + 4, 3)
+            turn = [round(v, 5) for v in extract._quat(layout.matrix(place, member.ints(p + 16, 3)))]
+            block["cars"].append([member.ints(p)[0]] + place + turn)
+    block["recordings"] = [recording(member, p) for p in member.pointers(member.words(at + 0x44)[0])]
+    block["goals"] = goals(member, member.at(member.words(at + 0x48)[0]))
     return block
+
+
+def recording(member, at):
+    """The parts a recorded skater plays: [stream, how near the player has to be, flags]. 1 waits for the player, 2 goes back to the first,
+    4 is the last one."""
+    parts = []
+    while member.at(member.words(at)[0]) is not None:
+        stream, near, flags = member.at(member.words(at)[0]), member.floats(at + 4, 1)[0], member.ints(at + 8)[0]
+        parts.append([demos.read_stream(member.raw, stream), near, flags])
+        if flags & 6:
+            break
+        at += 12
+    return parts
+
+
+def goals(member, at):
+    out = []
+    while at is not None and (not out or out[-1][0] != LAST_GOAL):
+        out.append(goal(member, member.at(member.words(at)[0])))
+        at += 4
+    return out
+
+
+def goal(member, at):
+    """What a lesson asks for: [kind, distance, count, boxes it counts in, boxes that must not be entered]. A box is six [point, normal]."""
+    kind, distance, count = member.ints(at)[0], member.floats(at + 4, 1)[0], member.ints(at + 8)[0]
+    boxes = []
+    for offset in (0xC, 0x14):
+        first, many = member.at(member.words(at + offset)[0]), member.ints(at + offset + 4)[0]
+        boxes.append([[member.floats(first + 0x90 * b + 12 * k, 3) + member.floats(first + 0x90 * b + 0x48 + 12 * k, 3) for k in range(6)]
+                      for b in range(many if first is not None else 0)])
+    return [kind, distance, count] + boxes
 
 
 def read(path, base, version, link, build):

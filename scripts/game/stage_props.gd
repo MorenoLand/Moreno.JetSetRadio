@@ -131,25 +131,32 @@ func _make(n: int) -> Dictionary:
 	for part in p["parts"]:
 		p["rest"].append(part.transform)
 	if not _solids.has(key):
-		_solids[key] = _bodies_of(kind)
-	for solid in _solids[key]:
-		var body := StaticBody3D.new()
-		body.collision_layer = solid[0]
-		body.collision_mask = 0
-		body.set_meta("mask", solid[1])
-		body.set_meta("type", solid[2])
-		body.set_meta("what", "prop " + key)
-		var shape := CollisionShape3D.new()
-		shape.shape = solid[3]
-		body.add_child(shape)
-		node.add_child(body)
-		p["solid"].append(shape)
+		_solids[key] = solids_of(kind["hull"])
+	p["solid"] = stand(node, _solids[key], "prop " + key)
 	if kind["do"] == "loop":
 		_pose(p)
 	elif kind["do"] == "flip":
 		_flip(p)
 	_place(p)
 	return p
+
+
+## Puts the solids of a hull on a node.
+static func stand(node: Node3D, solids: Array, what: String) -> Array:
+	var shapes := []
+	for solid in solids:
+		var body := StaticBody3D.new()
+		body.collision_layer = solid[0]
+		body.collision_mask = 0
+		body.set_meta("mask", solid[1])
+		body.set_meta("type", solid[2])
+		body.set_meta("what", what)
+		var shape := CollisionShape3D.new()
+		shape.shape = solid[3]
+		body.add_child(shape)
+		node.add_child(body)
+		shapes.append(shape)
+	return shapes
 
 
 func _gather(node: Node, parts: Array) -> void:
@@ -160,9 +167,9 @@ func _gather(node: Node, parts: Array) -> void:
 			_gather(child, parts)
 
 
-func _bodies_of(kind: Dictionary) -> Array:
+static func solids_of(hull: Array) -> Array:
 	var out := []
-	for shape in kind["hull"]:
+	for shape in hull:
 		if shape[0] != "mesh":
 			continue
 		var faces := PackedVector3Array()

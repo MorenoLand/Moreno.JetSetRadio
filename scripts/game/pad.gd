@@ -37,6 +37,10 @@ func jump_down() -> bool:
 	return Input.is_action_pressed("jump")
 
 
+func spray_pressed() -> bool:
+	return Input.is_action_just_pressed("spray")
+
+
 func boost_held() -> bool:
 	return Input.is_action_pressed("boost")
 
