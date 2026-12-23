@@ -13,6 +13,7 @@ import ninja
 
 TURN = 6.283185307179586 / 65536.0
 FPS = 30.0
+ADDED = (4, 1)                                 # the factors of a strip that only makes things brighter
 
 
 def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=None, rotation=None, style=None):
@@ -20,6 +21,7 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
 
     texture_for(texture id) returns (key, png bytes, has alpha) or None for an untextured polygon.
     style(primitive), when given, returns the name of its material or None to leave it out; it sees the volumes too.
+    Without it a strip that is added to what is behind it gets a material called "add".
     translation and rotation, when given, replace the position and angles of the root object.
     Returns [(object, node index)] in tree order, the joints of the skin.
     """
@@ -42,7 +44,7 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
 
     groups = {}
     for p in prims:
-        label = style(p) if style else None
+        label = style(p) if style else "add" if p.blend == ADDED else None
         if not p.indices or (label is None if style else p.volume):
             continue
         reflects = style is not None and p.mirror >= 0 and label.startswith("glass")
@@ -68,7 +70,7 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
         lit = all(n is not None for n in g["normals"])
         out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"], "indices": g["indices"],
                     "joints": g["joints"], "normals": g["normals"] if lit else None,
-                    "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, False, unlit=not lit, name=label)})
+                    "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, style is None and label == "add", unlit=not lit, name=label)})
     if out:
         mesh = builder.mesh("%s_body" % name, out)
         skin = builder.skin([n for _, n in order], [ninja.inverse_affine(w) for w in worlds])

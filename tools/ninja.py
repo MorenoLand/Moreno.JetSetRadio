@@ -47,8 +47,8 @@ def _finite(v, limit):
     return not (math.isnan(v) or math.isinf(v)) and abs(v) < limit
 
 
-def read_object(blob, p):
-    """Return an Obj if the 0x34 bytes at p look like an object record, else None."""
+def read_object(blob, p, named=False):
+    """Return an Obj if the 0x34 bytes at p look like an object record, else None. One that another names may be an empty part."""
     if p - blob.base + 0x34 > blob.size:
         return None
     flags, model = struct.unpack_from(">II", blob.data, p - blob.base)
@@ -58,7 +58,7 @@ def read_object(blob, p):
     for ptr in (model, child, sibling):
         if ptr and not blob.has(ptr):
             return None
-    if not (model or child):
+    if not (model or child or named):
         return None
     pos = blob.f32s(p + 8, 3)
     scale = blob.f32s(p + 0x20, 3)
@@ -80,10 +80,19 @@ def read_object(blob, p):
 
 def find_objects(blob):
     out = {}
-    for off in range(0, blob.size - 0x34, 4):
+    for off in range(0, blob.size - 0x33, 4):
         o = read_object(blob, blob.base + off)
         if o:
             out[o.addr] = o
+    # a part without a mesh or children still takes its turn in the motions
+    todo = list(out.values())
+    while todo:
+        o = todo.pop()
+        for p in (o.child, o.sibling):
+            found = read_object(blob, p, True) if p and p not in out and blob.has(p) else None
+            if found:
+                out[p] = found
+                todo.append(found)
     return out
 
 

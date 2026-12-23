@@ -38,7 +38,21 @@ static func model(relative: String) -> Node3D:
 	if doc.append_from_file(path(relative), state) != OK:
 		push_warning("could not read " + relative)
 		return null
-	return doc.generate_scene(state)
+	var node := doc.generate_scene(state)
+	_brighten(node)
+	return node
+
+
+static func _brighten(node: Node) -> void:
+	# tools/rig.py calls the materials "add" that are added to what is behind them
+	var mesh: Mesh = node.mesh if node is MeshInstance3D else null
+	for i in mesh.get_surface_count() if mesh else 0:
+		var material := mesh.surface_get_material(i) as BaseMaterial3D
+		if material and material.resource_name == "add":
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	for child in node.get_children():
+		_brighten(child)
 
 
 static func texture(relative: String) -> Texture2D:
