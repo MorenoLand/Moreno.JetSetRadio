@@ -102,6 +102,16 @@ the spray can records.
 python tools/mission.py --stage 1
 ```
 
+## missions.py
+
+Writes the rules and placements of all missions to `assets/missions.json`: `data` holds the members of `MISSIONDATA.AFS` (their blocks with
+the triggers and event lists, and the events they name by number), `sets` the members of `MISSIONSET.AFS` (paint cans, items and graffiti
+pieces for each of the six districts). A block's `set` is the member of `sets` it uses, its `slot` the stage.
+
+```
+python tools/missions.py
+```
+
 ## extract.py
 
 Converts stage geometry into glTF files under `assets/models/` and writes `assets/index.json`, which the viewer reads. Next to
@@ -232,15 +242,31 @@ tool for the layout. `scripts/core/bitmap_text.gd` draws text with them.
 python tools/fnt.py "path/to/PC release/CUSTOM/FONTS.ARC"
 ```
 
+## playlists.py
+
+Writes the 200 playlists of the music to `assets/playlists.json`, `{tracks, again}` for each number the game starts its music with (`again`: where
+the round starts). `Sound.tune(number)` plays one.
+
+```
+python tools/playlists.py --exe "path/to/PC release"
+```
+
+## story.py
+
+Exports the 35 scenes of the story (`DEMO01.AFS` .. `DEMO35.AFS`): the talks of the DJ, the comic strips and the films. Each becomes
+`assets/models/story_NN.glb` (a node for every object of every shot, an animation for each shot; the name of a material says how it is
+shaded, see `scripts/core/model_shade.gd`) and `assets/story/NN.json` (cameras, lights, text in five languages, voices). `assets/story.json`
+is the table of the scenes, the voices go to `assets/audio/voices/dj_NNN.ogg`. It needs `jetsetradio.exe` of the PC release in `--exe`.
+`scripts/screens/cutscene.gd` plays the scenes; `-- --screen=cutscene --scene=5` starts one.
+
+```
+python tools/story.py --exe "path/to/PC release" [--scene 1 5 30]
+```
+
 ## comic.py
 
-Exports the picture-strip scenes of the story (`DEMO30.AFS`, the opening): one node per page of the strip in
-`assets/models/comic_30.glb`, the camera path of each page and the subtitle lines (five languages) in
-`assets/comic.json`. `scripts/screens/cutscene.gd` plays it.
-
-```
-python tools/comic.py --demo 30
-```
+The first exporter of the opening alone (`assets/models/comic_30.glb`, `assets/comic.json`). `story.py` covers it and the game no longer
+reads its files.
 
 ## ghidra/
 
