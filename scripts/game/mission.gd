@@ -78,6 +78,10 @@ func counts(district: int, number: int) -> bool:
 	return float(number) in rules["counted"][district]
 
 
+func marked(district: int, number: int) -> bool:
+	return float(number) in rules["marked"][district]
+
+
 func leaves_out(district: int, number: int) -> bool:
 	return float(number) in rules["absent"][district]
 

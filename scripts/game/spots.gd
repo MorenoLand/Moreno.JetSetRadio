@@ -2,7 +2,10 @@ class_name Spots
 extends Node3D
 # The places of a stage that can be sprayed, with what is on the walls there.
 const SMALL_TICKS := 32                # +9 a tick until 288
+const MARKERS := ["models/marker0.glb", "models/marker1.glb"]     # over a spot, and over one the mission has marked
+const TURN := 120                      # frames of their motion
 
+var busy := -1                         # the one that is being sprayed
 var list: Array = []                   # {data, node, decal, icon, tagged, next, face, sides, size, count, counts, first, by}
 
 
@@ -25,14 +28,8 @@ func _init(spots: Array, mission: Mission) -> void:
 		var sides: Array = sd["volume"].map(func(v: Array) -> Plane: return Plane(Vector3(v[3], v[4], v[5]), Vector3(v[0], v[1], v[2])))
 		var where: Array = sd["pos"] if sd["points"].is_empty() else sd["points"][0]
 		var first := Vector3(where[0], where[1], where[2])
-		var icon := Sprite3D.new()
-		icon.texture = Assets.texture("images/sprayy.png")
-		icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		icon.pixel_size = 0.12
-		icon.shaded = false
-		icon.position = first + Vector3.UP * 14.0
-		holder.add_child(icon)
-		list.append({"data": sd, "node": holder, "decal": decal, "icon": icon, "tagged": false, "next": 0,
+		var icon := _marker(holder, 1 if mission != null and mission.marked(int(sd["district"]), int(sd["number"])) else 0)
+		list.append({"data": sd, "node": holder, "decal": decal, "icon": icon, "turned": 0, "tagged": false, "next": 0,
 				"face": yaw + PI, "sides": sides, "by": null, "size": int(sd["level"]) - 1, "count": 0,
 				"counts": mission != null and mission.counts(int(sd["district"]), int(sd["number"])),
 				"first": first})
@@ -42,16 +39,18 @@ func _init(spots: Array, mission: Mission) -> void:
 func carry(sd: Dictionary, figure: Skeleton3D) -> Dictionary:
 	var holder := Node3D.new()
 	add_child(holder)
-	var icon := Sprite3D.new()
-	icon.texture = Assets.texture("images/sprayy.png")
-	icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	icon.pixel_size = 0.12
-	icon.shaded = false
-	holder.add_child(icon)
-	var sp := {"data": sd.duplicate(), "node": holder, "decal": Paint.new(sd["quad"], false, figure), "icon": icon, "tagged": false, "next": 0, "face": 0.0, "sides": [],
+	var icon := _marker(holder, 0)
+	var sp := {"data": sd.duplicate(), "node": holder, "turned": 0, "decal": Paint.new(sd["quad"], false, figure), "icon": icon, "tagged": false, "next": 0, "face": 0.0, "sides": [],
 			"by": null, "size": maxi(int(sd["level"]) - 1, 0), "count": 0, "counts": false, "first": Vector3.ZERO, "open": false}
 	list.append(sp)
 	return sp
+
+
+func _marker(holder: Node3D, colour: int) -> Node3D:
+	var icon := Assets.model(MARKERS[colour])
+	holder.add_child(icon)
+	icon.set_meta("figure", Figure.of(icon, MARKERS[colour], [TURN]))
+	return icon
 
 
 ## Where the carrier of a spot is now, and whether it can be sprayed there.
@@ -63,6 +62,9 @@ func move(sp: Dictionary, frame: Transform3D, open: bool) -> void:
 	sp["first"] = frame * Vector3(sd["pos"][0], sd["pos"][1], sd["pos"][2])
 	var front := frame.basis * Vector3(sp.get_or_add("front", sd["front"])[0], sp["front"][1], sp["front"][2])
 	sd["front"] = [front.x, front.y, front.z]
+	var over: Array = sp.get_or_add("marker", sd["marker"])
+	var there := frame * Vector3(over[0], over[1], over[2])
+	sd["marker"] = [there.x, there.y, there.z] + over.slice(3)
 
 
 func drop(sp: Dictionary) -> void:
@@ -83,7 +85,7 @@ func near(at: Vector3) -> int:
 func tick() -> void:
 	for i in list.size():
 		var sp: Dictionary = list[i]
-		var icon: Sprite3D = sp["icon"]
+		var icon: Node3D = sp["icon"]
 		if int(sp["count"]) > 0:
 			sp["count"] = int(sp["count"]) - 1
 			(sp["decal"] as Paint).cover(0, float(SMALL_TICKS - int(sp["count"])) * Paint.FULL / SMALL_TICKS, Graffiti.picture(sp["size"]))
@@ -94,9 +96,15 @@ func tick() -> void:
 					by.finished.emit()
 				if by and by.goals():
 					by.goals().sprayed()
-		icon.visible = not sp["tagged"] and sp.get("open", true)
-		if not sp["tagged"]:
-			icon.position = (sp["first"] as Vector3) + Vector3.UP * (14.0 + sin(Time.get_ticks_msec() * 0.004 + i) * 1.5)
+		icon.visible = not sp["tagged"] and sp.get("open", true) and i != busy
+		if icon.visible:
+			# FUN_0042BA20: it turns by its motion and faces the camera
+			var over: Array = sp["data"]["marker"]
+			sp["turned"] = (int(sp["turned"]) + 1) % TURN
+			var figure: Figure = icon.get_meta("figure")
+			figure.show(figure.pose(0, float(sp["turned"])))
+			var view := get_viewport().get_camera_3d()
+			icon.global_transform = Transform3D((view.global_basis.orthonormalized() if view else Basis.IDENTITY).scaled_local(Vector3(over[3], over[4], over[5])), Vector3(over[0], over[1], over[2]))
 
 
 func finish(sp: Dictionary) -> void:

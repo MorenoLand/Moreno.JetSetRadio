@@ -1,0 +1,78 @@
+extends SceneTree
+
+# Takes every kind of item of a stage: what it gives, that a can is back after 3600 updates and the rest is not, that a thrown one is
+# taken once; and looks at the markers over the spots. Needs the exported assets.
+const MEMBER := 8                      # a mission with small and large ones of every kind
+
+var _stage: Node
+var _failed := 0
+
+
+func _init() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var skater: Dictionary = Assets.json("skaters")["skaters"][0]
+	var game: Node = load("res://scripts/game/game.gd").new()
+	game._register_input()
+	game.free()
+	_stage = load("res://scripts/game/stage.gd").new()
+	_stage.data = {"stage_id": "1", "stage": Assets.model("models/stage1.glb"), "skater": Assets.model(str(skater["file"])), "character": 0, "mission": MEMBER}
+	root.add_child(_stage)
+	while not _stage._started:
+		await physics_frame
+	_stage.set_physics_process(false)
+	var step := 1.0 / Skater.TICK
+	var full: int = _stage._hud_view.health_full
+	var kinds := {}
+	for can in _stage._cans:
+		kinds[can["kind"]] = int(kinds.get(can["kind"], 0)) + 1
+	print("items by kind ", kinds, ", spots ", _stage._spots.list.size())
+	for kind: int in 4:
+		if not kinds.has(kind):
+			_stage._drop_item(Vector3(0.0, 5000.0 + kind * 100.0, 0.0), kind)
+		var can: Dictionary = _stage._cans.filter(func(c: Dictionary) -> bool: return c["kind"] == kind).front()
+		_stage._health = 10
+		_stage._tagger.cans = 0
+		_stage._skater.global_position = can["pos"] - Vector3.UP * 7.0
+		_stage._update_cans(step)
+		_expect("kind %d gives" % kind, [_stage._tagger.cans, _stage._health], [[1, 10], [5, 10], [0, 10 + full * 20 / 100], [0, 10 + full * 50 / 100]][kind])
+		_expect("and is gone", can["node"].visible, false)
+		_stage._skater.global_position = Vector3(0.0, 9000.0, 0.0)
+		for i in 3590:
+			_stage._update_cans(step)
+		_expect("and still is", can["node"].visible, false)
+		for i in 40:
+			_stage._update_cans(step)
+		_expect("and comes back", can["node"].visible, kind < 2 and not can.has("thrown"))
+	for kind: int in 4:
+		var at := Vector3(100.0 * kind, 8000.0, 0.0)
+		_stage._drop_item(at, kind)
+		_stage._health = full - 1
+		_stage._tagger.cans = 0
+		_stage._skater.global_position = at - Vector3.UP * 7.0
+		_stage._update_cans(step)
+		_expect("a thrown %d gives" % kind, [_stage._tagger.cans, _stage._health], [[1, full - 1], [5, full - 1], [0, full], [0, full]][kind])
+		_stage._skater.global_position = Vector3(0.0, 9000.0, 0.0)
+		for i in 3700:
+			_stage._update_cans(step)
+		_expect("once", _stage._cans[-1]["node"].visible, false)
+	var spots: Spots = _stage._spots
+	spots.busy = 0
+	spots.tick()
+	var there: Array = spots.list[1]["data"]["marker"]
+	var icon: Node3D = spots.list[1]["icon"]
+	_expect("no marker over the one that is sprayed", [spots.list[0]["icon"].visible, icon.visible], [false, true])
+	_expect("the place and the scale of a marker", [icon.global_position.distance_to(Vector3(there[0], there[1], there[2])) < 0.01, icon.global_basis.get_scale().is_equal_approx(Vector3(there[3], there[4], there[5]))], [true, true])
+	spots.finish(spots.list[1])
+	spots.tick()
+	_expect("none over one that is done", icon.visible, false)
+	print("item_check: ", "ok" if _failed == 0 else "%d failed" % _failed)
+	quit(0 if _failed == 0 else 1)
+
+
+func _expect(what: String, got: Variant, wanted: Variant) -> void:
+	if str(got) != str(wanted):
+		_failed += 1
+		print("FAIL ", what, ": ", got, " instead of ", wanted)

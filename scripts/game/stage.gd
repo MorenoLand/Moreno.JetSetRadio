@@ -15,7 +15,10 @@ const PAIR_FIRST := 3
 # the first chapter of each stage: the member of MISSIONDATA (assets/missions.json)
 const FIRST_MISSION := {"1": 0, "2": 12, "3": 24, "5": 40, "6": 46}
 const CAN_RADIUS := [5.0, 7.5]            # pickup spheres of the small and the large can
-const CAN_RESPAWN := 60.0                 # seconds until a small can is back
+const CAN_RESPAWN := 120.0                # seconds until a can is back (3600 updates)
+const CAN_GROWS := 3.0                    # and how fast it grows then (0.1 an update)
+const HEALS := [20, 50]                   # what the small and the large health item give, of a hundred
+const THROWN := [["can0", "spin0", 5.0], ["can1", "spin1", 7.5], ["item_b0", "spin2", 5.0], ["item_b1", "spin3", 7.5]]     # what can be thrown down (FUN_0043A580)
 const CAN_VIEW := 900.0
 const BODY_HEIGHT := 10.0
 const BODY_RADIUS := 2.2
@@ -67,7 +70,6 @@ var _police := Police.new()
 var _pits: Pits
 var _black := ColorRect.new()          # over the picture while a pit has the skater
 var _rivals := {}                  # slot -> the skater there that is not the player's
-var _tag_hint: BitmapText
 var _props: StageProps              # what stands in the streets and answers to the skater
 var _prop_templates := {}         # prop type -> the node tree of the stage file
 var _hull: Array = []              # the spheres on the bones of the skater (assets/skaters.json)
@@ -168,14 +170,6 @@ func _ready() -> void:
 	_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_black)
 	layer.add_child(_hud_view)
-	_tag_hint = BitmapText.new()
-	_tag_hint.font = "mainmenu"
-	_tag_hint.text = "SPRAY"
-	_tag_hint.text_scale = 0.6
-	_tag_hint.tint = Color(1.0, 0.92, 0.1)
-	_tag_hint.visible = false
-	canvas.add_child(_tag_hint)
-	_tag_hint.position = Vector2(290.0, 340.0)
 	if _background:
 		layer.visible = false
 		set_process_unhandled_input(false)
@@ -666,7 +660,6 @@ func _begin_end() -> void:
 	# FUN_004D36A0: a won mission ends in the pose of the skater at a place of the district; FUN_004E3790: a lost one where the
 	# skater stands. Each has the camera motion of the character
 	_tagger.tag = {}
-	_tag_hint.visible = false
 	if _skater.ending > 0:
 		var places: Array = _mission.rules["ends"]
 		var place: Array = places[clampi(_props.district(), 0, places.size() - 1)]
@@ -792,12 +785,11 @@ func _load_cans() -> void:
 	var template := Assets.model("models/items.glb")
 	if template == null:
 		return
-	# the pickups of the stage: [record, node, animation, radius, comes back]. The second table (`items_b`) is drawn as a
-	# flat grey can; what it is for is not known, so it is not placed.
+	# the pickups of the stage: [record, node, animation, radius, number of its kind]
 	var groups: Array = []
 	var placed := _placed()
 	if not placed.is_empty():
-		entry = {"cans": _joined(placed["cans"]), "items_c": _joined(placed["pieces"])}
+		entry = {"cans": _joined(placed["cans"]), "items_b": _joined(placed["items"]), "items_c": _joined(placed["pieces"])}
 	var soul_places := {}
 	for record in entry.get("items_c", []):
 		soul_places[Vector3(record[0], record[1], record[2]).snapped(Vector3.ONE * 2.0)] = true
@@ -805,9 +797,12 @@ func _load_cans() -> void:
 		if soul_places.has(Vector3(record[0], record[1], record[2]).snapped(Vector3.ONE * 2.0)):
 			continue
 		var small: bool = int(record[3]) == 0
-		groups.append([record, "can0" if small else "can1", "spin0" if small else "spin1", 5.0 if small else 7.5, small])
+		groups.append([record, "can0" if small else "can1", "spin0" if small else "spin1", 5.0 if small else 7.5, 0 if small else 1])
+	for record in entry.get("items_b", []):
+		var number := 2 if int(record[3]) == 0 else 3
+		groups.append([record] + THROWN[number] + [number])
 	for record in entry.get("items_c", []):
-		groups.append([record, "item_c", "spin4", 5.0, false])
+		groups.append([record, "item_c", "spin4", 5.0, 4])
 	var scenes := {}
 	for g in groups:
 		var name: String = g[1]
@@ -825,7 +820,7 @@ func _load_cans() -> void:
 			if child is MeshInstance3D:
 				child.visibility_range_end = CAN_VIEW
 		Assets.play_in(node, g[2])
-		_cans.append({"node": node, "pos": node.position, "radius": g[3], "kind": 0 if g[4] else 1, "item": g[1].begins_with("item"), "wait": 0.0, "grow": 1.0})
+		_cans.append({"node": node, "pos": node.position, "radius": g[3], "kind": g[4], "wait": 0.0, "grow": 1.0})
 	for scene in scenes.values():
 		scene.free()
 	template.free()
@@ -1262,7 +1257,7 @@ func _group_sound(group: int, number: int) -> void:
 
 
 func _update_cans(delta: float) -> void:
-	# a can is taken by touching it; a small one grows back in a minute, a large one does not come back
+	# a can is taken by touching it and grows back in two minutes (FUN_00426E40); the rest, and what was thrown down, does not
 	var at := _skater.global_position + Vector3.UP * BODY_TALL * 0.5
 	for can in _cans:
 		var node: Node3D = can["node"]
@@ -1279,21 +1274,36 @@ func _update_cans(delta: float) -> void:
 			continue
 		var grow: float = can["grow"]
 		if grow < 1.0:
-			grow = minf(grow + delta * 6.0, 1.0)
+			grow = minf(grow + delta * CAN_GROWS, 1.0)
 			can["grow"] = grow
 			node.scale = Vector3.ONE * grow
 		if at.distance_to(can["pos"]) < float(can["radius"]) + BODY_RADIUS:
-			if can["item"]:
+			if can["kind"] == 4:
 				_item_count += 1
+			elif can["kind"] >= 2:
+				# FUN_004D6280
+				_health = mini(_health + _hud_view.health_full * HEALS[can["kind"] - 2] / 100, _hud_view.health_full)
 			else:
 				_can_count += 1
-				# the pickup types 0x14 and 0x15 of the player code add 1 and 5 cans; taken to be the small and
-				# the large can in that order
 				_tagger.cans = mini(_tagger.cans + (1 if can["kind"] == 0 else 5), _tagger.max_cans())
 			_can_label.text = "CANS %d   ITEMS %d" % [_can_count, _item_count]
 			_can_label.visible = Screen.debug
 			node.visible = false
-			can["wait"] = CAN_RESPAWN if can["kind"] == 0 else -1.0
+			can["wait"] = CAN_RESPAWN if can["kind"] < 2 and not can.has("thrown") else -1.0
+
+
+## Something somebody threw down: a can or a health item, which is taken once (FUN_0043A580).
+func _drop_item(at: Vector3, number: int) -> void:
+	var node := Assets.model("models/items.glb")
+	for child in node.get_children():
+		if child is MeshInstance3D and child.name != THROWN[number][0]:
+			node.remove_child(child)
+			child.free()
+	node.position = at
+	node.scale = Vector3.ONE * (0.1 if number < 2 else 1.0)
+	add_child(node)
+	Assets.play_in(node, THROWN[number][1])
+	_cans.append({"node": node, "pos": at, "radius": THROWN[number][2], "kind": number, "thrown": true, "wait": 0.0, "grow": 0.1 if number < 2 else 1.0})
 
 
 func _nearest_floor(at: Vector3, radius: float) -> Dictionary:
@@ -1345,12 +1355,11 @@ func _physics_process(delta: float) -> void:
 		_begin_end()
 	_update_cans(delta)
 	_update_props()
+	_spots.busy = int(_tagger.tag.get("spot", -1))
 	_spots.tick()
 	_update_rivals()
 	if _mission:
 		_police.tick(_props.district())
-	if _tag_hint:
-		_tag_hint.visible = _spots.near(_skater.global_position) >= 0 and _tagger.tag.is_empty() and not _background and _tagger.cans > 0
 	_update_people(delta)
 	if not _tagger.tag.is_empty():
 		_tagger.tick()

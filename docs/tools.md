@@ -189,7 +189,9 @@ The character ids and the order of the containers come from the load lists in th
 
 ## items.py
 
-Writes `assets/models/items.glb`: the two spray cans (`can0`, `can1`) with their spin (`spin0`, `spin1`).
+Writes `assets/models/items.glb`: the two spray cans (`can0`, `can1`), the health items (`item_b0`, `item_b1`) and the soul
+(`item_c`) with their spin (`spin0` ... `spin4`); `marker0.glb` and `marker1.glb`, the arrow over a spot and over one a mission has marked;
+and `spray.glb`, the cloud at a can.
 
 ```
 python tools/items.py

@@ -1,9 +1,10 @@
-"""Export the spray cans.
+"""Export the spray cans and what else is lying about.
 
     python tools/items.py [--game DIR] [--out DIR]
 
 Writes assets/models/items.glb: one node per kind of can (`can0`, the small yellow one, and `can1`, the larger
-teal one) and an animation for each (`spin0`, `spin1`).
+teal one), of health item (`item_b0`, `item_b1`) and the soul (`item_c`), and an animation for each (`spin0` ...), and
+marker0.glb and marker1.glb, the marker of a spot and of one with the other colour, and spray.glb, the cloud at a can.
 
 The cans are objects of the `main` block of PLAYER.AFS (member 16, loaded at 0x8C8E1000), drawn with the first
 picture of the XTFE block that follows it (member 17). The game's pickup code picks them by address:
@@ -23,12 +24,16 @@ import extract
 import glb
 import motion
 import ninja
+import rig
 
 BASE = 0x8C8E1000
 TURN = 2.0 * math.pi / 65536.0
 FPS = 30.0
 CANS = [("can0", 0x8C8E1AEC, 0x8C8EADD0), ("can1", 0x8C8E283C, 0x8C8EAE98),
         ("item_b0", 0x8C8E251C, 0x8C8ED6E8), ("item_b1", 0x8C8E200C, 0x8C8ED620), ("item_c", 0x8C8E71FC, 0x8C8ED7B0)]
+
+# the markers over the spots and the cloud of a can that sprays: tree and motion (0x901010, 0x90104C, 0x901008)
+MOVING = [("marker0", 0x8C8EA6A0, 0x8C8EC4F8), ("marker1", 0x8C8E7140, 0x8C8ED558), ("spray", 0x8C8E3D2C, 0x8C8EB1C8)]
 
 
 def export(game, out_dir):
@@ -39,23 +44,24 @@ def export(game, out_dir):
     png, alpha = pictures.get("PLAYER.AFS", 17, 0)
     builder = glb.Builder()
     image = builder.image(("PLAYER.AFS", 17, 0), png)
-    material = builder.material(image, (1.0, 1.0, 1.0, 1.0), True, alpha)
+    # a part without a picture has a colour of its own: the edge of the health items, a shell whose back is seen
+    materials = {True: builder.material(image, (1.0, 1.0, 1.0, 1.0), True, alpha), False: builder.material(None, (1.0, 1.0, 1.0, 1.0), False, False)}
     counts = []
     for n, (name, address, spin) in enumerate(CANS):
         nodes, prims = ninja.read_tree(blob, objs, address)
-        g = {"positions": [], "uvs": [], "colors": [], "indices": []}
+        groups = {textured: {"positions": [], "uvs": [], "colors": [], "indices": [], "material": materials[textured]} for textured in (True, False)}
         worlds = ninja.world_matrices(nodes)
         for p in prims:
             if not p.indices or p.volume:
                 continue
+            g = groups[p.texture >= 0]
             start = len(g["positions"])
             for pos, uv, col, owner in zip(p.positions, p.uvs, p.colors, p.owners):
                 g["positions"].append(ninja.transform_point(worlds[owner], pos))
                 g["uvs"].append(uv)
-                g["colors"].append(extract._color(col, p.diffuse, True, p.alpha))
+                g["colors"].append(extract._color(col, p.diffuse, p.texture >= 0, p.alpha))
             g["indices"] += [start + i for i in p.indices]
-        g["material"] = material
-        mesh = builder.mesh(name, [g])
+        mesh = builder.mesh(name, [g for g in groups.values() if g["indices"]])
         node = builder.add_node(name, mesh=mesh)
         m = motion.read(blob, spin, 1)
         angles = m.entries[0]["ang"]
@@ -70,10 +76,18 @@ def export(game, out_dir):
         # the game starts again at the first frame after the last, so the loop is as long as the motion
         quats.append(quats[0] if sum(x * y for x, y in zip(quats[0], quats[-1])) >= 0 else tuple(-x for x in quats[0]))
         builder.add_animation("spin%d" % n, [(node, "rotation", quats)], FPS)
-        counts.append((name, len(g["indices"]) // 3, m.frames))
+        counts.append((name, sum(len(g["indices"]) for g in groups.values()) // 3, m.frames))
     path = os.path.join(out_dir, "models", "items.glb")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)
+    for name, address, move in MOVING:
+        builder = glb.Builder()
+        order = rig.add_skinned_tree(builder, blob, objs, address, lambda n: (("PLAYER.AFS", 17, 0), png, alpha), name)
+        nodes = ninja.tree_nodes(objs, address)
+        m = motion.read(blob, move, len(nodes))
+        rig.add_motions(builder, nodes, [m], {o.addr: node for o, node in order})
+        builder.save(os.path.join(out_dir, "models", name + ".glb"))
+        counts.append((name, 0, m.frames))
     return path, counts
 
 

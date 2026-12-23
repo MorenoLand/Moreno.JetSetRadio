@@ -423,8 +423,8 @@ of the first table (`0x82383588`; update `0x823758D0`, draw `0x82375608`):
 | +0 | 12 | x, y, z |
 | +12 | 4 | kind: 0 is the small yellow can, anything else the larger teal one |
 
-A small can is a sphere of radius 5 that comes back 3600 updates after it was touched; a large one has radius 7.5 and is taken for
-good. They spin once in 29 frames. The models, the spin motions and the picture are not in the stage files: the objects are in the
+A small can is a sphere of radius 5, a large one of 7.5. Either comes back 3600 updates (two minutes) after it was touched, unless an
+enemy threw it down. They spin once in 29 frames. The models, the spin motions and the picture are not in the stage files: the objects are in the
 `main` block of `PLAYER.AFS` (member 16, loaded at `0x8C8E1000`; the small can at `0x8C8E1AEC` with its motion at `0x8C8EADD0`, the
 large one at `0x8C8E283C` and `0x8C8EAE98`), drawn with the first picture of the `XTFE` block after it (member 17, a 256x256
 sheet of item faces). Each mission set has cans of its own; `tools/mission.py` joins them (`stages.json`, `cans`).
@@ -434,8 +434,8 @@ lists the item tasks pick by number (the cans use 8 to 11).
 
 The two other tables are 20-byte records `{x, y, z, kind, taken}` (tasks `0x82386718`) and 24-byte records
 `{x, y, z, kind, type, taken}` (tasks `0x82385EE8`). The types (10 to 14, 44 to 48, 78 to 82) select a flag in the saved progress
-when the item is taken. The 24-byte records are the Graffiti Souls (the missions ask to collect them all). The 20-byte table is
-not placed (it is drawn as a flat grey can). The souls are placed in the stages (`items_b`, `items_c` in `stages.json`, models `item_b0`, `item_b1`,
+when the item is taken. The 24-byte records are the Graffiti Souls (the missions ask to collect them all). The 20-byte records are
+health: kind 0 gives 20 % (radius 5), the other one 50 % (7.5), once. Both have an edge, a shell whose back faces are seen. They are placed in the stages (`items_b`, `items_c` in `stages.json`, models `item_b0`, `item_b1`,
 `item_c` in `items.glb`) and taken for good.
 
 ## Story scenes (`DEMO01.AFS` .. `DEMO35.AFS`)
