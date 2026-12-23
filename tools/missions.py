@@ -167,9 +167,21 @@ def placements(member, at):
         blob = ninja.Blob(member.raw, member.base)
         objects = ninja.find_objects(blob)
         block["marks"] = [spots.read(blob, objects, p, -1, n) for n, p in enumerate(marks)]
+    # the marks enemies leap from roof to roof at (event 0x26)
+    block["leaps"] = [leaps(member, p) for p in member.pointers(member.words(at + 0x20)[0])]
     block["recordings"] = [recording(member, p) for p in member.pointers(member.words(at + 0x44)[0])]
     block["goals"] = goals(member, member.at(member.words(at + 0x48)[0]))
     return block
+
+
+def leaps(member, at):
+    out = []
+    while member.words(at + 16)[0]:
+        count, first = member.words(at + 16, 2)
+        first = member.at(first)
+        out.append({"at": member.floats(at, 3), "near": member.floats(at + 12, 1)[0], "to": [member.floats(first + 12 * k, 3) for k in range(count)]})
+        at += 24
+    return out
 
 
 def districts_of(member, at):
@@ -217,6 +229,8 @@ def group(member, at):
                     "count": count if kind == 0x1F else member.ints(place + 24)[0] if place is not None and counted else 1})
         if kind in (0xB, 0xC, 0xE):
             out[-1]["route"] = [member.floats(place + 20 * n, 4) + [member.ints(place + 20 * n + 16)[0]] for n in range(count)]
+        if kind == 0x1F:
+            out[-1]["charges"] = [member.floats(place + 12 * n, 3) for n in range(count)]
         if kind in ROUNDS:
             out[-1]["round"] = [member.floats(place + 16 * n, 3) + [member.ints(place + 16 * n + 12)[0]] for n in range(count)]
         if kind in POSTED:

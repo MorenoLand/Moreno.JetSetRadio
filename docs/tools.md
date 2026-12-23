@@ -111,7 +111,8 @@ pieces for each of the six districts). A block's `set` is the member of `sets` i
 of its ranks, `intro` the camera motion it opens with and `ends` the places of the pose at its end. A heading is the way the skater
 looks turned by half a turn, as in the recorded demonstrations. A set also has its parked `cars` (kind, place, turn), its
 `recordings` (the parts a recorded skater plays, each with its records, how near the player has to be and flags) and the `goals` of a
-lesson (the moves asked for, each with the boxes it has to be made in and the boxes that must not be entered). The game changes a few records of
+lesson (the moves asked for, each with the boxes it has to be made in and the boxes that must not be entered). `leaps` are the marks
+enemies leap from roof to roof at, each with the places it leads to, and a group of charges has the place of each. The game changes a few records of
 five recordings while it plays them; the tool reads those words from the executable (`--exe`) and writes the recordings corrected.
 
 ```
@@ -120,7 +121,7 @@ python tools/missions.py
 
 ## enemies.py
 
-Writes the enemies on foot, those who stand at fixed posts, the vehicles parked there, the vehicles that drive with their smoke and wrecks, the helicopters with their missiles and what is left of them, the flyers with the flames of their packs, the captain, those who blow up, shock or spray with their effects, the rivals at a wall in their three looks, and the clouds of the gas: one model per kind with its
+Writes the enemies on foot, those who stand at fixed posts, the vehicles parked there, the vehicles that drive with their smoke and wrecks, the helicopters with their missiles and what is left of them, the flyers with the flames of their packs, the captain, those who blow up, shock or spray with their effects, the rivals at a wall in their three looks, the dogs, the gunmen with their parachutes, the snipers, the tanks with their small gun, the one with the ribbon and the one with the current and its wave, the flashes of the guns, and the clouds of the gas: one model per kind with its
 motions (`assets/models/enemies/`) and `assets/enemies.json` with the length of
 every motion, the parts it moves, the numbers a squad goes by and its formations for one to five members.
 
