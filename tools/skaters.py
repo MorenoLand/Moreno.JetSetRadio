@@ -15,6 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import glb
+import motion
 import ninja
 import play
 import pvr
@@ -66,6 +67,19 @@ def hull(data):
 
     visit(u32(u32(8) + 0x6C))
     return [ball for ball in out if ball]
+
+
+def cameras(character):
+    """The camera motions of the character, in its own space: the end of a won mission, of a lost one, and three ways a mission
+    opens. The record points at them at +0x88; the first word of an entry is a view matrix the keys replace."""
+    blob, out = character.blob, []
+    at = blob.u32(blob.u32(blob.base + 8) + 0x88)
+    while blob.u32(at + 4 * len(out)):
+        c = motion.read_camera(blob, blob.u32(blob.u32(at + 4 * len(out)) + 4))
+        out.append({"frames": c.frames, "position": [[f] + [round(x, 4) for x in v] for f, v in c.position],
+                    "target": [[f] + [round(x, 4) for x in v] for f, v in c.target],
+                    "roll": [[f, round(a * TURN, 6)] for f, a in c.roll], "fov": [[f, round(a * TURN, 6)] for f, a in c.fov]})
+    return out
 
 
 def export(arc, member, name, out_dir):
@@ -125,7 +139,7 @@ def export(arc, member, name, out_dir):
     path = os.path.join(out_dir, "models", "skaters", "%s.glb" % name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)
-    return path, len(nodes), len(motions), [m.frames for m in motions]
+    return path, len(nodes), len(motions), [m.frames for m in motions], cameras(c)
 
 
 def main(argv):
@@ -142,10 +156,10 @@ def main(argv):
         if only is not None and n != only:
             continue
         name = SKATERS[n]
-        path, objects, count, frames = export(arc, member, name, out_dir)
+        path, objects, count, frames, views = export(arc, member, name, out_dir)
         print("%-10s member %2d: %d objects, %d motions -> %s" % (name, member, objects, count, path))
         listing.append({"id": n, "name": name, "label": LABELS[n], "file": "models/skaters/%s.glb" % name,
-                        "motions": frames, "hull": hull(arc.read(member))})
+                        "motions": frames, "hull": hull(arc.read(member)), "cameras": views})
     if only is None:
         with open(os.path.join(out_dir, "skaters.json"), "w") as f:
             json.dump({"skaters": listing}, f, indent=1)

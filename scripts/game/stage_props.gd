@@ -29,6 +29,7 @@ var block := -1
 var _kinds := {}
 var _places: Array = []
 var _zones: Array = []
+var _groups: Array = []
 var _near: Array = []
 var _templates := {}
 var _live := {}                     # number of the placement -> the prop
@@ -42,6 +43,7 @@ func setup(stage: String, templates: Dictionary, first: int = -1) -> void:
 	_kinds = file.get("types", {})
 	_places = file.get("places", [])
 	_zones = file.get("zones", [])
+	_groups = file.get("groups", [])
 	_near = file.get("near", [])
 	_templates = templates
 	if first >= 0:
@@ -70,6 +72,16 @@ func block_at(at: Vector3) -> int:
 		if zone[2].any(_in_cell.bind(at)) and not zone[3].any(_in_cell.bind(at)):
 			return int(zone[0])
 	return -1
+
+
+## The district of the stage the skater is in: the blocks are numbered one district after the other.
+func district() -> int:
+	var left := block
+	for n in _groups.size():
+		if left < int(_groups[n]):
+			return n
+		left -= int(_groups[n])
+	return 0
 
 
 func _in_cell(cell: Array, at: Vector3) -> bool:

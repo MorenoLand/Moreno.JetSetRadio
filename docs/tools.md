@@ -106,7 +106,9 @@ python tools/mission.py --stage 1
 
 Writes the rules and placements of all missions to `assets/missions.json`: `data` holds the members of `MISSIONDATA.AFS` (their blocks with
 the triggers and event lists, and the events they name by number), `sets` the members of `MISSIONSET.AFS` (paint cans, items and graffiti
-pieces for each of the six districts). A block's `set` is the member of `sets` it uses, its `slot` the stage.
+pieces for each of the six districts). A block's `set` is the member of `sets` it uses, its `slot` the stage. `ranks` are the limits
+of its ranks, `intro` the camera motion it opens with and `ends` the places of the pose at its end. A heading is the way the skater
+looks turned by half a turn, as in the recorded demonstrations.
 
 ```
 python tools/missions.py

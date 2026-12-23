@@ -96,7 +96,7 @@ func overlay(anim: int, ticks: int) -> void:
 	_overlay_frame = 0.0
 
 
-func play(id: int) -> void:
+func play(id: int, turns := true) -> void:
 	# FUN_004EB830: the change of motion. The pose on the bones is what the new one grows out of; the turn a clip has
 	# given the figure goes into the heading, and flag 0x40 sends the skater the other way
 	turned = 0.0
@@ -112,7 +112,7 @@ func play(id: int) -> void:
 	var carried := (old_flags & 1) != 0 and id == 15
 	var previous := motion
 	_from = _shown
-	if (old_flags & 2) != 0 and not carried and int(next["kind"]) != 7:
+	if turns and (old_flags & 2) != 0 and not carried and int(next["kind"]) != 7:
 		_take_turn(PI if mirror else 0.0)
 	if (next_flags & 0x40) != 0:
 		_take_turn(0.0)

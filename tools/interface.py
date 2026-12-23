@@ -19,6 +19,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract
 import glb
+import motion
 import ninja
 import scene
 import texbind
@@ -58,6 +59,12 @@ HUD_BASE = 0x8C980000
 # the pictures of the heads-up display: slots of the pointer table at the start of the archive
 HUD_PICTURES = {"frame": [0x214], "can_big": [0x228], "can": [0x22C], "box": [0x234], "sign": [0x238], "lamp": [0x23C],
                 "score": range(0x278, 0x2A0, 4), "clock": range(0x2A0, 0x2CC, 4)}
+# the solid titles of the display: slot of the tree, slots of its motions
+HUD_TITLES = {"cleared": (0x70, 0xAC), "time_up": (0x94, 0xD8), "you_won": (0xA4, 0xE0), "game_over": (0x78, 0xB4), "time_over": (0x98, 0xD4),
+              "you_lost": (0x84, 0xAC), "retry": (0x90, 0xCC, 0x100), "to_garage": (0x7C, 0xB8, 0xF0), "to_menu": (0x9C, 0xE8, 0x104),
+              "new_record": (0x1DC, 0x1E0), "count_0": (0x1BC, 0x1C0), "count_1": (0x1C4, 0x1C8), "count_2": (0x1CC, 0x1D0),
+              "count_3": (0x1D4, 0x1D8), "rank_0": (0xA8, 0xE4, 0x10C), "rank_1": (0x88, 0xC4, 0xF8), "rank_2": (0x74, 0xB0, 0xEC),
+              "rank_3": (0xA0, 0xDC, 0x108), "rank_4": (0x8C, 0xC8, 0xFC), "rank_5": (0x80, 0xBC, 0xF4)}
 HUD_TEXTS = 0x1E4                       # slot of a list of thirteen texts
 
 
@@ -210,9 +217,18 @@ def export_hud(game, bindings, pictures, out_dir):
     sc = scene.Scene(game, bindings, pictures, "E_GAME.AFS", 0, HUD_BASE, scene.LANGUAGE)
     header = [h for h, s in bindings.slots.items() if any(c[0] == "GAME.AFS" for cs in s.values() for c in cs)]
     sheets = sheet_files(sc, header[0], "game", out_dir) if header else {}
+    builder = glb.Builder()
+    titles = {}
+    for name, (tree, *motions) in HUD_TITLES.items():
+        order = sc.add_tree(builder, sc.head(tree), sc.bindings.choose(header[0], ""), name)
+        found = [motion.read_keyed(sc.blob, sc.head(m), len(order)) for m in motions]
+        for n, mot in enumerate(found):
+            sc.animate(builder, "%s_%d" % (name, n), order, mot)
+        titles[name] = [mot.frames for mot in found]
+    builder.save(os.path.join(out_dir, "models", "titles.glb"))
     texts = sc.head(HUD_TEXTS) - HUD_BASE
     texts = [bytes(sc.data[p - HUD_BASE:p - HUD_BASE + 80]).split(b"\0")[0].decode("latin1") for p in struct.unpack_from(">13I", sc.data, texts)]
-    return {"sprites": [sprite_json(s, sheets) for s in sc.sprites()], "sheets": sheets, "texts": texts,
+    return {"sprites": [sprite_json(s, sheets) for s in sc.sprites()], "sheets": sheets, "texts": texts, "titles": titles,
             "pictures": {name: [hud_picture(sc, slot, sheets) for slot in slots] for name, slots in HUD_PICTURES.items()}}
 
 

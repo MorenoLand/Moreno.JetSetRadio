@@ -108,6 +108,11 @@ def rules(member, at):
     block = {name: member.ints(at + offset)[0] for name, offset in WORDS.items()}
     block["start"] = member.floats(at + 0x70, 3)
     block["heading"] = member.ints(at + 0x7C, 3)
+    block["intro"] = member.ints(at + 0xA0)[0]
+    block["ranks"] = member.numbers(member.words(at + 0x2C)[0])
+    # where the skater stands at the end of a won mission, one place a district
+    places, turns = [member.at(p) for p in member.words(at + (0xC4 if block["type"] == 2 else 0xBC), 2)]
+    block["ends"] = [member.floats(places + 12 * d, 3) + [member.ints(turns + 12 * d, 3)[1]] for d in range(DISTRICTS)] if places is not None else []
     for name, (offset, size, listed, negative) in TRIGGERS.items():
         rows, row = [], member.at(member.words(at + offset)[0])
         while row is not None and (member.ints(row)[0] >= 0 if negative else member.words(row)[0]):

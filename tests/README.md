@@ -24,6 +24,9 @@ the count of the mission have to be right.
 `hud_check.gd` runs every radio message of the missions through the display: the voice has to exist and the text has to pass the whole
 window. With `-- --shots=FOLDER` (and without `--headless`) it saves pictures of the display.
 
+`end_check.gd` ends missions in loaded stages, won and lost: the place of the pose, the title, the count of the bonuses, what is offered
+and where it leads; also the ranks and the tunes. `-- --shots=FOLDER` saves pictures here too.
+
 Screens can be checked by starting the game at one and saving a picture (see the README for the arguments):
 
 ```

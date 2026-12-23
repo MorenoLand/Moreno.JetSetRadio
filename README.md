@@ -45,7 +45,7 @@ python tools/collision.py                       # what the skater is tested agai
 python tools/audio.py
 python tools/sosb.py --export
 python tools/pcdata.py "path/to/PC release"      # logos, rating screens, menu art, menu texts (strings.json) and videos (optional)
-python tools/demos.py "path/to/PC release"       # the recorded demonstrations that play on the title (optional)
+python tools/demos.py                           # the recorded demonstrations that play on the title
 python tools/fnt.py "path/to/PC release/CUSTOM/FONTS.ARC"   # menu and subtitle fonts (optional)
 python tools/playlists.py --exe "path/to/PC release"  # the music of the screens and stages
 python tools/story.py --exe "path/to/PC release"  # the scenes of the story (optional)

@@ -18,7 +18,7 @@ from the PC folder, and `scripts/screens/intro.gd` shows them before the title. 
 
 ## Demonstration
 
-After 20 seconds on "press start" the title plays one of the game's recorded demonstrations (`PLAYDEMO.AFS` of the PC release,
+After 20 seconds on "press start" the title plays one of the game's recorded demonstrations (`PLAYDEMO.AFS`,
 written by `tools/demos.py`): a stage with the skater driven by recorded input instead of the pad (stick angle and strength,
 jump and boost as button bits). Any button returns to the title. Only the first demonstration is known to be stage 1; the
 other four start in places of other stages and are not used.
@@ -128,3 +128,19 @@ health of 150, the score right-aligned at (200, 65), the clock at (600, 32), the
 at (192, 415), where the text of a message runs six pixels a tick after the sign has flashed for a second. In a window wider than 4:3
 the left part and the clock move 100 pixels outwards. The flags of a mission leave out the bar (2), the score (4), the clock (8) or the
 cans (`0x10`).
+
+## The beginning and the end of a mission
+
+The three camera motions a mission can open with and the two it can end with belong to the character (`cameras` in `assets/skaters.json`)
+and are given in the space of its figure. The stick is not read while the first one runs. A mission that is won ends once the skater
+stands: the skater is put at the place the mission has for the district of the stage (`ends` in `assets/missions.json`; the districts are
+the groups of `assets/props.json`) and plays motion 21; one that is lost ends on the spot with motion 19, or 20 without health.
+
+`mission_end.gd` draws what follows, with the solid lettering of `assets/models/titles.glb` (`title_models.gd`). A won mission darkens the
+picture and shows what the kind of the mission counts: the points with 30 for every second left, 30 for every percent of health and 3000
+for a full bar, and 100 for every can; or the time of a race. Then the six ranks turn in one after the other up to the one the limits of
+the mission give, and the title. The missions of the story that go on by themselves leave after a second and a half, the others ask for
+another try or the garage. A lost mission waits a second and a half and asks the same.
+
+The tunes are chosen by `mission_music.gd`. A mission of the first three stages has two tunes and takes one by chance; another try after a
+lost one takes the other. A won mission ends with a jingle that belongs to the tune, a lost one with tune 119.

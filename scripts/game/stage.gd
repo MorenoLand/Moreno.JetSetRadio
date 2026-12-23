@@ -79,12 +79,20 @@ const MOTION_BRAKE := 11
 const MOTION_SKID_HOP := 15
 const MOTION_STOP := 16                       # FUN_004ED700 and a landing with no speed
 const MOTION_FALL_SLOW := 13                  # the skid stop and the landing by the speed: under 0.925926 a frame
+const MOTION_LOST := 19                       # the poses at the end of a mission
+const MOTION_LOST_DOWN := 20
+const MOTION_WON := 21
+const CAMERA_WON := 0                         # the camera motions of a character (assets/skaters.json)
+const CAMERA_LOST := 1
+const CAMERA_BEGINS := 2
+const VOICE_GROUP := 6                        # of FUN_00416290: the first bank of the character
 const MOTION_FALL_MEDIUM := 12                # under 1.85185 (+0x28 of the shared block)
 const MOTION_FALL_FAST := 14                  # over it
 const MODE_GROUND := 0                        # the state of the player code: FUN_004EEA60 and its kin
 const MODE_AIR := 1                           # FUN_004E6770, from a take-off or the end of the ground
 const MODE_CRASH := 2                         # FUN_004DACC0, thrown back by a wall
 const MODE_GRIND := 3                         # FUN_004E6130, riding a rail
+const MODE_END := 5                          # FUN_004D36A0 and FUN_004E3790, the pose at the end of a mission
 const MODE_WALL := 4                          # FUN_004F1220, riding a wall
 const JUMP_NORMAL := 0                        # the kinds of take-off, DAT_009016E8: 0x4C71
 const JUMP_WALL := 1                          # 0x6CB1, off a wall
@@ -194,6 +202,14 @@ var _clock_left := TIME_LIMIT
 var _score := 0
 var _mission: Mission
 var _health := 110
+var _souls := 0                         # pieces of graffiti taken in this mission
+var _ending := 0                        # 1 once the mission is won, -1 once it is lost
+var _late := false
+var _end_view: MissionEnd
+var _path: Dictionary = {}              # the camera motion that plays: the beginning and the end of a mission have one
+var _path_frame := 0
+var _tune := -1
+var _tune_due := 0                          # which tune of the mission is due (FUN_00413EC0): 0 none yet, 1 or 2, 3 or 4 after a lost one
 var _points_view: MeshInstance3D
 var _rail_free := true               # +0x1EC = 0: the ground ray of a skater in the air sees rails as well
 var _grind_left := 6                 # +0x1E8: ticks of standing still the rail allows
@@ -243,10 +259,6 @@ func _ready() -> void:
 	_scripted = _script_input(_argument("--keys="), false) + _script_input(_argument("--hold="), true)
 	_close_up = float(data.get("closeup", 0.0))
 	var audio: Dictionary = Assets.json("audio")
-	if not _background:
-		var pair: Array = MUSIC.get(str(data.get("stage_id", "1")), [])
-		if not pair.is_empty():
-			Sound.tune(pair[randi() % 2])
 	_add_bank_sounds()
 	_se_jump = _bank_sound(9)
 	_se_land = _bank_sound(12)
@@ -344,6 +356,8 @@ func _ready() -> void:
 	_spawn()
 	if _mission:
 		_mission.begin(_body.global_position)
+		if int(_mission.rules["intro"]) >= 0 and _argument("--spawn=") == "" and _close_up == 0.0:
+			_follow_path(CAMERA_BEGINS + int(_mission.rules["intro"]))
 
 
 func _add_bank_sounds() -> void:
@@ -655,9 +669,8 @@ func _ground_below(x: float, y: float, z: float) -> Dictionary:
 func _spawn() -> void:
 	if not _demo.is_empty():
 		var s: Array = _demo["start"]
-		var hit := _ground_below(s[0], s[1], s[2])
-		var at: Vector3 = (hit["position"] if not hit.is_empty() else Vector3(s[0], s[1], s[2])) + Vector3.UP * 0.5
-		_place(at, float(_demo["heading"]) / 65536.0 * TAU)
+		_place(Vector3(s[0], s[1], s[2]) + Vector3.UP * 0.5, _facing(int(_demo["heading"])))
+		_speed = float(_demo["speed"]) * TICK
 		return
 	var given := _argument("--spawn=")
 	if given != "":
@@ -676,7 +689,7 @@ func _spawn() -> void:
 		return
 	if _mission:
 		var start: Array = _mission.rules["start"]
-		_place(Vector3(start[0], start[1], start[2]) + Vector3.UP * 0.5, float(_mission.rules["heading"][1]) * BAMS)
+		_place(Vector3(start[0], start[1], start[2]) + Vector3.UP * 0.5, _facing(int(_mission.rules["heading"][1])))
 		return
 	var stages: Dictionary = Assets.json("stages")
 	var entry: Dictionary = stages.get(str(data.get("stage_id", "1")), {})
@@ -731,11 +744,29 @@ func _load_mission() -> void:
 	var given := _argument("--mission=").split_floats(",", false)
 	var member := int(given[0]) if not given.is_empty() else int(data.get("mission", FIRST_MISSION.get(str(data.get("stage_id", "1")), -1)))
 	if _background or not _demo.is_empty() or member < 0 or Assets.json("missions").is_empty():
+		_start_music()
 		return
+	data["mission"] = member
 	_mission = Mission.new(member, int(given[1]) if given.size() > 1 else 0)
 	_mission.event.connect(_mission_event)
 	_mission.ended.connect(_mission_ended)
 	_hud_view.left_out = int(_mission.rules["flags"])
+	_start_music()
+
+
+func _start_music() -> void:
+	if _background:
+		return
+	if _mission:
+		var roll := randi() % 30
+		_tune_due = int(data.get("turn", 0))
+		_tune_due = _tune_due if _tune_due > 0 else roll % 2 + 1
+		_tune = MissionMusic.of(int(data["mission"]), int(_mission.rules["scene"]), 1 if _tune_due in [2, 3] else 0, roll)
+	else:
+		var pair: Array = MUSIC.get(str(data.get("stage_id", "1")), [])
+		_tune = pair[randi() % 2] if not pair.is_empty() else -1
+	if _tune >= 0:
+		Sound.tune(_tune)
 
 
 func _mission_event(kind: int, values: Array) -> void:
@@ -746,7 +777,59 @@ func _mission_event(kind: int, values: Array) -> void:
 
 
 func _mission_ended(won: bool) -> void:
+	_ending = 1 if won else -1
+	_late = _mission.ticks_left == 0
 	print("mission ", "won" if won else "lost", " score ", _score)
+
+
+func _begin_end() -> void:
+	# FUN_004D36A0: a won mission ends in the pose of the skater at a place of the district; FUN_004E3790: a lost one where the
+	# skater stands. Each has the camera motion of the character
+	_tag = {}
+	_tag_hint.visible = false
+	if _ending > 0:
+		var places: Array = _mission.rules["ends"]
+		var place: Array = places[clampi(_props.district(), 0, places.size() - 1)]
+		_place(Vector3(place[0], place[1], place[2]), _facing(int(place[3])))
+	_mode = MODE_END
+	_launch_camera = 0
+	_speed = 0.0
+	_flat = Vector3.ZERO
+	_motion_goal = MOTION_WON if _ending > 0 else MOTION_LOST if _health > 0 else MOTION_LOST_DOWN
+	_follow_path(CAMERA_WON if _ending > 0 else CAMERA_LOST)
+	_end_view = MissionEnd.new()
+	_end_view.hud = _hud_view
+	_hud_view.get_parent().add_child(_end_view)
+	_end_view.voice.connect(func(number: int) -> void: _group_sound(VOICE_GROUP, number))
+	_end_view.heard.connect(_sfx)
+	_end_view.chosen.connect(_leave_mission)
+	var tune := MissionMusic.won(_tune, int(_mission.rules["scene"])) if _ending > 0 else MissionMusic.LOST
+	if tune >= 0 and tune != _tune:
+		Sound.tune(tune)
+	var character := int(data.get("character", 0))
+	if _ending > 0:
+		_end_view.win(_mission.rules, character, _score, _souls, "")
+	else:
+		_end_view.lose(_mission.rules, _late, MissionEnd.SPOKEN_WON if _late and MissionMusic.area_of(int(data["mission"])).y == 8 else MissionEnd.SPOKEN_LOST)
+
+
+func _leave_mission(what: int) -> void:
+	# FUN_004C8E10 and state 0xE of FUN_004C4590; after a lost try the other tune of the mission is due (FUN_00415980)
+	if what == MissionEnd.RETRY:
+		finished.emit("loading", {"character": data.get("character", 0), "stage": data.get("stage_id", "1"), "mission": data["mission"],
+				"turn": {1: 3, 2: 4}.get(_tune_due, 0) if _ending < 0 else _tune_due})
+	elif what == MissionEnd.MENU:
+		finished.emit("title", {})
+	else:
+		finished.emit("garage", {"character": data.get("character", 0)})
+
+
+func _follow_path(number: int) -> void:
+	var skaters: Array = Assets.json("skaters").get("skaters", [])
+	var id := int(data.get("character", 0))
+	var paths: Array = skaters[id].get("cameras", []) if id >= 0 and id < skaters.size() else []
+	_path = paths[number] if number >= 0 and number < paths.size() else {}
+	_path_frame = 0
 
 
 func _update_mission() -> void:
@@ -768,7 +851,7 @@ func _load_demo() -> void:
 	if index >= 0 and index < demos.size():
 		_demo = demos[index]
 		_demo_at = 0
-		_demo_left = int(_demo["records"][0][0])
+		_demo_left = int(_demo["records"][0][0]) + 1        # FUN_004E9120: the first tick only takes it up
 
 
 func _demo_step(delta: float) -> void:
@@ -1556,7 +1639,7 @@ func _group_sound(group: int, number: int) -> void:
 	var listing: Dictionary = Assets.json("audio/sfx")
 	var id := clampi(int(data.get("character", 0)), 0, listing["characters"].size() - 1)
 	var member: int = {4: listing["common"], 0x10: listing["stages"].get(str(data.get("stage_id", "1")), -1),
-			0x11: listing["characters"][id]["effects"]}.get(group, -1)
+			0x11: listing["characters"][id]["effects"], VOICE_GROUP: listing["characters"][id]["voice"]}.get(group, -1)
 	for item in listing["sounds"]:
 		for use in item["uses"]:
 			if int(use[0]) == member and int(use[1]) == number:
@@ -1632,15 +1715,20 @@ func _physics_process(delta: float) -> void:
 			Input.action_release(entry["action"])
 	if not _demo.is_empty():
 		_demo_step(delta)
-	if _mission:
+	if _mission and _ending == 0:
 		_update_mission()
-	else:
+	elif _mission == null:
 		_clock_left = maxf(_clock_left - delta, 0.0)
-	_hud_view.ticks_left = roundi(_clock_left * TICK)
-	_hud_view.cans = _cans_left
-	_hud_view.score = _score
-	_hud_view.health = _health
+	if _end_view:
+		_end_view.tick()
+	else:
+		_hud_view.ticks_left = roundi(_clock_left * TICK)
+		_hud_view.cans = _cans_left
+		_hud_view.score = _score
+		_hud_view.health = _health
 	_hud_view.tick()
+	if _ending != 0 and _mode != MODE_END and ((_tag.is_empty() and _mode == MODE_GROUND) or (_ending < 0 and not _tag.is_empty())):
+		_begin_end()
 	_update_cans(delta)
 	_update_props()
 	_update_spots(delta)
@@ -1660,12 +1748,13 @@ func _physics_process(delta: float) -> void:
 	_mag_hist.push_front(_stick_mag)
 	_angle_hist.resize(HISTORY)
 	_mag_hist.resize(HISTORY)
-	var stick := _stick_game()
+	# FUN_004CD550: the stick is not read while the camera shows how the mission begins
+	var stick := _stick_game() if _path.is_empty() else Vector2.ZERO
 	_stick_angle = int(stick.x)
 	_stick_mag = stick.y
 	# +0x190: the angle of the stick against the way the camera looks, which the turning aims for
 	_stick_target = _wrap_bams(_angle_bams(_camera_yaw) - _stick_angle)
-	var press := _take_jump()
+	var press := _take_jump() and _path.is_empty()
 	match _mode:
 		MODE_GROUND:
 			_ground_tick(press)
@@ -1731,6 +1820,11 @@ func _sf(offset: int) -> float:
 
 func _si(offset: int) -> int:
 	return int(_sint[offset >> 2])
+
+
+func _facing(heading: int) -> float:
+	# FUN_004D3CD0: a skater moves and looks half a turn from the heading the data gives; the angles in here are where it looks
+	return wrapf(_bams_rad(heading) + PI, -PI, PI)
 
 
 func _bams_rad(a: int) -> float:
@@ -1914,6 +2008,11 @@ func _grind_tick(press: bool) -> void:
 		_grind_distance = 0.0
 		_grind_variant = randi() % GRIND_MOTIONS.size()
 		_motion_goal = GRIND_MOTIONS[_grind_variant]
+	if _ending != 0:
+		_slope = 0
+		_rail_free = false
+		_ledge_fall(_body.global_position)
+		return
 	_rail_speed()
 	if _speed == 0.0:
 		_grind_left -= 1
@@ -2854,7 +2953,7 @@ func _animate() -> void:
 	if _debug_clip >= 0:
 		_anim.play_slot(_debug_clip)
 	else:
-		_anim.play(_debug_motion if _debug_motion >= 0 else _motion_goal)
+		_anim.play(_debug_motion if _debug_motion >= 0 else _motion_goal, _mode != MODE_END or _ending < 0)
 		if _anim.turned != 0.0:
 			_heading = wrapf(_heading + _anim.turned, -PI, PI)
 			_shown_heading = _angle_bams(_heading)
@@ -2954,6 +3053,9 @@ func _update_camera(delta: float) -> void:
 	# has to the skater, not nearer than 30 nor further than 43, 18 above the ground the skater last stood on (it does not
 	# follow a jump up), and the point looked at 43 along that line from it, 14 above the ground, or at the skater when
 	# that is higher
+	if not _path.is_empty():
+		_path_camera()
+		return
 	if _close_up != 0.0:
 		# a test view: a fixed distance from the middle of the figure, three quarters in front of a skater that
 		# spawned at yaw 180. The distance is the number of --closeup= (the model is BODY_TALL units high)
@@ -3004,6 +3106,38 @@ func _update_camera(delta: float) -> void:
 	_camera.fov = CAM_FOV
 	for sky in _sky:
 		sky.global_position = _camera.global_position
+
+
+func _path_camera() -> void:
+	# FUN_004D2510: the keys are in the space the figure of the skater is drawn in; the motion of the beginning hands over
+	# to the camera of the skating, the others stay in their last frame
+	var here := Transform3D(Basis(Vector3.UP, _heading), _body.global_position)
+	var eye := here * _path_vector("position")
+	var at := here * _path_vector("target")
+	_camera.position = eye
+	if eye.distance_to(at) > 0.001:
+		_camera.look_at(at)
+	_camera.rotate_object_local(Vector3.BACK, -_path_vector("roll").x)
+	_camera.fov = Assets.vertical_fov(_path_vector("fov").x)
+	for sky in _sky:
+		sky.global_position = _camera.global_position
+	_path_frame += 1
+	if _path_frame >= int(_path["frames"]):
+		_path_frame = int(_path["frames"]) - 1
+		if _mode != MODE_END:
+			_path = {}
+			_reset_camera()
+
+
+func _path_vector(channel: String) -> Vector3:
+	var keys: Array = _path[channel]
+	var n := 0
+	while n + 1 < keys.size() and float(keys[n + 1][0]) <= _path_frame:
+		n += 1
+	var value := func(key: Array) -> Vector3: return Vector3(key[1], key[2], key[3]) if key.size() > 2 else Vector3(key[1], 0.0, 0.0)
+	if n + 1 >= keys.size() or float(keys[n][0]) >= _path_frame:
+		return value.call(keys[n])
+	return value.call(keys[n]).lerp(value.call(keys[n + 1]), (_path_frame - float(keys[n][0])) / (float(keys[n + 1][0]) - float(keys[n][0])))
 
 
 func debug_changed() -> void:
