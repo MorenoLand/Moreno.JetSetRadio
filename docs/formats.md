@@ -323,7 +323,12 @@ with a byte stream: the minimal standard generator `x' = 48271 * x mod (2^31 - 1
 `(x' + x' / 255) & 0xFF`. The members are stored as they are; the music and the sound effects are Ogg Vorbis.
 
 Music file names are the names of the original's streams with the ending changed (`ROCK_M.ADX` is `ROCK_M.OGG`). The executable
-keeps the stream names in a table of 24-byte records at `0x82C910C8`, in alphabetical order, and starts a track by its number.
+keeps the stream names in a table of 24-byte records at `0x82C910C8`, in alphabetical order.
+
+The game starts its music by the number of a playlist. The PC executable has 200 of them at `0x820D78`, 12 bytes each:
+`{first entry, mode, flag}`. An entry is `{track, next entry}`, the track an index into the names (`0x804000` there), and the last entry
+leads back into the list or to nothing: a stage starts with a burst of noise and the station call and then goes round its songs with
+the short pieces that join them. The talks of the DJ are the members of `SND_DJTALK.AFS`, by number.
 
 ### Sound banks
 
@@ -429,17 +434,38 @@ when the item is taken. The 24-byte records are the Graffiti Souls (the missions
 not placed (it is drawn as a flat grey can). The souls are placed in the stages (`items_b`, `items_c` in `stages.json`, models `item_b0`, `item_b1`,
 `item_c` in `items.glb`) and taken for good.
 
-## Picture-strip scenes (`DEMO30.AFS`)
+## Story scenes (`DEMO01.AFS` .. `DEMO35.AFS`)
 
-The story scenes of the opening are data blocks at `0x8C800000` (member 0 of the archive; member 1 holds one picture per
-page). The block starts with three pointers: the end of the subtitle records, a block with the three page pointers
-followed by the subtitle records, and a table of texture lists. Each page is a tree of quads lying flat on a grey table
-(one picture quad pair and a large untextured square) and has its own camera path (the record with tag `0x01C1`, see
-Menu data blocks); the page lasts as many frames (30 a second) as its camera path.
+The talks of the DJ, the comic strips and the films between the chapters share one layout: member 0 is a data block at
+`0x8C800000` (big endian), member 1 holds the pictures. The block starts with pointers to the commands, the shots and the texture
+lists.
 
-Subtitle records are 28 bytes, big endian: `0`, `4`, page, first frame, text pointer, length in frames, language
-(0 Japanese in Shift JIS, 1 English, 2 German, 3 French, 4 Spanish); `$n` is a line break. After the lines come records
-of type 13 and 16 that end the scene. The scenes `DEMO31` .. `DEMO35` have another layout and are not read.
+A shot is `{camera, light, objects}`: `{camera record, camera motion}` (tag `0x01C1`, see Menu data blocks), two light pointers and
+a null-terminated list of pointers to objects `{tree, motion or 0, texture list or 0, flags}`. Without a texture list the last one
+stays. A shot lasts as long as its longest motion, 30 frames a second.
+
+| Object flag | Drawing |
+| --- | --- |
+| `0x01` | brightness per corner, `max(v, 0) + ambient` up to 1, `v` the light from the front times its strength; corners with a colour of their own keep it |
+| `0x02` | hard edge: where `v + bias` is not below 0 the light colour, elsewhere the shade colour |
+| `0x20` | like `0x01`; strips can ignore the light or the ambient part, and strips with flag `0x40` take their texture from the normal: `(n.xy + 1) / 2` |
+| `0x08` | shadow volumes (chunk 58), pulled out along the light; what lies inside is darkened with black at 127/255 |
+| `0x10` | the motion starts again at its end |
+| `0x40`, `0x80`, `0x100` | a wall with the small, large or extra large graffiti the player has chosen in place of its texture |
+
+A light is `vec3 direction, f32 strength, f32 ambient, u32 colour`, the second of the pair with a `u32` shade colour after it. The
+first is for the flags `0x01` and `0x20`, the second for `0x02` and `0x08`.
+
+Commands are 28-byte records `{type, shot, frame, ...}`: 4 is a line of text `{text, length in frames, language}` (0 Japanese in Shift
+JIS, 1 English, 2 German, 3 French, 4 Spanish; `$n` breaks the line), 13 starts a voice `{number}`, 16 ends the list.
+
+The PC executable has the rest: the pictures of the texture lists (`0x854BF0`, a list for each scene of pairs `{{list, count}, addresses}`
+in the order of the lists of the block, an address is the place in member 1 plus `0x8C800000`), the voice of each shot (`0x854AC0`, members
+of `SND_DJTALK.AFS`, -1 none) and the table of the scenes (`0x8DDB18`, 0x4C bytes each: number, area, chapter mask, order, name, at
+`+0x44` the scene that follows or -1, at `+0x48` flags: 1 can be skipped, 2 comes back to the mission).
+
+A shot counts as over 14 frames after its last one, and the next is brought in 30 frames before that; the last one fades to black
+over its final 31. The picture is framed by black bars of 70 and 90 lines (of 480).
 
 ## Bitmap fonts (PC release)
 
@@ -455,4 +481,4 @@ wide), `+0x04` position, `+0x1C` scale (1, 1, 1), `+0x58` eight points of its vo
 be drawn, `+0xEC` pointer to the standing points (0x20 bytes each, first three floats the position) with the count at
 `+0xF0`, `+0xF4` pointer to 0xB0 byte stroke records with the count at `+0xF8`, `+0xFC` an object tree whose first piece
 is the frame of the spot and the second the quad for the picture. The pictures are 16 bit ARGB 4-4-4-4 words without a
-header in `E_GRF.AFS` members 5 to 115: 37 each of 256 x 256, 256 x 128 and 128 x 128 pixels (by member size).
+header in `E_GRF.AFS` members 5 to 115: 37 each of 512 x 128, 256 x 128 and 128 x 128 pixels (by member size).

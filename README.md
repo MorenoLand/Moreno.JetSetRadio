@@ -45,7 +45,8 @@ python tools/sosb.py --export
 python tools/pcdata.py "path/to/PC release"      # logos, rating screens, menu art, menu texts (strings.json) and videos (optional)
 python tools/demos.py "path/to/PC release"       # the recorded demonstrations that play on the title (optional)
 python tools/fnt.py "path/to/PC release/CUSTOM/FONTS.ARC"   # menu and subtitle fonts (optional)
-python tools/comic.py --demo 30                  # the picture-strip scene of the opening (optional)
+python tools/playlists.py --exe "path/to/PC release"  # the music of the screens and stages
+python tools/story.py --exe "path/to/PC release"  # the scenes of the story (optional)
 ```
 
 These write into `build/` and `assets/`, which are ignored by git. Then open this folder with Redot and run the main scene.

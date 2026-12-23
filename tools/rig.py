@@ -14,10 +14,11 @@ import ninja
 TURN = 6.283185307179586 / 65536.0
 
 
-def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=None, rotation=None):
+def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=None, rotation=None, style=None):
     """Add the tree at root to the builder.
 
     texture_for(texture id) returns (key, png bytes, has alpha) or None for an untextured polygon.
+    style(primitive), when given, returns the name of its material or None to leave it out; it sees the volumes too.
     translation and rotation, when given, replace the position and angles of the root object.
     Returns [(object, node index)] in tree order, the joints of the skin.
     """
@@ -40,22 +41,25 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
 
     groups = {}
     for p in prims:
-        if not p.indices or p.volume:
+        label = style(p) if style else None
+        if not p.indices or (label is None if style else p.volume):
             continue
-        found = texture_for(p.texture) if p.texture >= 0 else None
-        key = (found[0] if found else None, p.double_sided)
+        reflects = style is not None and p.mirror >= 0 and label.startswith("glass")
+        picture = p.mirror if reflects else p.texture
+        found = texture_for(picture) if picture >= 0 else None
+        key = (found[0] if found else None, p.double_sided, label)
         g = groups.setdefault(key, {"positions": [], "uvs": [], "colors": [], "indices": [], "joints": [],
                                     "normals": [], "found": found})
         base = len(g["positions"])
         for pos, nrm, uv, col, owner in zip(p.positions, p.normals, p.uvs, p.colors, p.owners):
             g["positions"].append(ninja.transform_point(worlds[owner], pos))
             g["normals"].append(ninja.transform_normal(worlds[owner], nrm) if nrm is not None else None)
-            g["uvs"].append(uv)
-            g["colors"].append(extract._color(col, p.diffuse, found is not None, p.alpha))
+            g["uvs"].append(((nrm[0] + 1.0) * 0.5, (nrm[1] + 1.0) * 0.5) if reflects and nrm is not None else uv)
+            g["colors"].append(extract._color(col, p.diffuse, found is not None and style is None, p.alpha))
             g["joints"].append(owner)
         g["indices"] += [base + i for i in p.indices]
     out = []
-    for (key, double), g in groups.items():
+    for (key, double, label), g in groups.items():
         image, mask = None, False
         if g["found"]:
             _, png, mask = g["found"]
@@ -63,7 +67,7 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
         lit = all(n is not None for n in g["normals"])
         out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"], "indices": g["indices"],
                     "joints": g["joints"], "normals": g["normals"] if lit else None,
-                    "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, False, unlit=not lit)})
+                    "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, False, unlit=not lit, name=label)})
     if out:
         mesh = builder.mesh("%s_body" % name, out)
         skin = builder.skin([n for _, n in order], [ninja.inverse_affine(w) for w in worlds])

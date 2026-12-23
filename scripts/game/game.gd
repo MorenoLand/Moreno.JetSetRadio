@@ -4,7 +4,7 @@ extends Node
 # Arguments after "--" for testing: --screen=NAME starts at a screen, --stage=N and --character=ID say what to load,
 # --shot=PATH saves a screenshot after --wait=SECONDS (default 2) and quits, --keys=ACTION@SECONDS,... presses
 # actions at those times (for example confirm@1.5,right@3), --hold=ACTION@SECONDS holds one from then on,
-# --demo=N plays recorded demonstration N in the stage. On a run that starts at the loading screen or the stage the
+# --demo=N plays recorded demonstration N in the stage, --scene=N story scene N on the cutscene screen. On a run that starts at the loading screen or the stage the
 # times of --keys= and --hold= count from the start of the stage; on any other screen from the start of the game.
 
 const SCREENS := {
@@ -34,6 +34,7 @@ func _ready() -> void:
 	var info := {"stage": _argument("--stage=") if _argument("--stage=") != "" else "1",
 			"character": int(_argument("--character=")) if _argument("--character=") != "" else 0,
 			"demo": int(_argument("--demo=")) if _argument("--demo=") != "" else -1,
+			"scene": int(_argument("--scene=")) if _argument("--scene=") != "" else 30,
 			"motion": int(_argument("--motion=")) if _argument("--motion=") != "" else -1,
 			"clip": int(_argument("--clip=")) if _argument("--clip=") != "" else -1,
 			"closeup": float(_argument("--closeup=")) if _argument("--closeup=") != "" else 0.0,

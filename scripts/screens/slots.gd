@@ -11,7 +11,7 @@ var _choice := 0
 
 
 func _ready() -> void:
-	Sound.music("rock_m.ogg")
+	Sound.tune(1)
 	var ground := TextureRect.new()
 	ground.texture = Assets.texture("images/BACKGROUND1.PNG")
 	ground.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -110,4 +110,4 @@ func _unhandled_input(event: InputEvent) -> void:
 			finished.emit("loading", {"style": "bubble", "next": "garage", "next_data": {"load": true, "slot": _choice}})
 		else:
 			# a new game starts with the story: the picture strip of the opening, then the garage
-			finished.emit("cutscene", {"demo": 30, "next": "garage", "next_data": {"slot": _choice}})
+			finished.emit("cutscene", {"scene": 30, "next": "garage", "next_data": {"slot": _choice}})

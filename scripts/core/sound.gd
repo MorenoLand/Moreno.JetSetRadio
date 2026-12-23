@@ -2,18 +2,16 @@ class_name Sound
 extends Node
 # Music and effects. One music voice, a few effect voices; streams are read from assets/audio as they are asked for.
 #
-# Which track belongs to which screen is partly known: the title starts BGM number 0x9D of the game's table of
-# streams, which is ROCK_M. The garage and stage playlists are a choice, not data of the game (see docs/screens.md).
+# The music is started by the numbers of the game; which one a screen or a stage starts is read from its code.
 
 const MUSIC := "audio/music/"
 const EFFECTS := "audio/sounds/"
 const VOICES := 6
 
-# the menu effects of the system bank, by what they are used for here (picked by length and position in the bank)
+# the effects of the system bank by the numbers the menus start them with (FUN_00418200, first argument 1)
 const MOVE := "sys_se_e_s000.ogg"
-const CONFIRM := "sys_se_e_s010.ogg"
-const BACK := "sys_se_e_s004.ogg"
-const START := "sys_se_e_s012.ogg"
+const CONFIRM := "sys_se_e_s001.ogg"
+const BACK := "sys_se_e_s003.ogg"
 
 # the effects of the stage. The renders e_se000 to e_se018 turned out to be the events of the common bank (a dog, gunfire ...),
 # not the skater's own sounds, so nothing is played for these until the right programs are found (see docs/screens.md).
@@ -25,12 +23,14 @@ const BOOST := "sfx/sfx_4ed33103cf.wav"
 static var main: Sound
 
 var _music: AudioStreamPlayer
+var _talk: AudioStreamPlayer
 var _voices: Array = []
 var _next := 0
 var _cache: Dictionary = {}
 var _playing := ""
 var _playlist: Array = []
 var _queue_index := 0
+var _again := -1
 
 
 func _init() -> void:
@@ -38,6 +38,8 @@ func _init() -> void:
 	_music = AudioStreamPlayer.new()
 	add_child(_music)
 	_music.finished.connect(_on_music_finished)
+	_talk = AudioStreamPlayer.new()
+	add_child(_talk)
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -74,9 +76,12 @@ func play_music(name: String, loop: bool = true) -> void:
 	_start_music(name, loop)
 
 
-func play_playlist(names: Array) -> void:
-	# tracks one after the other, in the order given, then again
-	_playlist = names.duplicate()
+func play_tune(number: int) -> void:
+	# the lists of the game (tools/playlists.py): an introduction, then a round of tracks with the pieces that join them
+	var lists: Variant = Assets.json("playlists")
+	var entry: Dictionary = lists[number] if lists is Array and number < lists.size() else {"tracks": [], "again": -1}
+	_playlist = entry["tracks"].duplicate()
+	_again = int(entry["again"])
 	_queue_index = 0
 	if _playlist.is_empty():
 		return
@@ -105,7 +110,10 @@ func _start_music(name: String, loop: bool) -> void:
 func _on_music_finished() -> void:
 	if _playlist.is_empty():
 		return
-	_queue_index = (_queue_index + 1) % _playlist.size()
+	_queue_index = _queue_index + 1 if _queue_index + 1 < _playlist.size() else _again
+	if _queue_index < 0:
+		stop_music()
+		return
 	_start_music(_playlist[_queue_index], false)
 
 
@@ -121,6 +129,14 @@ func effect(name: String) -> void:
 func voice(index: int) -> void:
 	# the streams the game keeps in its voice slots: 0 is the "Jet Set Radio" call of the title screen
 	_play_stream(_stream("audio/voices/voice_%d.ogg" % index))
+
+
+func say(index: int) -> void:
+	# the talk that belongs to a shot of a scene; there is one at a time, and -1 ends it
+	_talk.stop()
+	_talk.stream = _stream("audio/voices/dj_%03d.ogg" % index) if index >= 0 else null
+	if _talk.stream:
+		_talk.play()
 
 
 func _play_stream(stream: AudioStream) -> void:
@@ -142,14 +158,19 @@ static func call_voice(index: int) -> void:
 		main.voice(index)
 
 
+static func talk(index: int) -> void:
+	if main:
+		main.say(index)
+
+
 static func music(name: String, loop: bool = true) -> void:
 	if main:
 		main.play_music(name, loop)
 
 
-static func playlist(names: Array) -> void:
+static func tune(number: int) -> void:
 	if main:
-		main.play_playlist(names)
+		main.play_tune(number)
 
 
 static func silence() -> void:

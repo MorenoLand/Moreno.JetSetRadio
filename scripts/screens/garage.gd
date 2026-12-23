@@ -45,7 +45,7 @@ var _tags: Array = []
 
 
 func _ready() -> void:
-	Sound.music("let_m.ogg")
+	Sound.tune(0)
 	_info = Assets.screen("garage")
 	var skaters: Dictionary = Assets.json("skaters")
 	var list: Array = skaters.get("skaters", [])
@@ -218,7 +218,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				Sound.sfx(Sound.CONFIRM)
 				_enter_area_screen()
 			else:
-				Sound.sfx(Sound.START)
+				Sound.sfx(Sound.CONFIRM)
 				finished.emit("loading", {"character": _ring[_cursor], "stage": DEFAULT_STAGE})
 		elif event.is_action_pressed("back"):
 			Sound.sfx(Sound.BACK)
@@ -231,7 +231,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			Sound.sfx(Sound.MOVE)
 			_choose_area(_area - 1)
 		elif event.is_action_pressed("confirm"):
-			Sound.sfx(Sound.START)
+			Sound.sfx(Sound.CONFIRM)
 			finished.emit("loading", {"character": _ring[_cursor], "stage": AREAS[_area]["stage"]})
 		elif event.is_action_pressed("back"):
 			Sound.sfx(Sound.BACK)

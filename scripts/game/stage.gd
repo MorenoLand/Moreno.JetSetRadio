@@ -12,6 +12,8 @@ extends Screen
 # tools/motions.py): a motion number picks a slot of the character file, and the slot is what the clip files hold.
 
 const TICK := 30.0                     # the PC main loop ticks 30 times a second (32 ms frame limiter)
+# the two playlists of each stage in free play, one of them at random (FUN_00413EC0)
+const MUSIC := {"1": [5, 6], "2": [13, 14], "3": [21, 22], "5": [120, 121], "6": [122, 123]}
 const MAX_SPEED := 1.85185 * TICK      # top speed of free skating (+0x48 of the movement block)
 const BOOST_SPEED := 2.5 * TICK        # with the boost held (+0x4C)
 const SPEED_TIRED := 0.925926 * TICK   # a tired skater (+0x50, +0x54 with the boost)
@@ -237,7 +239,9 @@ func _ready() -> void:
 	_close_up = float(data.get("closeup", 0.0))
 	var audio: Dictionary = Assets.json("audio")
 	if not _background:
-		Sound.playlist(audio.get("playlist", []))
+		var pair: Array = MUSIC.get(str(data.get("stage_id", "1")), [])
+		if not pair.is_empty():
+			Sound.tune(pair[randi() % 2])
 	_add_bank_sounds()
 	_se_jump = _bank_sound(9)
 	_se_land = _bank_sound(12)
@@ -1155,7 +1159,6 @@ const STICK_FLICK := 0.8
 
 func _load_spots() -> void:
 	var entry: Dictionary = Assets.json("stages").get(str(data.get("stage_id", "1")), {})
-	var arts: Dictionary = Assets.json("graffiti")
 	for sd in entry.get("spots", []):
 		var quad: Array = sd.get("quad", [])
 		if quad.size() < 6 or sd.get("points", []).is_empty():
@@ -1197,9 +1200,8 @@ func _load_spots() -> void:
 		icon.shaded = false
 		icon.position = first + Vector3.UP * 14.0
 		holder.add_child(icon)
-		var size_key := "256x128" if int(sd["level"]) == 3 else "128x128"
 		_spots.append({"data": sd, "node": holder, "decal": decal, "icon": icon, "tagged": false, "next": 0,
-				"face": yaw + PI, "frame": frame, "low": low, "high": high, "art": arts.get(size_key, []),
+				"face": yaw + PI, "frame": frame, "low": low, "high": high, "size": Graffiti.LARGE if int(sd["level"]) == 3 else Graffiti.SMALL,
 				"first": first})
 
 
@@ -1429,9 +1431,8 @@ func _update_tag(delta: float) -> void:
 
 func _finish_tag(sp: Dictionary) -> void:
 	sp["tagged"] = true
-	var arts: Array = sp["art"]
-	if not arts.is_empty():
-		var texture := Assets.texture(str(arts[randi() % arts.size()]))
+	var texture := Graffiti.picture(sp["size"])
+	if texture:
 		var material := StandardMaterial3D.new()
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.albedo_texture = texture

@@ -50,11 +50,13 @@ class Builder:
             self._image_index[key] = len(self.textures) - 1
         return self._image_index[key]
 
-    def material(self, texture_index, color, double_sided, mask, blend=False, unlit=True):
-        key = (texture_index, color, double_sided, mask, blend, unlit)
+    def material(self, texture_index, color, double_sided, mask, blend=False, unlit=True, name=None):
+        key = (texture_index, color, double_sided, mask, blend, unlit, name)
         if key not in self._material_index:
             m = {"pbrMetallicRoughness": {"baseColorFactor": list(color), "metallicFactor": 0.0, "roughnessFactor": 1.0},
                  "doubleSided": double_sided}
+            if name:
+                m["name"] = name
             if unlit:
                 m["extensions"] = {"KHR_materials_unlit": {}}
             if texture_index is not None:

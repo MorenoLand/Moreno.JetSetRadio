@@ -37,7 +37,8 @@ Block `E_TITLE.AFS` member 0 at `0x8CF00000`.
 
 The trees are drawn 5 units in front of the camera and scaled down: translation (-10.6, 28.15, 600.0), scale 0.017. Once the
 intro is over the game draws only the first tree, moved to y 30.15 and scaled 0.0085. The trees use the 128 x 128 texture of
-`TITLE.AFS`; the sprites use the 512 x 512 sheet of `SEGALOGO.AFS` member 2. The title starts stream 0x9D (`ROCK_M`).
+`TITLE.AFS`; the sprites use the 512 x 512 sheet of `SEGALOGO.AFS` member 2. The title starts talk 157 of `SND_DJTALK.AFS`,
+the call of the station, and no music.
 
 ## Loading
 
@@ -98,8 +99,9 @@ is the garage's: a blue-grey ambient colour and one white directional light from
 
 ## Sound
 
-Title music is stream 0x9D (`ROCK_M`). The garage and stage tracks, and which of the system effects is the cursor, the confirm and
-the back sound, are a choice made here and not data of the game.
+The title has no music, only a talk of the DJ (157). The garage plays playlist 0, the save slots 1, a stage in free play one of the two of
+its pair: 5 or 6, 13 or 14, 21 or 22, 120 or 121, 122 or 123. System effect 0 is the cursor, 1 confirms, 3 goes back (`sys_se_e_s000`,
+`s001`, `s003`).
 
 The 59 files of `SOUNDS.ARC` are renders of the sound sets the retail build plays by (set, sound) number: `e_se_seq`
 (19 sounds of the common bank, `SND_SE.AFS` member 5), `sys_se` (16, the menu), and a few per stage. Listening showed that

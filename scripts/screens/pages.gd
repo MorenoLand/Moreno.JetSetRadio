@@ -6,7 +6,6 @@ var _page := "achievements"
 
 
 func _ready() -> void:
-	Sound.music("rock_m.ogg")
 	_page = str(data.get("page", "achievements"))
 	var ground := TextureRect.new()
 	ground.texture = Assets.texture("images/BACKGROUND1.PNG")

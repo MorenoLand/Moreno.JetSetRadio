@@ -35,6 +35,7 @@ Camera motions of the scenes are a different, plainer layout (`read_camera`):
 
 with 16-byte keys {frame, x, y, z} for position and target and 8-byte keys {frame, angle} for roll and view.
 """
+import bisect
 import struct
 
 
@@ -94,7 +95,7 @@ def read_keyed(blob, ptr, objects):
 
 
 def _between(keys, frame, whole):
-    after = next((k for k, key in enumerate(keys) if key[0] > frame), len(keys))
+    after = bisect.bisect_right(keys, frame, key=lambda key: key[0])
     a, b = keys[max(after - 1, 0)], keys[min(after, len(keys) - 1)]
     part = (frame - a[0]) / float(b[0] - a[0]) if b[0] > a[0] and frame > a[0] else 0.0
     values = [a[k] + (b[k] - a[k]) * part for k in (1, 2, 3)]

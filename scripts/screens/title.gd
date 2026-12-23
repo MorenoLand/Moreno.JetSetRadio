@@ -35,7 +35,8 @@ var _mix := 0.0               # 0 = logo as in the intro, 1 = logo as in the men
 
 
 func _ready() -> void:
-	Sound.music("rock_m.ogg")
+	Sound.silence()
+	Sound.talk(157)      # the call of the station; the title has no music
 	var info := Assets.screen("title")
 	_make_views()
 	_build_3d(info)
@@ -217,7 +218,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_skip_intro()
 			Phase.WAIT:
 				_phase = Phase.MENU
-				Sound.call_voice(0)      # the DJ calls the station: the first voice stream the game keeps
+				Sound.sfx(Sound.CONFIRM)
 				_show_menu()
 			Phase.MENU:
 				_choose()

@@ -3,7 +3,7 @@
     python tools/graffiti.py [--game DIR] [--out DIR] [--pack E_GRF.AFS]
 
 Members 5 to 115 are raw 16 bit pictures, ARGB 4-4-4-4, little endian words, without a header; the size follows from
-the length of the member: 131072 bytes 256 x 256, 65536 bytes 256 x 128, 32768 bytes 128 x 128 (37 of each). They are
+the length of the member: 131072 bytes 512 x 128, 65536 bytes 256 x 128, 32768 bytes 128 x 128 (37 of each). They are
 written to <out>/graffiti/<member>.png and listed in <out>/graffiti.json by size.
 """
 import json
@@ -15,14 +15,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import pvr
 
-SIZES = {131072: (256, 256), 65536: (256, 128), 32768: (128, 128)}
+SIZES = {131072: (512, 128), 65536: (256, 128), 32768: (128, 128)}
 
 
 def export(game, out, pack="E_GRF.AFS"):
     a = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", pack))
     folder = os.path.join(out, "graffiti")
     os.makedirs(folder, exist_ok=True)
-    index = {"256x256": [], "256x128": [], "128x128": []}
+    index = {"512x128": [], "256x128": [], "128x128": []}
     for m in range(len(a)):
         data = a.read(m)
         size = SIZES.get(len(data))
