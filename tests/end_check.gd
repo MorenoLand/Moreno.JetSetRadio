@@ -6,6 +6,8 @@ extends SceneTree
 const CASES := [["1", 0, true, false, 0, "cleared", false], ["2", 18, true, false, 0, "you_won", true], ["1", 1, true, false, 1, "cleared", false], ["6", 49, true, false, 0, "you_won", false],
 		["1", 0, false, true, 1, "time_over", false], ["5", 43, false, false, 0, "you_lost", false]]
 
+const SCENE_AFTER := {0: 2}              # the story scene that follows a won mission
+
 var _failed := 0
 var _shots := ""
 
@@ -113,7 +115,8 @@ func _end(at: int, case: Array) -> void:
 	for i in 120:
 		if left.is_empty():
 			await physics_frame
-	_expect(label + ": where it leads", left[0][0] if not left.is_empty() else "", "loading" if case[4] == MissionEnd.RETRY else "garage")
+	_expect(label + ": where it leads", [left[0][0], left[0][1].get("scene", 0)] if not left.is_empty() else [],
+			["loading", 0] if case[4] == MissionEnd.RETRY else ["cutscene", SCENE_AFTER[case[1]]] if case[2] and SCENE_AFTER.has(case[1]) else ["garage", 0])
 	if not left.is_empty() and case[4] == MissionEnd.RETRY:
 		_expect(label + ": the mission again", left[0][1]["mission"], case[1])
 	stage.free()

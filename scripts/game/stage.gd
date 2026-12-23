@@ -42,6 +42,10 @@ const STICK_FULL := 0.9                # and this much is a full push (DAT_0061D
 const HISTORY := 8                     # the stick samples the checks look back on (+0x194, +0x1B8)
 const TIME_LIMIT := 60.0             # the countdown of the HUD without a mission
 # the first chapter of each stage: the member of MISSIONDATA (assets/missions.json)
+const SCENELESS := [1, 2, 8]            # the types of mission no scene follows
+const RACE_TYPE := 8
+const PAIR_SCENE := 0x1C                # Combo and Cube come one after the other, and the second part is skated with Combo (FUN_004F21E0)
+const PAIR_FIRST := 3
 const FIRST_MISSION := {"1": 0, "2": 12, "3": 24, "5": 40, "6": 46}
 const CAN_RADIUS := [5.0, 7.5]            # pickup spheres of the small and the large can
 const CAN_RESPAWN := 60.0                 # seconds until a small can is back
@@ -742,14 +746,16 @@ func _spawn() -> void:
 
 
 func _load_mission() -> void:
-	# --mission=member[,block]; -1 for a stage without rules
+	# --mission=member[,block[,places]]; -1 for a stage without rules
 	var given := _argument("--mission=").split_floats(",", false)
 	var member := int(given[0]) if not given.is_empty() else int(data.get("mission", FIRST_MISSION.get(str(data.get("stage_id", "1")), -1)))
 	if _background or not _demo.is_empty() or member < 0 or Assets.json("missions").is_empty():
 		_start_music()
 		return
 	data["mission"] = member
-	_mission = Mission.new(member, int(given[1]) if given.size() > 1 else 0)
+	data["block"] = int(given[1]) if given.size() > 1 else int(data.get("block", 0))
+	data["places"] = int(given[2]) if given.size() > 2 else int(data.get("places", 0))
+	_mission = Mission.new(member, int(data["block"]))
 	_mission.event.connect(_mission_event)
 	_mission.ended.connect(_mission_ended)
 	_hud_view.left_out = int(_mission.rules["flags"])
@@ -810,7 +816,9 @@ func _begin_end() -> void:
 		Sound.tune(tune)
 	var character := int(data.get("character", 0))
 	if _ending > 0:
-		_end_view.win(_mission.rules, character, _score, _souls, "")
+		var skaters: Array = Assets.json("skaters").get("skaters", [])
+		var joined := Progress.joins(int(_mission.rules["chapter"]), int(_mission.rules["scene"]))
+		_end_view.win(_mission.rules, character, _score, _souls, str(skaters[joined]["label"]) if joined > 0 else "")
 	else:
 		_end_view.lose(_mission.rules, _late, MissionEnd.SPOKEN_WON if _late and MissionMusic.area_of(int(data["mission"])).y == 8 else MissionEnd.SPOKEN_LOST)
 
@@ -818,10 +826,39 @@ func _begin_end() -> void:
 func _leave_mission(what: int) -> void:
 	# FUN_004C8E10 and state 0xE of FUN_004C4590; after a lost try the other tune of the mission is due (FUN_00415980)
 	if what == MissionEnd.RETRY:
-		finished.emit("loading", {"character": data.get("character", 0), "stage": data.get("stage_id", "1"), "mission": data["mission"],
-				"turn": {1: 3, 2: 4}.get(_tune_due, 0) if _ending < 0 else _tune_due})
+		_go_on(_mission.again_rules, _mission.again_places, {1: 3, 2: 4}.get(_tune_due, 0) if _ending < 0 else _tune_due)
 	elif what == MissionEnd.MENU:
 		finished.emit("title", {})
+	elif _ending < 0:
+		finished.emit("garage", {"character": data.get("character", 0)})
+	else:
+		_won_part()
+
+
+func _go_on(block: int, places: int, turn: int) -> void:
+	finished.emit("loading", {"character": data.get("character", 0), "stage": data.get("stage_id", "1"), "mission": data["mission"],
+			"rival": data.get("rival", -1), "block": block, "places": places, "turn": turn})
+
+
+func _won_part() -> void:
+	# the results are written down, then the story moves on (state 0xE of FUN_004C4590, FUN_004F21E0): the next part of the mission, the
+	# scene that follows the chapter, or the garage
+	var rules := _mission.rules
+	var chapter := int(rules["chapter"])
+	var member := int(data["mission"])
+	var game := Progress.game
+	var time := floori(_end_view.total / 30.0 * 100.0 + 0.5)
+	game.record(member, rules, time if int(rules["type"]) == RACE_TYPE else _end_view.total, _end_view.rank, int(data.get("character", 0)))
+	game.finish(member, rules)
+	game.store()
+	if _mission.next_rules >= 0 and _mission.next_places >= 0:
+		if int(Assets.json("missions")["data"][member]["blocks"][_mission.next_rules]["scene"]) == PAIR_SCENE:
+			data["character"] = PAIR_FIRST
+		_go_on(_mission.next_rules, _mission.next_places, _tune_due)
+		return
+	var scene := game.scene_after(chapter) if not int(rules["type"]) in SCENELESS and Progress.joins(chapter, int(rules["scene"])) in [-1, 2, 3] else 0
+	if scene > 0:
+		finished.emit("cutscene", {"scene": scene, "next": "garage", "next_data": {"character": data.get("character", 0)}})
 	else:
 		finished.emit("garage", {"character": data.get("character", 0)})
 
@@ -908,7 +945,7 @@ func _load_cans() -> void:
 	# flat grey can; what it is for is not known, so it is not placed.
 	var groups: Array = []
 	if _mission and not (Assets.json("missions")["sets"][int(_mission.rules["set"])] as Array).is_empty():
-		var placed: Dictionary = Assets.json("missions")["sets"][int(_mission.rules["set"])][0]
+		var placed: Dictionary = Assets.json("missions")["sets"][int(_mission.rules["set"])][int(data["places"])]
 		entry = {"cans": _joined(placed["cans"]), "items_c": _joined(placed["pieces"])}
 	var soul_places := {}
 	for record in entry.get("items_c", []):

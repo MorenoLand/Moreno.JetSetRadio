@@ -22,12 +22,18 @@ const WIN := 0x11
 const LOSE := 0x12
 const NEXT_RULES := 0x14
 const NEXT_PLACES := 0x15
+const AGAIN := 0x16
+const AGAIN_RULES := 0x22
+const AGAIN_PLACES := 0x23
 const LINE_MASK := 0x1B
 
 var rules: Dictionary
 var score := 0
 var ticks_left := 0
 var next_rules := 0                    # the blocks the next part of the mission uses, -1 for none
+var next_places := 0
+var again_rules := 0                   # and those of another try
+var again_places := 0
 var over := false
 
 var _events: Array
@@ -86,6 +92,12 @@ func run(list: Array) -> void:
 				finish(false)
 			NEXT_RULES:
 				next_rules = int(values[1])
+			NEXT_PLACES:
+				next_places = int(values[1])
+			AGAIN_RULES:
+				again_rules = int(values[1])
+			AGAIN_PLACES:
+				again_places = int(values[1])
 			LINE_MASK:
 				_lines[int(values[1])]["mask"] = int(values[2])
 			_:

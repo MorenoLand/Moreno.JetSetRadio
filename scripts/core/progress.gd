@@ -18,6 +18,7 @@ const STORY := 0                        # the tables of an area: the chapters, r
 const RACE := 1
 const TABLE_OF := {8: RACE, 2: 2, 1: 3}
 const LAST := 0x15
+const LESSONS := 10                     # the member a new game starts with
 const DONE_SHARE := {0: 5, 1: 5, 2: 4, 4: 20, 5: 20}            # percent for each rank of a chapter
 const FULL := {0: [11, 0x20], 1: [10, 0x1E], 2: [12, 0x1F]}     # who joins and which graffiti comes when an area is complete
 
@@ -297,6 +298,11 @@ static func begin(number: int) -> void:
 	game.slot = number
 
 
+static func _whole(values: Array) -> Array:
+	# a number read from a file is a real one
+	return values.map(func(v: Variant) -> Variant: return _whole(v) if v is Array else int(v))
+
+
 static func restore(number: int) -> bool:
 	begin(number)
 	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(_path(number))) if exists(number) else null
@@ -304,9 +310,9 @@ static func restore(number: int) -> bool:
 		return false
 	game.round_number = int(saved["round"])
 	game.done = saved["done"]
-	game.characters = saved["characters"].map(func(v: float) -> int: return int(v))
+	game.characters = _whole(saved["characters"])
 	game.graffiti = saved["graffiti"]
-	game.results = saved["results"]
-	game.percent = saved["percent"].map(func(v: float) -> int: return int(v))
+	game.results = _whole(saved["results"])
+	game.percent = _whole(saved["percent"])
 	game.way = int(saved["way"])
 	return true
