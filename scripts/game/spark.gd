@@ -9,6 +9,7 @@ const MIDDLE := Vector3(0.0, 3.0, 0.0)
 const RADIUS := 3.0
 
 var lasts := -1                        # the ticks it stays, or for as long as the hand is there
+var felt := true
 var _shrinks := false
 var _size := 0.0
 var _picture: int
@@ -60,4 +61,4 @@ func done() -> bool:
 
 
 func touches(balls: Array, far: float) -> bool:
-	return _size >= 1.0 and not _shrinks and far < NEAR and balls.any(func(ball: Dictionary) -> bool: return ball["now"].distance_to(global_position + MIDDLE) < RADIUS + float(ball["radius"]))
+	return felt and _size >= 1.0 and not _shrinks and far < NEAR and balls.any(func(ball: Dictionary) -> bool: return ball["now"].distance_to(global_position + MIDDLE) < RADIUS + float(ball["radius"]))

@@ -215,7 +215,7 @@ def group(member, at):
         out.append({"kind": kind, "wake": wake, "near": near, "place": member.floats(place, 3) if place is not None else [],
                     "turn": list(member.ints(place + 12, turn)) if place is not None and turn else [],
                     "count": count if kind == 0x1F else member.ints(place + 24)[0] if place is not None and counted else 1})
-        if kind == 0xE:
+        if kind in (0xB, 0xC, 0xE):
             out[-1]["route"] = [member.floats(place + 20 * n, 4) + [member.ints(place + 20 * n + 16)[0]] for n in range(count)]
         if kind in ROUNDS:
             out[-1]["round"] = [member.floats(place + 16 * n, 3) + [member.ints(place + 16 * n + 12)[0]] for n in range(count)]

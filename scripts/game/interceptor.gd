@@ -1,6 +1,6 @@
 class_name Interceptor
 extends Node3D
-# The agents' car (FUN_00528B40 and FUN_004FE390): woken like a squad it drives from place to place, each with its own speed and with what the
+# The agents' car (FUN_00528B40 and FUN_004FE390) and the patrol car (FUN_00531190), which only looks and sounds different: woken like a squad it drives from place to place, each with its own speed and with what the
 # car does there: slide round a bend, spin to a stop, or hit a wall. It throws the skater until it stands still.
 const NEXT_REACH := 3
 const FROM := 3.0
@@ -16,6 +16,8 @@ const CLIPS := {0: 11, 1: 11, 2: 0, 3: 1, 4: 2, 5: 3, 6: 4, 7: 5, 8: 6, 9: 7, 10
 const ROLLS := 14                      # the motion of the wheels
 const BREAKS := {2: 9, 4: 1, 5: 30, 6: 30, 7: 23, 8: 23}      # the frame in which the car is a wreck
 const SKIPS := [1.0, 18.0]
+const PUSH := 0.7                      # how much of a contact is left in the way it goes on (FUN_00509AC0)
+const LIGHT := 0.88                    # how much of its own way counts against a motorcycle
 enum {STARTS, WAITS, DRIVES, COASTS}
 
 var police: Police
@@ -68,6 +70,7 @@ var _rear := [Vector3.ZERO, Vector3.ZERO]
 var _heights := [0.0, 0.0]
 var _drops := [0.0, 0.0]
 var _settled := false                  # flag 0x200000
+var _placed := false
 var _frames: Array
 var _moved: Array
 var _box: Array
@@ -77,6 +80,11 @@ var _wreck: Node3D
 var _figure := Figure.new()
 var _broken := Figure.new()
 var _solids: Array
+var type := 0x1E                       # of the box: a car, or a motorcycle 0x1F
+var contacts: Array = []               # the others its box touched in the last tick, the nearest first
+var _met: Node3D                       # +0xC8: the last one that counted
+var anchor: Vector3                    # the place of the box, now and a tick ago
+var anchor_was: Vector3
 var _effects := {}                     # name -> {node, figure, frame, frames}
 var _tail := ""
 var _flash_from: Vector3
@@ -108,13 +116,13 @@ func setup(owner_police: Police, data: Dictionary, skater: Skater) -> void:
 	_plan()
 	_was_player = player.global_position
 	_car = _add(str(made["file"]), _figure, _frames)
-	_wreck = _add(str(enemies["vehicles"]["agent_wreck"]["file"]), _broken, [])
+	_wreck = _add(str(enemies["vehicles"][made["wreck"]]["file"]), _broken, [])
 	_broken.use(_poses[made["file"]])
-	for effect: String in enemies["car_effects"]:
-		var known: Dictionary = enemies["car_effects"][effect]
+	for effect: String in made["effects"]:
+		var known: Dictionary = made["effects"][effect]
 		var figure := Figure.new()
 		_effects[effect] = {"node": _add(str(known["file"]), figure, [int(known["frames"])]), "figure": figure, "frame": 0.0, "frames": int(known["frames"])}
-	_solids = StageProps.stand(self, StageProps.solids_of(enemies["vehicles"]["agent_car"]["hull"]), "vehicle")
+	_solids = StageProps.stand(self, StageProps.solids_of(enemies["vehicles"][made["wreck"]]["hull"]), "vehicle")
 	for shape: CollisionShape3D in _solids:
 		shape.disabled = true
 	visible = false
@@ -206,9 +214,53 @@ func _settle() -> void:
 		_aloft = false
 		_dropped = 0
 		_normal = ground["normal"]
+	if not contacts.is_empty():
+		_shoved()
+		return
 	var moved := at - old
 	if absf(moved.x) >= 0.1 or absf(moved.z) >= 0.1:
 		turn = Skater.rotate_bams(turn, Officer.bearing(moved), int(_numbers["turn"]))
+
+
+func _shoved() -> void:
+	# FUN_004FD770 and FUN_00530580: another car makes it spin, a motorcycle only pushes it
+	for other: Node3D in contacts:
+		if kind == Squad.PATROL and other == _met:
+			continue
+		_met = other
+		if other.type == 0x1F:
+			_deflect(_push(other, LIGHT))
+			return
+		var side := _side(other, 0xAAA, 0x7C71)
+		_spin = ([9, 10, 8, 7] if _state == 14 or _state == 15 else [2, 2, 6, 5])[side]
+		_does = 14
+		_deflect(_push(other, 0.5))
+		return
+
+
+## Which side another one is on: 0 ahead, 1 behind, 2 and 3 beside.
+func _side(other: Node3D, ahead: int, behind: int) -> int:
+	# FUN_004FD6C0
+	var own := (anchor - anchor_was).normalized()
+	var to: Vector3 = (other.anchor - anchor) * Vector3(1.0, 0.0, 1.0)
+	var off := 0 if own.is_zero_approx() or to.is_zero_approx() else 0x7FFF if own.dot(to) < 0.0 else Skater.angle_bams(acos(minf(own.dot(to.normalized()), 1.0)))
+	return 0 if off < ahead else 1 if off > behind else 2 if own.z * to.x - own.x * to.z >= 0.0 else 3
+
+
+func _push(other: Node3D, part: float) -> Vector3:
+	# FUN_00509AC0: the way of its own and a push away from the other, by the speeds of both
+	var level := Vector3(1.0, 0.0, 1.0)
+	var away: Vector3 = (anchor - other.anchor) * level
+	if away == Vector3.ZERO:
+		return (anchor_was - anchor) * level
+	var by := lerpf((other.anchor - other.anchor_was).length(), (anchor - anchor_was).length(), part)
+	return ((anchor - anchor_was) * level + away.normalized() * by) * PUSH
+
+
+func _deflect(way: Vector3) -> void:
+	speed = way.length()
+	if absf(way.x) >= 0.1 or absf(way.z) >= 0.1:
+		turn = Officer.bearing(way)
 
 
 func _plan() -> void:
@@ -336,6 +388,8 @@ func _act() -> void:
 			else:
 				_coasting = true
 				_slow()
+		16:
+			_does = 0
 
 
 func _wind_down() -> void:
@@ -485,6 +539,7 @@ func _play() -> void:
 	basis = _basis_of()
 	position = at
 	figure.show(figure.over(figure.pose(clip, _frame), figure.pose(ROLLS, _wheel), _moved[ROLLS]))
+	_stand()
 	_show_effects()
 
 
@@ -517,12 +572,41 @@ func _show_effects() -> void:
 		known["figure"].show(known["figure"].pose(0, known["frame"]))
 
 
+func _frame_of() -> Transform3D:
+	var skeleton := (_broken if _wreck.visible else _figure).skeleton()
+	return skeleton.global_transform * skeleton.get_bone_global_pose(1)
+
+
+func _stand() -> void:
+	# the box and the solid body are on the first part, wherever the motion has it
+	var now := _frame_of()
+	anchor_was = anchor if _placed else now.origin
+	anchor = now.origin
+	_placed = true
+	if not _done:
+		return
+	var skeleton := (_broken if _wreck.visible else _figure).skeleton()
+	var lies := global_transform.affine_inverse() * now * skeleton.get_bone_global_rest(1).affine_inverse()
+	for shape: CollisionShape3D in _solids:
+		shape.get_parent().transform = lies
+
+
+## The eight corners of the box, or none while it is not there.
+func corners() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	if _asleep or _done or not _placed:
+		return out
+	var frame := _frame_of()
+	for k in range(0, 24, 3):
+		out.append(frame * Vector3(_box[0][1][k], _box[0][1][k + 1], _box[0][1][k + 2]))
+	return out
+
+
 ## Where a sphere touches the body while the car is no wreck, or INF.
 func meets(middle: Vector3, radius: float) -> Vector3:
 	if _asleep or _done:
 		return Vector3.INF
-	var skeleton := (_broken if _wreck.visible else _figure).skeleton()
-	var frame := skeleton.global_transform * skeleton.get_bone_global_pose(1)
+	var frame := _frame_of()
 	var low := Vector3(_box[0][1][0], _box[0][1][1], _box[0][1][2])
 	var high := low
 	for k in range(3, 24, 3):

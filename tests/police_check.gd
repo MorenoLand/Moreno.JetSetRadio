@@ -7,6 +7,9 @@ const LIMIT := 1200
 const BEATS := [[0, "1"], [12, "2"], [24, "3"]]     # missions with the captain, and their stages
 const SKIES := [[15, "2"]]                  # the missions with flyers
 const ROUTES := [[3, "1"], [27, "3"]]     # the missions the car drives in, and their stages
+const RIDES := [[1, "1"]]                  # the missions with motorcycles
+const PATROLS := [[12, "2"]]               # and with patrol cars on the road
+const HOVERS := [[3, "1"], [12, "2"], [13, "2"], [46, "6"]]     # the missions with helicopters
 
 var _stage: Node
 var _failed := 0
@@ -78,6 +81,23 @@ func _run() -> void:
 	for pair in ROUTES if only in ["", "cars"] else []:
 		await _load(pair[0], pair[1])
 		_drives(pair[0])
+		_stage.free()
+	for pair in RIDES if only in ["", "riders"] else []:
+		await _load(pair[0], pair[1])
+		_drives(pair[0])
+		_stage.free()
+		await _load(0, "1")
+		_find_spot()
+		_ride()
+		_ram()
+		_stage.free()
+	for pair in PATROLS if only in ["", "patrols"] else []:
+		await _load(pair[0], pair[1])
+		_drives(pair[0])
+		_stage.free()
+	for pair in HOVERS if only in ["", "air"] else []:
+		await _load(pair[0], pair[1])
+		_hovers(pair[0])
 		_stage.free()
 	print("police_check: ", "ok" if _failed == 0 else "%d failed" % _failed)
 	quit(0 if _failed == 0 else 1)
@@ -297,17 +317,88 @@ func _drives(member: int) -> void:
 				longest = maxi(longest, car._dropped)
 				walled += 1 if car._walled else 0
 				steepest = maxi(steepest, absi(car._pitch))
+				if _trace and absi(car._pitch) > 6000:
+					print("steep ", cars + 1, " tick ", i, " state ", car._state, " speed ", snappedf(car.speed, 0.01), " lift ", snappedf(car._lift, 0.01), " aloft ", car._aloft, " pitch ", car._pitch, " roll ", car._roll, " at ", car.at.snapped(Vector3.ONE * 0.1))
 				if car._done and car.speed == 0.0 or car._dropped > 60:
 					break
 			cars += 1
 			print("route ", member, "/", cars, ": ", known["route"].size(), " places, reached ", reached, ", ends with ", last, ", standing ", car._done, ", in the air ", longest, ", walls ", walled, ", steepest ", steepest,
 					", at ", car.at.snapped(Vector3.ONE))
 			# 14 needs another car in the way: without one it goes on from wall to wall
-			_expect("car %d of %d gets on, or a wall stops it" % [cars, member], reached >= known["route"].size() - 1 or car._dropped > 60 or walled > 0 and (car._done or last == 14), true)
+			_expect("car %d of %d gets on, or a wall stops it" % [cars, member], reached >= known["route"].size() - 1 or car._does == 12 and car._done or car._dropped > 60 or walled > 0 and (car._done or last == 14), true)
 			_expect("car %d of %d stands or goes on" % [cars, member], car._done or car.speed > 0.0, true)
 			police.remove(-40)
 			police.tick(-1)
 	_expect("cars of %d" % member, cars > 0, true)
+
+
+func _hovers(member: int) -> void:
+	# every helicopter goes round its places to where the skater is, fights him, and crashes once the spot on it is done
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var count := 0
+	for group in _stage._placed()["groups"]:
+		for data in group:
+			if not int(data["kind"]) in Squad.HELICOPTERS:
+				continue
+			count += 1
+			var known: Dictionary = data.duplicate()
+			known["wake"] = Squad.AROUND
+			known["near"] = [INF]
+			var path: Array = known["path"]
+			var ring := range(path.size()).filter(func(n: int) -> bool: return not int(path[n][5]) & (Helicopter.FALLS | Helicopter.ASIDE))
+			var marks: Array = _stage._placed().get("marks", [])
+			police.bring(-60, [known], marks[0] if not marks.is_empty() and int(known["kind"]) != 15 else {})
+			var flier: Helicopter = police.air[-1]
+			var does := {}
+			var clips := {}
+			var fired := 0
+			var launched := 0
+			var hits := {}
+			var fastest := 0.0
+			var visited := {}
+			var ended := -1
+			for i in 4200:
+				if i % 600 == 0 and i < 1800:
+					var p: Array = path[ring[(i / 600) % ring.size()]]
+					player.global_position = Vector3(p[0], p[1], p[2]) + Vector3(20.0, -30.0, 20.0)
+				if i == 1800:
+					if flier.carried.is_empty():
+						break
+					flier.carried["tagged"] = true
+				player.safe = 0
+				player.struck = {}
+				player.shocked = false
+				var missiles := police._missiles.size()
+				var was := flier.at
+				police.tick(-1)
+				fastest = maxf(fastest, was.distance_to(flier.at))
+				fired += police._bullets.filter(func(b: Dictionary) -> bool: return b["ticks"] == 1).size()
+				launched += maxi(police._missiles.size() - missiles, 0)
+				if not player.struck.is_empty():
+					hits[int(player.struck.get("code", 0))] = int(hits.get(int(player.struck.get("code", 0)), 0)) + 1
+				visited[flier._index] = true
+				does[flier._does] = int(does.get(flier._does, 0)) + 1
+				clips[flier._clip] = int(clips.get(flier._clip, 0)) + 1
+				if _trace and i % 60 == 0:
+					print("air ", i, " does ", flier._does, " clip ", flier._clip, " place ", flier._index, " way ", flier._way, " speed ", snappedf(flier.speed, 0.01), " turn ", flier.turn, " pitch ", flier.pitch, " roll ", flier.roll, " at ", flier.at.snapped(Vector3.ONE), " far ", int(flier._far))
+				if flier._does == Helicopter.WRECKED and ended < 0:
+					ended = i
+					player.global_position = flier.at + Vector3(5.0, 0.0, -10.0)
+				if ended >= 0 and i > ended + 10:
+					_expect("the wreck %d of %d shocks" % [count, member], player.shocked, true)
+					break
+			print("air ", member, "/", count, " kind ", int(known["kind"]), ": ", path.size(), " places, visited ", visited.size(), ", does ", does, ", clips ", clips, ", fired ", fired, ", launched ", launched, ", hits ", hits, ", fastest ", snappedf(fastest, 0.01), ", crashed after ", ended - 1800 if ended >= 0 else -1, ", at ", flier.at.snapped(Vector3.ONE))
+			_expect("%d of %d keeps its speed" % [count, member], fastest < 7.0, true)
+			_expect("%d of %d goes round" % [count, member], visited.size() >= mini(ring.size(), 2), true)
+			if not flier.carried.is_empty():
+				_expect("%d of %d crashes" % [count, member], ended >= 0, true)
+				_expect("%d of %d is done" % [count, member], police.came_to(-60, Police.DONE), 1)
+			police.remove(-60)
+			for i in 60:
+				police.tick(-1)
+			_expect("nothing is left of %d of %d" % [count, member], police.air.size(), 0)
+	_expect("helicopters of %d" % member, count > 0, true)
 
 
 func _road() -> void:
@@ -347,6 +438,78 @@ func _road() -> void:
 	police.remove(-30)
 	police.tick(2)
 	_expect("the car is taken away", police.cars.size(), 0)
+
+
+func _ride() -> void:
+	# a motorcycle comes, slides through a bend, throws the skater who is in the way, and its rider falls where the route says so
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	player.reset_motion()
+	player.global_position = _spot
+	player.safe = 0
+	player.struck = {}
+	var a := _spot + Vector3(0.0, 0.0, -90.0)
+	police.bring(-31, [{"kind": Squad.RIDER, "wake": Squad.AROUND, "near": [200.0], "place": [a.x, a.y, a.z], "turn": [], "count": 1,
+			"route": [[a.x, a.y, a.z, 1.8518, 0], [a.x, a.y, a.z + 40.0, 1.8518, 1], [a.x, a.y, a.z + 60.0, 1.8518, 11], [a.x, a.y, a.z + 130.0, 1.8518, 12]]}])
+	var rider: Rider = police.cars[-1]
+	_expect("the rider waits", [rider.visible, rider._state], [false, Rider.RESTS])
+	var hit := -1
+	var states: Array = []
+	for i in LIMIT:
+		player.animate()
+		police.tick(2)
+		if hit < 0 and not player.struck.is_empty():
+			hit = i
+			var health: int = _stage._health
+			_expect("the rider throws him", player._struck(), true)
+			_expect("the rider costs health", health - _stage._health, player._ci(0x28))
+			player.global_position = _spot + Vector3(60.0, 0.0, 0.0)
+		player.struck = {}
+		if states.is_empty() or states[-1] != rider._state:
+			states.append(rider._state)
+		if _trace and i % 5 == 0:
+			print("rider ", i, " ", rider.at - a, " speed ", snappedf(rider.speed, 0.01), " turn ", rider.turn, " yaw ", rider._yaw, " pitch ", rider._pitch, " roll ", rider._roll, " state ", rider._state, " frame ", rider._frame, " ", rider._tail)
+		if rider._done and rider.speed == 0.0:
+			break
+	print("rider hit at ", hit, ", went ", (rider.at - a).snapped(Vector3.ONE * 0.1), " through ", states)
+	_expect("the rider hits him", hit > 0, true)
+	_expect("the rider slides and falls", states.filter(func(s: int) -> bool: return s >= Rider.FALLS), [Rider.RIDES, Rider.SLIDES_LEFT, Rider.FROM_LEFT, Rider.RIDES, Rider.FALLS])
+	_expect("the headlight is out", [rider._done, rider._wreck.visible, rider._solids[0].disabled], [true, true, false])
+	police.remove(-31)
+	police.tick(2)
+	_expect("the rider is taken away", police.cars.any(func(c: Interceptor) -> bool: return c is Rider), false)
+
+
+func _ram() -> void:
+	# vehicles that meet: a car from the side knocks the rider over, one in front throws him off, two cars spin
+	var police: Police = _stage._police
+	_stage._skater.global_position = _spot + Vector3(0.0, 0.0, 60.0)
+	_stage._skater.safe = 100000
+	var at := func(x: float, z: float, pace: float, does := 0) -> Array: return [_spot.x + x, _spot.y, _spot.z + z, pace, does]
+	var tries := {
+		"side": [[12, [at.call(0.0, -60.0, 1.8), at.call(0.0, 200.0, 1.8)]], [14, [at.call(-60.0, 0.0, 1.8), at.call(200.0, 0.0, 1.8)]]],
+		"ahead": [[12, [at.call(0.0, -60.0, 1.8), at.call(0.0, 200.0, 1.8)]], [14, [at.call(0.0, 60.0, 1.8), at.call(0.0, -200.0, 1.8)]]],
+		"cars": [[11, [at.call(0.0, -60.0, 1.8), at.call(0.0, 200.0, 1.8)]], [14, [at.call(-60.0, 0.0, 1.8), at.call(200.0, 0.0, 1.8)]]],
+	}
+	for how: String in tries:
+		police.bring(-33, tries[how].map(func(t: Array) -> Dictionary: return {"kind": t[0], "wake": Squad.AROUND, "near": [500.0], "place": t[1][0].slice(0, 3), "turn": [], "count": 2, "route": t[1]}))
+		var one: Interceptor = police.cars[0]
+		var two: Interceptor = police.cars[1]
+		var met := -1
+		for i in 200:
+			police.tick(2)
+			if met < 0 and not one.contacts.is_empty():
+				met = i
+			if one._done and two._done and one.speed + two.speed == 0.0:
+				break
+		print("ram ", how, ": met at ", met, ", ", one._state, " and ", two._state, ", ", (one.at - _spot).snapped(Vector3.ONE), " and ", (two.at - _spot).snapped(Vector3.ONE))
+		_expect("they meet: " + how, met >= 0, true)
+		_expect("both are out of it: " + how, [one._done, two._done or one is Rider], [true, true])
+		if one is Rider:
+			_expect("the rider is down: " + how, one._state in ([Rider.SPINS_LEFT, Rider.SPINS_RIGHT] if how == "side" else [Rider.FALLS]), true)
+		police.remove(-33)
+		police.tick(2)
+	_stage._skater.safe = 0
 
 
 func _post(kind: int) -> void:

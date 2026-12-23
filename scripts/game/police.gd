@@ -24,6 +24,7 @@ signal dropped(at: Vector3, number: int)
 var squads: Array[Squad] = []
 var posts: Array[Post] = []
 var cars: Array[Interceptor] = []
+var air: Array[Helicopter] = []
 var officers: Array = []               # everybody who can touch the player: Officer or Guard
 var zones: Zones
 var box := -1                          # the one the player is in (0x90A304)
@@ -43,6 +44,7 @@ var _shells: Array[Gas] = []
 var _bullets: Array = []
 var _blasts: Array[Blast] = []
 var _sparks: Array[Spark] = []
+var _missiles: Array[Missile] = []
 var _pieces: Array[Thrown] = []
 var trail: PackedVector3Array = []
 var _trail_at := 0
@@ -68,15 +70,15 @@ func bring(event: int, group: Array, mark := {}) -> void:
 	for data in group:
 		if not known.has(str(int(data["kind"]))) or data["place"].is_empty():
 			continue
-		var squad: Node3D = Interceptor.new() if data.has("route") else Flock.new() if data.has("path") else Post.new() if data.has("posts") else Brute.new() if int(data["kind"]) == Squad.BRUTE else Vandal.new() if int(data["kind"]) in Squad.VANDALS else Captain.new() if data.has("round") and int(data["kind"]) == CAPTAIN else Squad.new()
+		var squad: Node3D = Helicopter.new() if int(data["kind"]) in Squad.HELICOPTERS else Rider.new() if int(data["kind"]) == Squad.RIDER else Interceptor.new() if data.has("route") else Flock.new() if data.has("path") else Post.new() if data.has("posts") else Brute.new() if int(data["kind"]) == Squad.BRUTE else Vandal.new() if int(data["kind"]) in Squad.VANDALS else Captain.new() if data.has("round") and int(data["kind"]) == CAPTAIN else Squad.new()
 		add_child(squad)
 		squad.setup(self, data, _player)
 		squad.set_meta("event", event)
 		if not mark.is_empty() and spots and squad.has_method("carry") and (not squad is Squad or squad.kind in CARRIERS):
 			squad.carry(mark)
 			mark = {}
-		(cars if squad is Interceptor else posts if squad is Post else squads).append(squad)
-		if not squad is Interceptor:
+		(cars if squad is Interceptor else air if squad is Helicopter else posts if squad is Post else squads).append(squad)
+		if squad.has_method("bodies"):
 			officers.append_array(squad.bodies())
 		_groups[event].append(squad)
 
@@ -122,7 +124,7 @@ func tick(district: int) -> void:
 				zones = graph
 				break
 	box = zones.box_of(here) if zones else -1
-	if squads.is_empty() and posts.is_empty() and cars.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty() and _pieces.is_empty():
+	if squads.is_empty() and posts.is_empty() and cars.is_empty() and air.is_empty() and _missiles.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty() and _pieces.is_empty():
 		return
 	if trail.is_empty():
 		trail.resize(TRAIL)
@@ -163,6 +165,22 @@ func tick(district: int) -> void:
 		if car.gone:
 			cars.erase(car)
 			car.queue_free()
+	for flier in air.duplicate():
+		if not flier.gone:
+			flier.tick()
+			continue
+		for spark in flier.left:
+			_sparks.erase(spark)
+			spark.queue_free()
+		if not flier.carried.is_empty():
+			spots.drop(flier.carried)
+		air.erase(flier)
+		flier.queue_free()
+	for missile in _missiles.duplicate():
+		missile.tick(_camera)
+		if missile.state == Missile.GONE:
+			_missiles.erase(missile)
+			missile.queue_free()
 	for piece in _pieces.duplicate():
 		piece.tick()
 		if piece.landed:
@@ -177,7 +195,44 @@ func tick(district: int) -> void:
 		if spark.done():
 			_sparks.erase(spark)
 			spark.queue_free()
+	_crash()
 	_strike()
+
+
+func _crash() -> void:
+	# FUN_0049C130 with FUN_005AA2D0: the boxes of the vehicles touch each other, and each finds out in the next tick
+	var boxes := cars.map(func(c: Interceptor) -> PackedVector3Array: return c.corners())
+	for car in cars:
+		car.contacts = []
+	for i in cars.size():
+		for j in range(i + 1, cars.size()):
+			if not boxes[i].is_empty() and not boxes[j].is_empty() and _meet(boxes[i], boxes[j]):
+				cars[i].contacts.append(cars[j])
+				cars[j].contacts.append(cars[i])
+	for flier in air:
+		for i in cars.size() if flier.rams() else 0:
+			if not boxes[i].is_empty() and cars[i].meets(flier.anchor, float(Helicopter.BALL[1])) != Vector3.INF:
+				cars[i].contacts.append(flier)
+	for car in cars:
+		car.contacts.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.anchor.distance_squared_to(car.anchor) < b.anchor.distance_squared_to(car.anchor))
+
+
+static func _meet(a: PackedVector3Array, b: PackedVector3Array) -> bool:
+	# corners 0, 1, 3 and 4 of a box give its edges
+	var ways: Array[Vector3] = []
+	for box in [a, b]:
+		ways.append_array([box[1] - box[0], box[3] - box[0], box[4] - box[0]])
+	for i in 3:
+		for j in range(3, 6):
+			ways.append(ways[i].cross(ways[j]))
+	for way in ways:
+		if way.length_squared() < 0.000001:
+			continue
+		var one := Array(a).map(func(p: Vector3) -> float: return p.dot(way))
+		var two := Array(b).map(func(p: Vector3) -> float: return p.dot(way))
+		if one.max() < two.min() or two.max() < one.min():
+			return false
+	return true
 
 
 func shoot(from: Vector3, aim: int) -> void:
@@ -239,6 +294,14 @@ func burst(at: Vector3) -> void:
 	_blasts.append(blast)
 
 
+func launch(from: Vector3, to: Vector3, made: Dictionary) -> void:
+	# FUN_005167C0
+	var missile := Missile.new()
+	add_child(missile)
+	missile.setup(self, _player, from, to, made)
+	_missiles.append(missile)
+
+
 func throw_down(from: Vector3, to: Vector3, number: int) -> void:
 	# FUN_005370D0
 	var piece := Thrown.new()
@@ -247,15 +310,17 @@ func throw_down(from: Vector3, to: Vector3, number: int) -> void:
 	_pieces.append(piece)
 
 
-func spark(at: Vector3) -> void:
+func spark(at: Vector3, lasts := SPARK_LASTS, felt := true) -> Spark:
 	# FUN_0050CC20: the current stays for a while where a stream ends
 	var left := Spark.new()
 	add_child(left)
 	left.setup(Assets.json("enemies")["effects"])
-	left.lasts = SPARK_LASTS
+	left.lasts = lasts
+	left.felt = felt
 	left.global_position = at
 	left.set_meta("place", at)
 	_sparks.append(left)
+	return left
 
 
 func _blasts_tick() -> void:
@@ -281,15 +346,25 @@ func _gas_tick() -> void:
 func _strike() -> void:
 	# FUN_0051B8A0 and FUN_004999F0: the bodies of those who stand, walk or leap touch the player, and the fist of a stretched arm
 	var parts: Array = []
-	_touch(officers.filter(func(o: Node3D) -> bool: return not o is Basher), parts)
 	for car in cars:
 		# FUN_004FCAA0: a car throws whoever it touches (code 5)
 		for ball in balls:
-			var near := car.meets(ball["now"], float(ball["radius"]))
-			if near == Vector3.INF or not _player.struck.is_empty() and _player.struck.get("code", 0) != 5:
+			if car.meets(ball["now"], float(ball["radius"])) == Vector3.INF or not _player.struck.is_empty() and _player.struck.get("code", 0) != 5:
 				continue
 			parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
-			_player.struck = {"code": 5, "own": ball["now"], "own_was": ball["was"], "was": near - (car.at - car.was), "moved": car.at - car.was, "pace": (car.at - car.was).length()}
+			_player.struck = {"code": 5, "own": ball["now"], "own_was": ball["was"], "was": car.anchor_was, "moved": car.anchor - car.anchor_was, "pace": car.anchor.distance_to(car.anchor_was)}
+	for thing: Node3D in air.filter(func(flier: Helicopter) -> bool: return flier.rams()) + _missiles:
+		var place: Vector3 = thing.anchor if thing is Helicopter else thing.at
+		var before: Vector3 = thing.anchor_was if thing is Helicopter else thing.was
+		for ball in balls:
+			if not (thing.meets(ball["now"], float(ball["radius"])) if thing is Helicopter else thing.touches(ball)):
+				continue
+			if thing is Missile:
+				thing.touched = true
+			if not _player.struck.is_empty() and _player.struck.get("code", 0) != 5:
+				continue
+			parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
+			_player.struck = {"code": 5, "own": ball["now"], "own_was": ball["was"], "was": before, "moved": place - before, "pace": place.distance_to(before)}
 	for blast in _blasts:
 		var middle := blast.middle()
 		for ball in balls if middle != Vector3.INF else []:
@@ -303,8 +378,9 @@ func _strike() -> void:
 			_player.shocked = true
 	if _sparks.any(func(s: Spark) -> bool: return s.touches(balls, s.global_position.distance_to(_player.global_position))):
 		_player.shocked = true
-	var big := officers.filter(func(o: Node3D) -> bool: return o is Basher)
-	for basher: Basher in big:
+	if air.any(func(flier: Helicopter) -> bool: return flier.shocks(balls)):
+		_player.shocked = true
+	for basher: Basher in officers.filter(func(o: Node3D) -> bool: return o is Basher):
 		# FUN_005185A0
 		var fist := basher.blow()
 		for ball in balls if fist != Vector3.INF else []:
@@ -313,7 +389,14 @@ func _strike() -> void:
 			parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
 			_player.struck = {"code": SMASHED, "own": ball["now"], "own_was": ball["was"], "was": basher.blow_from, "moved": fist - basher.blow_from, "pace": fist.distance_to(basher.blow_from)}
 	if _player.struck.is_empty():
-		_touch(big, parts)
+		_touch(officers, parts)
+		for flier in air:
+			for ball in balls if not flier.rams() else []:
+				if flier.meets(ball["now"], float(ball["radius"])):
+					parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
+					if _player.struck.is_empty():
+						_player.struck = {"own": ball["now"], "own_was": ball["was"], "was": flier.body_was, "moved": flier.body - flier.body_was}
+					_player.struck["pace"] = maxf(flier.body.distance_to(flier.body_was), float(_player.struck.get("pace", 0.0)))
 	if _player.struck.is_empty() and not (_player.gassed or _player.shocked or _player.shot):
 		_touch(squads.filter(func(o: Squad) -> bool: return o is Vandal), parts)
 		if not _player.struck.is_empty():

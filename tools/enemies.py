@@ -25,12 +25,12 @@ LOADED, BASE = 0x20A00000, 0x8CA00000
 # kind: name, member of the model blob, address of the tree in the executable, address of the motion list
 KINDS = {0: ("officer", 1, 0x90B458, 0x90B470), 1: ("riot", 3, 0x90B508, 0x90B518), 3: ("agent", 7, 0x90B62C, 0x90B640), 4: ("shooter", 3, 0x90B50C, 0x90B518),
          26: ("officer_post", 1, 0x90B460, 0x90B470), 27: ("shooter", 3, 0x90B50C, 0x90B518), 28: ("gunman", 13, 0x90B7FC, 0x90B808), 29: ("agent_post", 7, 0x90B634, 0x90B640),
-         14: ("interceptor", 27, 0x90BD64, 0x90BD80), 8: ("flyer", 15, 0x90B8B4, 0x90B8D0), 24: ("flyer_elite", 15, 0x90B8BC, 0x90B8D0), 17: ("captain", 33, 0x90BA50, 0x90BA70),
+         14: ("interceptor", 27, 0x90BD64, 0x90BD80), 12: ("rider", 23, 0x90BC18, 0x90BC38), 11: ("patrol", 21, 0x90BB68, 0x90BB88), 13: ("helicopter", 25, 0x90BCA4, 0x90BCC0), 15: ("gunship", 29, 0x90BDF4, 0x90BE10), 32: ("gunship", 29, 0x90BDF4, 0x90BE10), 8: ("flyer", 15, 0x90B8B4, 0x90B8D0), 24: ("flyer_elite", 15, 0x90B8BC, 0x90B8D0), 17: ("captain", 33, 0x90BA50, 0x90BA70),
          5: ("bomber", 9, 0x90B6D0, 0x90B6E0), 23: ("shocker", 9, 0x90B6C8, 0x90B6E0),
          9: ("sprayer", 17, 0x90B940, 0x90B958), 25: ("sprayer_elite", 17, 0x90B948, 0x90B958),
          6: ("brute", 11, 0x90B750, 0x90B770)}
-PICTURES = {14: (1,), 8: (0,), 24: (0,), 9: (8,), 25: (8,), 6: (0,)}                          # the pictures of the pack a tree uses, when they are not all of them in order
-LISTED = {6: 27, 9: 32, 25: 32, 14: 15, 8: 21, 24: 21, 4: 36, 26: 37, 27: 36, 28: 35, 29: 33}                               # a list with gaps, and how long it is
+PICTURES = {13: (1,), 15: (1,), 32: (1,), 14: (1,), 12: (0, 1), 11: (3, 2), 8: (0,), 24: (0,), 9: (8,), 25: (8,), 6: (0,)}                          # the pictures of the pack a tree uses, when they are not all of them in order
+LISTED = {13: 7, 15: 7, 32: 7, 6: 27, 11: 15, 9: 32, 25: 32, 14: 15, 8: 21, 24: 21, 4: 36, 26: 37, 27: 36, 28: 35, 29: 33}                               # a list with gaps, and how long it is
 SAME = {6: {11: 9}, 9: {11: 9}, 25: {4: 32, 11: 9, 16: 33, 17: 34}, 4: {11: 9}, 26: {9: 32}, 27: {11: 9}}  # FUN_0051EA00 and FUN_00519160 put one motion in the place of another
 # the block of numbers of a kind, the table of its formations (the one for a single member first) and the numbers of its attack
 NUMBERS = {0: (0x90EBA8, 0x90EB80, 0x90EB94), 1: (0x90F170, 0x90F148, 0x90F15C), 3: (0x90F6E8, 0x90F6C0, 0x90F6D4), 4: (0x90F380, 0x90F368, 0x90F3E0),
@@ -40,9 +40,19 @@ NUMBERS = {0: (0x90EBA8, 0x90EB80, 0x90EB94), 1: (0x90F170, 0x90F148, 0x90F15C),
 POSTS = {26: (0x9095E4, 0x9095F4), 27: (0x9096FC, 0x90970C), 28: (0x90987C, 0x90988C), 29: (0x9097BC, 0x9097CC)}
 # what stands at the places with them: member, tree, motion, hull and the pictures of its list (FUN_004F9D90, FUN_004FB240)
 VEHICLES = {"patrol_car": (21, 0x90BB68, 0x90BBC4, 0x90BBD0, (3, 2)), "wagon": (21, 0x90BBD8, 0x90BBE4, 0x90BBE8, (1, 2)),
-            "agent_car": (27, 0x90BD64, None, 0x90BDC4, (1,)), "agent_wreck": (27, 0x90BD6C, None, 0x90BDC4, (2,))}
-# what flies from the car: tree, motion and pictures (FUN_004FC760)
-CAR_EFFECTS = {"flash": (0x90BDEC, 0x90BDF0, ()), "dust": (0x90BDD4, 0x90BDE4, (0,)), "skid_left": (0x90BDCC, 0x90BDDC, (0,)), "skid_right": (0x90BDD0, 0x90BDE0, (0,))}
+            "agent_car": (27, 0x90BD64, None, 0x90BDC4, (1,)), "agent_wreck": (27, 0x90BD6C, None, 0x90BDC4, (2,)),
+            "patrol_wreck": (21, 0x90BB70, None, 0x90BBCC, (4,)), "bike_wreck": (23, 0x90BC20, None, 0x90BC7C, (3,))}
+# those who drive a route: the box that hits, on the first part, their numbers, the points that feel the ground and how many, the wreck,
+# and what flies from them: tree, motion and pictures (FUN_004FC760, FUN_00500730)
+DRIVERS = {14: (0x90BDC0, 0x909940, 0x909964, 2, "agent_wreck", "car", {"flash": (0x90BDEC, 0x90BDF0, ()), "dust": (0x90BDD4, 0x90BDE4, (0,)),
+                "skid_left": (0x90BDCC, 0x90BDDC, (0,)), "skid_right": (0x90BDD0, 0x90BDE0, (0,))}),
+           11: (0x90BB84, 0x910248, 0x91026C, 2, "patrol_wreck", "patrol", {"flash": (0x90BC10, 0x90BC14, ()), "dust": (0x90BBF8, 0x90BC08, (0,)),
+                "skid_left": (0x90BBF0, 0x90BC00, (0,)), "skid_right": (0x90BBF4, 0x90BC04, (0,))}),
+           12: (0x90BC34, 0x909B00, 0x909B24, 1, "bike_wreck", "bike", {"dust": (0x90BC8C, 0x90BC9C, (2,)), "skid_left": (0x90BC84, 0x90BC94, (2,)),
+                "skid_right": (0x90BC88, 0x90BC98, (2,))})}
+# the helicopters: where their trees begin, their numbers and those of their gun; the rest is as far from the first tree in all of them (FUN_00513910)
+AIR = {13: (0x90BCA4, 0x90DB84, 0x90DD4C), 15: (0x90BDF4, 0x90DC04, 0x90DDB4), 32: (0x90BDF4, 0x90DC04, 0x90DDB4)}
+AIR_NOZZLE, AIR_TUBES, AIR_SPARKS = 0x90DA70, (0x90DAA4, 0x90DAD4, 0x90DB04, 0x90DB34), 0x90DC40
 # the flames of the flyers' packs: tree of each kind, and the motions of flying, going out and starting (FUN_00537730)
 FLAMES = {8: 0x90B928, 24: 0x90B92C}
 FLAME_MOTIONS = (0x90B930, 0x90B934, 0x90B938)
@@ -56,7 +66,7 @@ PIECES = {5: (0x90B6DC, 0x90B74C)}              # what is left of one that blows
 # the effects all kinds share, a pair of members of their own: tree, motion and pictures (FUN_0050D5A0, FUN_0050C740)
 SHARED, SHARED_LOADED, SHARED_BASE = 45, 0x20FF0000, 0x8CFF0000
 EFFECTS = {"blast": (0x90C064, 0x90C068, (0,)), "blast_ring": (0x90C070, 0x90C074, (10,)), "spark0": (0x90C094, None, (1,)), "spark1": (0x90C098, None, (1,)),
-           "startled": (0x90C050, 0x90C054, ())}
+           "startled": (0x90C050, 0x90C054, ()), "muzzle": (0x90C048, 0x90C04C, (9,))}
 # what a sprayer blows: four puffs, the end of it when something is in the way and when not, each for either side, and the pictures they go
 # through; how big a puff starts and by how much it grows, and where it looks when it blows for itself: place and ticks (FUN_0050F540)
 PUFFS = [0x90B9E8 + 4 * n for n in range(8)]
@@ -69,7 +79,6 @@ VANDALS = {18: (39, (0x90BEB4, 0x90BEC0), 0x90BF14, 0x90BEE4, 0x911134), 19: (41
            20: (43, (0x90BEBC, 0x90BEC8), 0x90BF2C, 0x90BEFC, 0x911164)}
 VANDAL_NUMBERS = (("turn", 0x911118), ("fall_most", 0x91111C), ("fall", 0x911120), ("pace", 0x911128), ("gain", 0x91112C), ("strays", 0x911130))
 SPARKS = range(1, 9)                            # the pictures a spark goes through
-CAR_HULL = (27, 0x90BDC0)                      # the box that hits, on the first part of the car
 # the clouds of the shells: the tree of the flash and of the smoke of each, and the motions of the two (FUN_0051FB80)
 CLOUDS = [(0x90B5AC, 0x90B5B4), (0x90B5B0, 0x90B5B8), (0x90B5BC, 0x90B5C4), (0x90B5C0, 0x90B5C8)]
 CLOUD_MOTIONS = (0x90B5CC, 0x90B5D0)
@@ -85,7 +94,7 @@ def export(image, archive, kind, out_dir):
     objects = ninja.find_objects(blob)
     root = image.i32(tree)[0] - LOADED + BASE
     nodes = ninja.tree_nodes(objects, root)
-    pictures = [(n, pvr.png_bytes(t[3], t[4], pvr.decode(t[1], t[2], t[3], t[4], t[5])), False)
+    pictures = [(n, pvr.png_bytes(t[3], t[4], pvr.decode(t[1], t[2], t[3], t[4], t[5])), (kind in DRIVERS or kind in AIR) and t[1] != 1)
                 for n, t in enumerate(pvr.iter_textures(archive.read(member - 1)))]
     pictures = [pictures[n] for n in PICTURES[kind]] if kind in PICTURES else pictures
     builder = glb.Builder()
@@ -133,12 +142,14 @@ def images_of(pack, numbers):
     return [(n, pvr.png_bytes(t[3], t[4], pvr.decode(t[1], t[2], t[3], t[4], t[5])), t[1] != 1) for n, t in ((n, pack[n]) for n in numbers)]
 
 
-def car_effects(image, archive, out_dir):
-    blob = ninja.Blob(archive.read(CAR_HULL[0]), BASE)
+def trails(image, archive, kind, out_dir):
+    """What flies from a driver, each a model with its motion."""
+    member, prefix, listed = KINDS[kind][1], *DRIVERS[kind][5:]
+    blob = ninja.Blob(archive.read(member), BASE)
     objects = ninja.find_objects(blob)
-    pack = list(pvr.iter_textures(archive.read(CAR_HULL[0] - 1)))
+    pack = list(pvr.iter_textures(archive.read(member - 1)))
     out = {}
-    for name, (tree, move, pictures) in CAR_EFFECTS.items():
+    for name, (tree, move, pictures) in listed.items():
         root = image.i32(tree)[0] - LOADED + BASE
         nodes = ninja.tree_nodes(objects, root)
         images = images_of(pack, pictures)
@@ -146,10 +157,46 @@ def car_effects(image, archive, out_dir):
         order = rig.add_skinned_tree(builder, blob, objects, root, lambda n: images[n] if n is not None and 0 <= n < len(images) else None, name)
         found = motion.read(blob, image.i32(move)[0] - LOADED + BASE, len(nodes))
         rig.add_motions(builder, nodes, [found], {o.addr: node for o, node in order})
-        file = "models/enemies/car_%s.glb" % name
+        file = "models/enemies/%s_%s.glb" % (prefix, name)
         builder.save(os.path.join(out_dir, file))
         out[name] = {"file": file, "frames": found.frames}
     return out
+
+
+def helicopter(image, archive, kind, out_dir):
+    """The wreck, the pieces that fly off it, the missile, the numbers and the points things start from."""
+    member, name = KINDS[kind][1], KINDS[kind][0]
+    first, own, gun = AIR[kind]
+    shapes = props.Shapes(archive.read(member), BASE)
+    objects = ninja.find_objects(shapes.blob)
+    pack = list(pvr.iter_textures(archive.read(member - 1)))
+
+    def shaped(part, tree, moves, pictures):
+        root = image.i32(first + tree)[0] - LOADED + BASE
+        nodes = ninja.tree_nodes(objects, root)
+        images = images_of(pack, pictures)
+        builder = glb.Builder()
+        order = rig.add_skinned_tree(builder, shapes.blob, objects, root, lambda n: images[n] if n is not None and 0 <= n < len(images) else None, part)
+        found = [motion.read(shapes.blob, image.i32(first + move)[0] - LOADED + BASE, len(nodes)) for move in moves]
+        rig.add_motions(builder, nodes, found, {o.addr: node for o, node in order})
+        file = "models/enemies/%s_%s.glb" % (name, part)
+        builder.save(os.path.join(out_dir, file))
+        return {"file": file, "frames": [m.frames for m in found] if len(moves) > 1 else found[0].frames}
+    os.makedirs(os.path.join(out_dir, "images", "enemies"), exist_ok=True)
+    trail = "images/enemies/%s_trail.png" % name
+    with open(os.path.join(out_dir, trail), "wb") as f:
+        f.write(images_of(pack, (3,))[0][1])
+    point = lambda at, count: [real(image, at + 4 * n) for n in range(count)]
+    names = ("gain", "loss", "fall", "fades", "shown", "reach", "launches", "shoots", "lands", "turn", "grip", "level", "bends")
+    shorts = struct.unpack("<4h", struct.pack("<2i", *image.i32(own + 0x34, 2)))
+    wait = ("first", None, None, "shots", None, "pause", None, None, "asks")
+    return {"wreck": dict(shaped("wreck", 0x08, (0x3C, 0x40), (4,)), hull=shapes.shapes(image.i32(first + 0x4C)[0])),
+            "pieces": [shaped("piece%d" % n, 0x78 + 4 * n, (0x9C + 4 * n,), (0,)) for n in range(8)],
+            "missile": {"body": shaped("missile", 0x54, (0x58,), (1, 2)), "flash": shaped("launch", 0x64, (0x6C,), (2,)), "puff": shaped("smoke", 0x68, (0x70,), ()), "trail": trail},
+            "numbers": {**{n: image.i32(own + 4 * k)[0] if k > 8 else real(image, own + 4 * k) for k, n in enumerate(names)},
+                        **dict(zip(("salvo", "rests", "between"), shorts)), **{n: image.i32(gun + 4 * k)[0] for k, n in enumerate(wait) if n}},
+            "nozzle": point(AIR_NOZZLE, 6), "tubes": [[point(at, 3), point(at + 12, 3)] for at in AIR_TUBES], "sparks": [point(AIR_SPARKS + 12 * n, 3) for n in range(14)],
+            "box": [round(v, 3) for v in shapes.shapes(image.i32(first + 0x48)[0])[0][1]]}
 
 
 def flyer(image, archive, kind, out_dir):
@@ -321,15 +368,16 @@ def vehicles(image, archive, out_dir):
     return out
 
 
-def car_numbers(image, archive):
-    """The numbers at 0x909940 and the corners of the box that hits, in the space of the first part (FUN_00529210)."""
+def driver(image, archive, kind, out_dir):
+    """The numbers of a driver and the corners of the box that hits, in the space of the first part (FUN_00529210)."""
+    hull, block, points, count, wreck, _, _ = DRIVERS[kind]
     names = ("gain", "loss", "fall", None, "shown", "reach", "turn", "pace", "grip")
     whole = ("turn", "grip")
-    shapes = props.Shapes(archive.read(CAR_HULL[0]), BASE)
-    box = shapes.words(image.i32(CAR_HULL[1])[0], "17I")[15]
+    shapes = props.Shapes(archive.read(KINDS[kind][1]), BASE)
+    box = shapes.words(image.i32(hull)[0], "17I")[15]
     data = shapes.words(box, "2I")[1]
-    return {"numbers": {name: image.i32(0x909940 + 4 * n)[0] if name in whole else real(image, 0x909940 + 4 * n) for n, name in enumerate(names) if name},
-            "wheels": [[real(image, 0x909964 + 12 * n + 4 * k) for k in range(3)] for n in range(2)], "box": [round(v, 3) for v in shapes.words(data, "24f")]}
+    return {"numbers": {name: image.i32(block + 4 * n)[0] if name in whole else real(image, block + 4 * n) for n, name in enumerate(names) if name},
+            "wheels": [[real(image, points + 12 * n + 4 * k) for k in range(3)] for n in range(count)], "wreck": wreck, "effects": trails(image, archive, kind, out_dir), "box": [round(v, 3) for v in shapes.words(data, "24f")]}
 
 
 def real(image, at):
@@ -373,7 +421,7 @@ def main(argv):
     archive = afs.Archive(os.path.join(option("--game", "build/xbla"), "DATA_BE", "JETRADIO", "ENEMY.AFS"))
     listing = {}
     for kind in KINDS:
-        listing[kind] = dict(export(image, archive, kind, out_dir), **(car_numbers(image, archive) if kind == 14 else flyer(image, archive, kind, out_dir) if kind in FLYERS else alone(image, kind) if kind in ALONE else post_numbers(image, kind) if kind in POSTS else numbers(image, kind)))
+        listing[kind] = dict(export(image, archive, kind, out_dir), **(driver(image, archive, kind, out_dir) if kind in DRIVERS else helicopter(image, archive, kind, out_dir) if kind in AIR else flyer(image, archive, kind, out_dir) if kind in FLYERS else alone(image, kind) if kind in ALONE else post_numbers(image, kind) if kind in POSTS else numbers(image, kind)))
         if kind in GROWS:
             listing[kind].update(sprayer(image, archive, kind, out_dir))
         if kind in FORMS:
@@ -384,7 +432,6 @@ def main(argv):
     for kind in VANDALS:
         listing[kind] = vandal(image, archive, kind, out_dir)
     listing["vehicles"] = vehicles(image, archive, out_dir)
-    listing["car_effects"] = car_effects(image, archive, out_dir)
     listing["effects"] = effects(image, archive, out_dir)
     listing["clouds"] = clouds(image, archive, out_dir)
     with open(os.path.join(out_dir, "enemies.json"), "w") as f:

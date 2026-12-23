@@ -14,6 +14,9 @@ const BOMBERS := 5                     # they blow up,
 const SHOCKERS := 23                   # or have current in their hands
 const LEAPERS := [BOMBERS, SHOCKERS]
 const BRUTE := 6
+const RIDER := 12
+const PATROL := 11
+const HELICOPTERS := [13, 15, 32]
 const VANDALS := [18, 19, 20]          # rivals at a wall
 const SPRAYERS := [9, 25]              # they blow at him, the second kind for longer
 enum {ASLEEP, STARTLED, CHOOSE, ON_WAY, STRAIGHT, HOME, ATTACK, CALLED, LEAVES, STUNNED}
