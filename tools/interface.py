@@ -22,6 +22,7 @@ import extract
 import glb
 import motion
 import ninja
+import program
 import scene
 import texbind
 
@@ -85,8 +86,17 @@ HUD_TITLES = {"cleared": (0x70, 0xAC), "time_up": (0x94, 0xD8), "you_won": (0xA4
               "you_lost": (0x84, 0xAC), "retry": (0x90, 0xCC, 0x100), "to_garage": (0x7C, 0xB8, 0xF0), "to_menu": (0x9C, 0xE8, 0x104),
               "new_record": (0x1DC, 0x1E0), "count_0": (0x1BC, 0x1C0), "count_1": (0x1C4, 0x1C8), "count_2": (0x1CC, 0x1D0),
               "count_3": (0x1D4, 0x1D8), "rank_0": (0xA8, 0xE4, 0x10C), "rank_1": (0x88, 0xC4, 0xF8), "rank_2": (0x74, 0xB0, 0xEC),
-              "rank_3": (0xA0, 0xDC, 0x108), "rank_4": (0x8C, 0xC8, 0xFC), "rank_5": (0x80, 0xBC, 0xF4)}
+              "rank_3": (0xA0, 0xDC, 0x108), "rank_4": (0x8C, 0xC8, 0xFC), "rank_5": (0x80, 0xBC, 0xF4),
+              # the arrow to where he has to go and what is written under it, by its state (0x8FE2D4, 0x8FE2EC)
+              "sign_arrow": (0x48, 0x4C), "sign_0": (0x54, 0x58), "sign_1": (0x60, 0x64), "sign_2": (0x68, 0x6C)}
 HUD_TEXTS = 0x1E4                       # slot of a list of thirteen texts
+# the sheet of the pause: a board by stage that unfolds, what lies on all of them, the pieces of the maps and the marks on them (FUN_004CB450)
+HUD_SHEET = {"board_0": (0x110, 0x114), "board_1": (0x120, 0x11C), "board_2": (0x118, 0x124), "board_3": (0x128, 0x12C), "board_4": (0x130, 0x134),
+             "board_5": (0x138, 0x13C), "band": (0x158, 0x15C), "volume": (0x164, 0x168), **{"map_%02x" % slot: (slot,) for slot in range(0x08, 0x48, 4)},
+             "me": (0x00,), "other": (0x04,), "rival_0": (0x194, 0x198), "rival_1": (0x19C, 0x1A0), "rival_2": (0x1A4, 0x1A8), "enemy": (0x188, 0x18C),
+             "captain": (0x180, 0x184), "helicopter": (0x1AC, 0x1B0), "spot": (0x190,)}
+SHEETS, SHEET_PARTS = 0x8FE51C, {3: "board", 4: "band", 2: "volume"}       # by stage: the parts of the sheet, those of other kinds are not drawn (FUN_004CA020)
+MAPS, MAP_COUNTS = 0x8FF054, (5, 5, 6, 1, 1, 1)                            # by stage: the maps of its districts and of all of it
 
 
 def sheet_files(sc, header, name, out_dir):
@@ -273,22 +283,51 @@ def hud_picture(sc, slot, sheets):
     return parts
 
 
-def export_hud(game, bindings, pictures, out_dir):
+def map_sheets(exe):
+    """The parts of the pause sheet by stage and its maps: place, size and pieces."""
+    image = program.Program(os.path.join(exe, "jetsetradio.exe"))
+    boards, maps = [], []
+    for stage, count in enumerate(MAP_COUNTS):
+        boards.append([])
+        at = image.i32(SHEETS + 4 * stage)[0]
+        while image.i32(at + 0x14)[0]:
+            kind = image.i32(at + 0x10)[0]
+            if kind in SHEET_PARTS:
+                boards[-1].append([SHEET_PARTS[kind] + ("_%d" % stage if kind == 3 else "")] + list(image.f32(at, 4)))
+            at += 0x20
+        maps.append([])
+        for at in image.i32(image.i32(MAPS + 4 * stage)[0], count):
+            pieces, piece = [], image.i32(at + 0x10)[0]
+            while image.i32(piece)[0]:
+                pieces.append("map_%02x" % (image.i32(piece)[0] & 0xFFF))
+                piece += 4
+            maps[-1].append(list(image.f32(at, 4)) + [pieces])
+    return {"boards": boards, "maps": maps}
+
+
+def export_hud(game, exe, bindings, pictures, out_dir):
     sc = scene.Scene(game, bindings, pictures, "E_GAME.AFS", 0, HUD_BASE, scene.LANGUAGE)
     header = [h for h, s in bindings.slots.items() if any(c[0] == "GAME.AFS" for cs in s.values() for c in cs)]
     sheets = sheet_files(sc, header[0], "game", out_dir) if header else {}
-    builder = glb.Builder()
-    titles = {}
-    for name, (tree, *motions) in HUD_TITLES.items():
-        order = sc.add_tree(builder, sc.head(tree), sc.bindings.choose(header[0], ""), name)
-        found = [motion.read_keyed(sc.blob, sc.head(m), len(order)) for m in motions]
-        for n, mot in enumerate(found):
-            sc.animate(builder, "%s_%d" % (name, n), order, mot)
-        titles[name] = [mot.frames for mot in found]
-    builder.save(os.path.join(out_dir, "models", "titles.glb"))
+    def solids(table, file):
+        together, frames = glb.Builder(), {}
+        for name, (tree, *motions) in table.items():
+            builder = together if file else glb.Builder()
+            order = sc.add_tree(builder, sc.head(tree), sc.bindings.choose(header[0], ""), name)
+            found = [motion.read_keyed(sc.blob, sc.head(m), len(order)) or motion.read(sc.blob, sc.head(m), len(order)) for m in motions]
+            for n, mot in enumerate(found):
+                sc.animate(builder, "%s_%d" % (name, n), order, mot)
+            frames[name] = [mot.frames for mot in found]
+            if not file:
+                builder.save(os.path.join(out_dir, "models", "sheet", name + ".glb"))
+        if file:
+            together.save(os.path.join(out_dir, "models", file))
+        return frames
+    os.makedirs(os.path.join(out_dir, "models", "sheet"), exist_ok=True)
+    titles, sheet = solids(HUD_TITLES, "titles.glb"), solids(HUD_SHEET, "")
     texts = sc.head(HUD_TEXTS) - HUD_BASE
     texts = [bytes(sc.data[p - HUD_BASE:p - HUD_BASE + 80]).split(b"\0")[0].decode("latin1") for p in struct.unpack_from(">13I", sc.data, texts)]
-    return {"sprites": [sprite_json(s, sheets) for s in sc.sprites()], "sheets": sheets, "texts": texts, "titles": titles,
+    return {"sprites": [sprite_json(s, sheets) for s in sc.sprites()], "sheets": sheets, "texts": texts, "titles": titles, "sheet": sheet, **map_sheets(exe),
             "pictures": {name: [hud_picture(sc, slot, sheets) for slot in slots] for name, slots in HUD_PICTURES.items()}}
 
 
@@ -304,7 +343,7 @@ def main(argv):
     os.makedirs(os.path.join(out_dir, "models"), exist_ok=True)
     screens = {}
     for name, fn in (("garage", export_garage), ("title", export_title), ("loading", export_loading),
-                     ("hud", export_hud)):
+                     ("hud", lambda *rest: export_hud(game, exe, *rest[1:]))):
         screens[name] = fn(game, bindings, pictures, out_dir)
         print("%s: done" % name)
     with open(os.path.join(out_dir, "screens.json"), "w") as f:

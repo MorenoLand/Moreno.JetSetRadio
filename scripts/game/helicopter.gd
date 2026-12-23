@@ -604,7 +604,7 @@ func _next_crash() -> void:
 
 func _can_launch() -> bool:
 	# FUN_00511F80
-	if not _launches or _dazed or _armed or _rest != 0:
+	if police.escape.over or not _launches or _dazed or _armed or _rest != 0:
 		return false
 	return _in_area() and player.global_position.y > EAGER_HEIGHT if kind == EAGER else _far <= float(_numbers["launches"])
 
@@ -636,7 +636,7 @@ func _launch() -> void:
 
 func _wants_to_shoot() -> bool:
 	# FUN_00513860
-	if not _shoots or _dazed:
+	if police.escape.over or not _shoots or _dazed:
 		return false
 	var near := _does == FLIES or _does == LOOKS_ON
 	return (_far if near else at.distance_to(player.global_position)) <= float(_numbers["shoots"]) and (_ahead if near else _faces())

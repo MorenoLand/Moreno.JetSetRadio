@@ -23,6 +23,9 @@ class Program:
     def i32(self, va, count=1):
         return struct.unpack_from("<%di" % count, self.data, self.place(va))
 
+    def f32(self, va, count=1):
+        return [float("%.7g" % x) for x in struct.unpack_from("<%df" % count, self.data, self.place(va))]
+
     def text(self, va):
         at = self.place(va)
         return self.data[at:self.data.index(b"\0", at)].decode("ascii")

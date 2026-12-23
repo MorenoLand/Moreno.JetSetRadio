@@ -53,16 +53,15 @@ var _can_count := 0
 var _item_count := 0
 var _can_label: Label
 var _hud_view: Hud
+var _sign := WaySign.new()
+var _closing: Closing                  # the picture of a way out he went through; everything else waits
+var _put_away: Array = []              # and is not drawn (FUN_00493AB0, FUN_004BC5C0)
 var _car_templates := {}           # vehicle type -> the mesh instance of the stage file that is copied per parked car
 var _traffic_templates := {}       # vehicle type -> the mesh instance of the stage file that is copied per car
 var _traffic: Array = []           # driving vehicles: {node, route, frame, speed, end, box, now, was}
 var _traffic_solids := {}          # type -> the solids of its hull
 var _people_templates := {}        # people type -> the node tree of the stage file that is copied per person
-var _people: Array = []            # walking people: {node, bones, scales, motion, way, count, wp, at, ang, speed, frame}
-var _people_clock := 0.0
-var _people_tick := 0
-var _people_motions: Array = []    # the walk cycles of the variants (assets/people.json)
-var _people_speeds: Array = []
+var _crowd := Crowd.new()
 var _spots: Spots
 var _tagger: Tagger
 var _rivals_go := false
@@ -579,6 +578,8 @@ func _load_mission() -> void:
 	_skater.hurt.connect(_hurt)
 	_mission.event.connect(_mission_event)
 	_mission.ended.connect(_mission_ended)
+	_mission.escaped = func() -> bool: return _police.escape.over
+	_hud_view.add_sibling(_sign)
 	_hud_view.left_out = int(_mission.rules["flags"])
 	_start_music()
 
@@ -621,6 +622,24 @@ func _mission_event(kind: int, values: Array, number: int) -> void:
 	elif kind == Mission.LEAPS:
 		var leaps: Array = _placed().get("leaps", [])
 		_police.leaps = leaps[int(values[0])] if int(values[0]) < leaps.size() else []
+	elif kind == Mission.SIGN or kind == Mission.SIGN_STATE:
+		_sign.point(int(values[3]) if kind == Mission.SIGN_STATE else WaySign.GO, Vector3(values[0], values[1], values[2]))
+	elif kind in Mission.NO_SIGN:
+		_sign.say(WaySign.GONE)
+	elif kind in [Mission.ESCAPE, Mission.NO_ESCAPE]:
+		var ways: Array = _placed().get("escapes", []) if kind == Mission.ESCAPE else [{}]
+		if int(values[0]) < ways.size() or kind == Mission.NO_ESCAPE:
+			_police.escape.start(ways[int(values[0])] if kind == Mission.ESCAPE else {}, _sign)
+	elif kind == Mission.CROWD:
+		_crowd.put(int(values[1]), int(Assets.json("crowds")["sets"][int(_mission.rules["set"])][int(values[0])]))
+	elif kind == Mission.NO_CROWD:
+		_crowd.drop(int(values[0]))
+	elif kind == Mission.CLOSING:
+		_close(int(values[0]))
+	elif kind == Mission.NO_TRAFFIC:
+		for car in _traffic:
+			(car["node"] as Node3D).queue_free()
+		_traffic.clear()
 	if Skater.trace:
 		print("mission event ", kind, " ", values)
 
@@ -656,7 +675,26 @@ func _hurt(amount: int) -> void:
 		_mission.finish(false)
 
 
+func _close(number: int) -> void:
+	# FUN_004396B0
+	var way := _police.escape
+	var shots: Array = _placed().get("closings", [])
+	if number >= shots.size() or way.exit < 0 or way.exit >= shots[number].size() or not Assets.json("enemies").has(str(way.kind)):
+		return
+	_closing = Closing.new()
+	add_child(_closing)
+	_closing.setup(Assets.json("enemies")[str(way.kind)], shots[number][way.exit], way.count)
+	_put_away = ([_hud_view, _sign, _skater, _police, _crowd, _spots] + _cans.map(func(can: Dictionary) -> Node: return can["node"]) \
+			+ _traffic.map(func(car: Dictionary) -> Node: return car["node"])).filter(func(n: Variant) -> bool: return is_instance_valid(n) and n.visible)
+	for n in _put_away:
+		n.visible = false
+	for bar in _closing.bars:
+		_hud_view.get_parent().add_child(bar)
+		_hud_view.get_parent().move_child(bar, 0)
+
+
 func _mission_ended(won: bool) -> void:
+	_sign.say(WaySign.GONE)
 	_skater.ending = 1 if won else -1
 	_late = _mission.ticks_left == 0
 	print("mission ", "won" if won else "lost", " score ", _tagger.score)
@@ -991,238 +1029,17 @@ static func _float3(list: Array, at: int) -> Vector3:
 	return Vector3(list[at], list[at + 1], list[at + 2])
 
 
-# Walking people (tools/mission.py, `FUN_8248D928` and the state handlers `FUN_8248C5D0`, `FUN_8248C6E0`,
-# `FUN_8248D240`): every record of the crowds the stage's missions spawn is one person of a type and a walk variant,
-# placed at its first waypoint with the angles of the record, walking to the next waypoints and around again. One
-# update is one game tick, 1/30 s, like the traffic. A record of a single waypoint stands and plays its cycle where it
-# is.
-# `FUN_8248CA80` turns the person toward its waypoint by at most 0x71c of a turn per update (pitch and yaw; the roll
-# goes back to level), veers 0x1000 of a turn aside when the skater is closer than 12 units and ahead of it, and counts
-# a waypoint as reached within 10 units of it, flat. The walk covers the variant's speed along the forward vector of
-# the angles. The game draws the model of the person at the position and yaw of the start of the update.
-const PEOPLE_FRAME := 1.0 / Skater.TICK
-const PEOPLE_TURN := 0x71c          # of a turn a person may turn toward its waypoint per update
-const PEOPLE_ASIDE := 0x1000        # of a turn a person veers to walk around the skater
-const PEOPLE_NEAR := 12.0           # the skater is walked around within this distance
-const PEOPLE_REACH := 10.0          # a waypoint counts as reached within this distance
-
-# The birds (types 43 and 44, variant 22, `FUN_8248d928` and the handlers of PTR_FUN_82d96b20). They stand at their
-# single waypoint in state 3 and loop the 16 frame cycle; when the skater comes within 12 units (DAT_82000548) the
-# reaction `FUN_8248d738` / `FUN_8248d848` puts them in state 5 and from there state 6 climbs for the 16 frames of
-# the takeoff: `FUN_8248d690` adds 0.462963 (DAT_82002968) a tick to the vertical speed up to 1.851852
-# (DAT_82002ad8), and the forward speed is 1.851852. The exact clip the climb and the later states use is still OPEN.
-const BIRD_TYPES := [43, 44]
-const BIRD_NEAR := 12.0             # DAT_82000548, the skater is reacted to within this distance
-const BIRD_FLOCK := 12.0            # `FUN_8248d848` looks at the other birds within the same distance
-const BIRD_DOT := 0.966             # DAT_82002b1c, and ahead of the one that took off in this cone
-const BIRD_SPEED := 1.851852        # DAT_82002ad8, forward speed of the takeoff and the climb
-const BIRD_CLIMB := 0.462963        # DAT_82002968, added to the vertical speed a tick
-const BIRD_FRAMES := 16             # the takeoff cycle, and the frames state 6 climbs
-
-
+# The people: with a mission the crowds its events bring (tools/crowds.py), without one everybody any mission of the stage has.
 func _load_people() -> void:
-	var entry: Dictionary = Assets.json("stages").get(str(data.get("stage_id", "1")), {})
-	var file: Dictionary = Assets.json("people")
-	_people_motions = file.get("motions", [])
-	_people_speeds = file.get("speeds", [])
-	for record in entry.get("people", []):
-		var template: Node3D = _people_templates.get(int(record["type"]))
-		var variant := int(record["variant"])
-		if template == null or variant >= _people_motions.size() or variant >= _people_speeds.size():
-			continue
-		var way: Array = []
-		for w in record["way"]:
-			way.append(Vector3(w[0], w[1], w[2]))
-		if way.is_empty():
-			continue
-		var node := Node3D.new()
-		var model: Node3D = template.duplicate()
-		model.visible = true
-		node.add_child(model)
-		add_child(node)
-		# the objects of the model in the order the motion keys them: the root first, then its parts
-		var bones: Array = [model]
-		var scales: Array = [model.scale]
-		for part in model.get_children():
-			bones.append(part)
-			scales.append((part as Node3D).scale)
-		var motion: Dictionary = _people_motions[variant]
-		var frames := int(motion.get("frames", 0))
-		var ang := Vector3(float(record["pitch"]), float(record["yaw"]), float(record["roll"]))
-		var at: Vector3 = way[0]
-		node.transform = Transform3D(Basis(Vector3.UP, ang.y * BAMS), at)
-		var kind := int(record["type"])
-		var bird := kind in BIRD_TYPES
-		_people.append({"node": node, "bones": bones, "scales": scales, "motion": motion, "way": way,
-				"count": mini(int(record["n"]), way.size()), "wp": 1, "at": at, "ang": ang,
-				"speed": float(_people_speeds[variant]), "type": kind,
-				# 0 to 1 are the setup states; a single waypoint person settles into 3 (`FUN_8248c6e0`)
-				"state": 3, "vy": 0.0, "flight": 0, "bird": bird,
-				# `FUN_8248C5D0` starts the cycle at a random frame of it
-				"frame": int(randf() * (float(frames) - 0.5)) if frames > 1 else 0})
-
-
-func _update_people(delta: float) -> void:
-	if _people.is_empty():
+	_crowd.probe = _skater.probe
+	add_child(_crowd)
+	if _mission:
+		_crowd.setup(_people_templates, Assets.json("crowds").get("lists", []))
 		return
-	_people_clock += delta
-	# a long frame does not fast forward the crowds
-	var steps := mini(int(_people_clock / PEOPLE_FRAME), 6)
-	_people_clock -= steps * PEOPLE_FRAME
-	if steps <= 0:
-		return
-	_people_tick += 1
-	var player := _skater.model.global_position
-	for person in _people:
-		# the drawn model is the person at its position and yaw (`FUN_8248D928` sets them up before the walk)
-		(person["node"] as Node3D).transform = Transform3D(Basis(Vector3.UP, float(person["ang"].y) * BAMS),
-				person["at"])
-		for _step in range(steps):
-			_step_person(person, player)
-		# the pose of close people is set every update, that of distant ones at a quarter of that: it cannot be seen
-		if person["at"].distance_squared_to(player) < 120.0 * 120.0 or _people_tick % 4 == 0:
-			_pose_person(person)
-	if Skater.trace and _people_tick % 30 == 0:
-		var shown_bird := false
-		for person in _people:
-			if person["bird"] and not shown_bird:
-				shown_bird = true
-				print("trace bird state ", person["state"], " at ",
-						str((person["at"] as Vector3).snapped(Vector3.ONE * 0.1)),
-						" vy ", snappedf(float(person["vy"]), 0.01))
-			elif not person["bird"] and int(person["count"]) > 1:
-				print("trace person type ", person["type"], " wp ", person["wp"], " at ",
-						str((person["at"] as Vector3).snapped(Vector3.ONE * 0.1)))
-				break
-
-
-func _step_person(person: Dictionary, player: Vector3) -> void:
-	if person["bird"]:
-		_step_bird(person, player)
-		return
-	var frames := int(person["motion"].get("frames", 0))
-	if int(person["count"]) <= 1:
-		# `FUN_8248C6E0`: a person of a single waypoint stands and keeps cycling in place
-		if frames > 1:
-			person["frame"] = (int(person["frame"]) + 1) % frames
-		return
-	var at: Vector3 = person["at"]
-	var dir: Vector3 = person["way"][int(person["wp"])] - at
-	var ang: Vector3 = person["ang"]
-	if absf(dir.x) >= 0.1 or absf(dir.z) >= 0.1:
-		# `FUN_8245ECC8`: turn pitch and yaw toward the waypoint, level the roll
-		var yaw := atan2(dir.x, dir.z) / TAU * 65536.0
-		var pitch := atan2(dir.y, Vector2(dir.x, dir.z).length()) / TAU * 65536.0
-		ang.y = _turn(ang.y, yaw, float(PEOPLE_TURN))
-		ang.x = _turn(ang.x, pitch, float(PEOPLE_TURN))
-		ang.z = 0.0
-	# `FUN_8248CA80`: step aside when the skater is close and ahead of the way the person walks
-	var flat := Vector3(dir.x, 0.0, dir.z)
-	if at.distance_to(player) < PEOPLE_NEAR:
-		var away := Vector3(player.x - at.x, 0.0, player.z - at.z)
-		if flat.dot(away) > 0.0:
-			if flat.z * away.x - flat.x * away.z >= 0.0:
-				ang.y -= float(PEOPLE_ASIDE)
-			else:
-				ang.y += float(PEOPLE_ASIDE)
-	if flat.length_squared() <= PEOPLE_REACH * PEOPLE_REACH:
-		person["wp"] = (int(person["wp"]) + 1) % int(person["count"])
-	person["ang"] = ang
-	# the forward vector of the angles (`FUN_8249DE88` turns the yaw 0x8000 on and pitches the base (0, 0, -1))
-	at += Basis(Vector3.UP, ang.y * BAMS) * Basis(Vector3.RIGHT, -ang.x * BAMS) \
-			* Vector3(0.0, 0.0, 1.0) * float(person["speed"])
-	person["at"] = at
-	if frames > 1:
-		person["frame"] = (int(person["frame"]) + 1) % frames
-
-
-func _step_bird(person: Dictionary, player: Vector3) -> void:
-	# PTR_FUN_82d96b20 states 3, 5, 6 and 8: idle, takeoff, climb, settle. `FUN_8248d928` checks the reaction
-	# before it runs the handler of the state, and only in the states past 1 and before 6.
-	var frames := int(person["motion"].get("frames", 0))
-	var state := int(person["state"])
-	if state == 3 and _bird_reaction(person, player):
-		person["state"] = 5
-		person["frame"] = 0
-		person["vy"] = 0.0
-		person["flight"] = 0
-		return
-	if state == 3 or state == 8:
-		if frames > 1:
-			person["frame"] = (int(person["frame"]) + 1) % frames
-		return
-	if state == 5:
-		# `FUN_8248d308`: the bird joins the flock table and the next tick is the climb
-		person["state"] = 6
-		person["frame"] = 0
-		return
-	if state == 6:
-		# `FUN_8248d458` / `FUN_8248d690`: forward at the takeoff speed, the rise growing by 0.462963 a tick
-		var ang: Vector3 = person["ang"]
-		var forward := Basis(Vector3.UP, ang.y * BAMS) * Basis(Vector3.RIGHT, -ang.x * BAMS) \
-				* Vector3(0.0, 0.0, 1.0)
-		var at: Vector3 = person["at"] + forward * BIRD_SPEED
-		person["vy"] = minf(float(person["vy"]) + BIRD_CLIMB, BIRD_SPEED)
-		at.y += float(person["vy"])
-		person["at"] = at
-		person["flight"] = int(person["flight"]) + 1
-		if frames > 1:
-			person["frame"] = (int(person["frame"]) + 1) % frames
-		if int(person["flight"]) >= BIRD_FRAMES:
-			# the 16 frames of the takeoff are over: the walk cycle of the bird is its settled state for now
-			person["state"] = 8
-			person["frame"] = 0
-
-
-func _bird_reaction(person: Dictionary, player: Vector3) -> bool:
-	# `FUN_8248d738`: the skater within 12 units. `FUN_8248d848`: a bird of the flock within 12 units and ahead of
-	# one that is already leaving. The exact use of the skater's motion vector in the first check is still OPEN.
-	var at: Vector3 = person["at"]
-	if at.distance_to(player) < BIRD_NEAR:
-		return true
-	var ang: Vector3 = person["ang"]
-	var forward := Basis(Vector3.UP, ang.y * BAMS) * Vector3(0.0, 0.0, 1.0)
-	for other in _people:
-		if other == person or not other["bird"] or int(other["state"]) != 6:
-			continue
-		var to: Vector3 = other["at"] - at
-		if to.length() < BIRD_FLOCK and forward.dot(to.normalized()) > BIRD_DOT:
-			return true
-	return false
-
-
-static func _turn(angle: float, target: float, step: float) -> float:
-	# `FUN_8249DD80`: the shortest way around the 16-bit turn, at most `step` per update
-	var diff := wrapf(target - angle, -32768.0, 32768.0)
-	if step < diff:
-		return angle + step
-	if diff < -step:
-		return angle - step
-	return target
-
-
-func _pose_person(person: Dictionary) -> void:
-	var bones: Array = person["bones"]
-	var scales: Array = person["scales"]
-	var nodes: Array = person["motion"].get("nodes", [])
-	var frame := int(person["frame"])
-	for k in range(mini(bones.size(), nodes.size())):
-		var entry: Dictionary = nodes[k]
-		var bone: Node3D = bones[k]
-		# a keyed channel replaces the value of the object; the rest pose stays where the motion has no keys
-		var angles = entry.get("ang")
-		if angles != null and frame < angles.size():
-			var a: Array = angles[frame]
-			bone.basis = Basis.from_euler(Vector3(a[0], a[1], a[2]) * BAMS, EULER_ORDER_ZYX) \
-					* Basis.from_scale(scales[k])
-		var at = entry.get("pos")
-		if at != null and frame < at.size():
-			var p: Array = at[frame]
-			bone.position = Vector3(p[0], p[1], p[2])
-		var scale = entry.get("scl")
-		if scale != null and frame < scale.size():
-			var s: Array = scale[frame]
-			bone.scale = Vector3(s[0], s[1], s[2])
+	var all: Array = Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("people", []).map(func(r: Dictionary) -> Array:
+		return [r["type"], r["variant"], r["b2"], r["pitch"], r["yaw"], r["roll"], r["way"].slice(0, int(r["n"]))])
+	_crowd.setup(_people_templates, [all])
+	_crowd.put(0, 0)
 
 
 const BAMS := TAU / 65536.0
@@ -1343,6 +1160,17 @@ func _physics_process(delta: float) -> void:
 			Input.action_press(entry["action"])
 		elif entry["release"] == _ticks:
 			Input.action_release(entry["action"])
+	if _closing:
+		_closing.tick(_camera)
+		for sky in _sky:
+			sky.global_position = _camera.global_position
+		if _closing.done:
+			_closing.finish()
+			for n in _put_away:
+				if is_instance_valid(n):
+					n.visible = true
+			_closing = null
+		return
 	if not _demo.is_empty():
 		_demo_step()
 	if _mission and _skater.ending == 0:
@@ -1366,7 +1194,10 @@ func _physics_process(delta: float) -> void:
 	_update_rivals()
 	if _mission:
 		_police.tick(_props.district())
-	_update_people(delta)
+		if _skater.ending == 0:
+			_police.escape.tick(_skater.global_position, _sign, _camera)
+		_sign.tick(_skater.global_position, -_camera.global_basis.z)
+	_crowd.tick(_props.on if _mission else [0], _skater, _camera)
 	if not _tagger.tag.is_empty():
 		_tagger.tick()
 		_update_traffic()

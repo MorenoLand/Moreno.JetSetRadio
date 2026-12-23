@@ -440,8 +440,12 @@ func _attack_tick() -> void:
 		_stood = 0
 		head_on = false
 		state = CHOOSE
-	elif not _stands if kind == GUNNERS else _attack == READY or _attack == SENDS and not kind in SPRAYERS:
-		_close_in()
+	else:
+		var closes := not _stands if kind == GUNNERS else _attack == READY or _attack == SENDS and not kind in SPRAYERS
+		if closes:
+			_close_in()
+		if (closes or kind == GUNNERS) and _leader == null:
+			police.escape.chased_by(kind, members.size(), at.distance_to(player.global_position) if kind == GUNNERS else _gap)
 
 
 func _direct_fire() -> void:
@@ -557,7 +561,7 @@ func _send_guns() -> void:
 				if one.firing:
 					return
 				one = one._follower
-			if police.box >= 0 and Vector2(at.x - player.global_position.x, at.z - player.global_position.z).length() <= float(_numbers["range"]):
+			if police.box >= 0 and not police.escape.over and Vector2(at.x - player.global_position.x, at.z - player.global_position.z).length() <= float(_numbers["range"]):
 				return
 			one = self
 			while one:
@@ -612,7 +616,7 @@ func _direct_spray() -> void:
 			if _leaving:
 				_attack = GATHERS
 				return
-			if police.box < 0 or not carried.is_empty() and carried["tagged"] and not _dazed:
+			if police.box < 0 or police.escape.over or not carried.is_empty() and carried["tagged"] and not _dazed:
 				_sent = members.size()
 				_turn_ticks = 0
 			_turn_ticks -= 1
@@ -681,7 +685,7 @@ func _direct() -> void:
 		SENDS:
 			if _leaving:
 				_attack = WAITS
-			elif _gap > float(_numbers["range"]) or police.box < 0 or not carried.is_empty() and carried["tagged"] and not _dazed:
+			elif _gap > float(_numbers["range"]) or police.box < 0 or police.escape.over or not carried.is_empty() and carried["tagged"] and not _dazed:
 				_end_sending()
 			else:
 				_turn_ticks -= 1

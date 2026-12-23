@@ -50,6 +50,7 @@ var _clock := 0
 var stage := "1"
 var leaps: Array = []                  # the marks roofs are left from (event 0x26): {at, near, to}
 var spots: Spots
+var escape := Escape.new()
 var _shells: Array[Gas] = []
 var _bullets: Array = []
 var _blasts: Array[Blast] = []
@@ -66,6 +67,7 @@ func setup(placed: Dictionary, player: Skater, camera: Camera3D, character: Dict
 	_player = player
 	_camera = camera
 	_hull = character["hull"]
+	add_child(escape)
 	_points = character["points"]
 	for district in placed.get("zones", []):
 		_graphs.append(district.map(func(graph: Dictionary) -> Zones: return Zones.new(graph)))

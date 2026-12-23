@@ -114,13 +114,13 @@ func _watches() -> void:
 			if members.is_empty() or members.any(func(m: Node3D) -> bool: return not m.hidden):
 				_state = WATCHES
 		WATCHES:
-			if police.box >= 0 and _wakes():
+			if police.box >= 0 and not police.escape.over and _wakes():
 				attacks = true
 				_state = ATTACKS
 		ATTACKS:
 			# FUN_00526520
 			turn = Officer.bearing(player.global_position - at)
-			if not attacks or not _wakes():
+			if police.escape.over or not attacks or not _wakes():
 				attacks = false
 				_state = ENDS
 		ENDS:
@@ -171,7 +171,7 @@ func _fire() -> void:
 		_shooters = int(numbers["most"])
 	if not _salvo:
 		var away := player.global_position - here()
-		if police.box < 0 and not kind in ANYWHERE or Vector2(away.x, away.z).length() > float(numbers["range"]):
+		if police.escape.over or police.box < 0 and not kind in ANYWHERE or Vector2(away.x, away.z).length() > float(numbers["range"]):
 			attacks = false
 		return
 	if _shooters < 1 or _next >= members.size():

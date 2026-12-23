@@ -447,6 +447,7 @@ func _fire() -> void:
 		_quicken(float(_numbers["chase"]))
 		var far := _toward_goal()
 		if far <= float(_numbers["reach"]) and player.ending == 0 and police.box >= 0:
+			police.escape.chased_by(kind, members.size(), at.distance_to(player.global_position))
 			_met()
 			if state != FIRES:
 				return

@@ -23,7 +23,7 @@ func _run() -> void:
 	root.add_child(stage)
 	while not stage._started:
 		await physics_frame
-	stage._people.clear()
+	stage._crowd.clear()
 	stage._traffic.clear()
 	var tell := OS.get_cmdline_user_args().has("--trace")
 	var failed := 0

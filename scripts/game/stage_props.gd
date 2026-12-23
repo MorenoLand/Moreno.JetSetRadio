@@ -25,6 +25,7 @@ var ground: Callable                # (middle, radius, mask) -> the normal of wh
 var sound: Callable                 # (group, number)
 var hits := 0
 var block := -1
+var on: Array = []                      # the blocks that are switched on
 
 var _kinds := {}
 var _places: Array = []
@@ -99,7 +100,7 @@ func _switch(at: Vector3) -> void:
 
 func _turn_on(now: int) -> void:
 	block = now
-	var on: Array = [now]
+	on = [now]
 	if now < _near.size():
 		on.append_array(_near[now].map(func(k: float) -> int: return int(k)))
 	for n in _places.size():

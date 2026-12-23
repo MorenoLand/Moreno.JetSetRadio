@@ -112,18 +112,32 @@ of its ranks, `intro` the camera motion it opens with and `ends` the places of t
 looks turned by half a turn, as in the recorded demonstrations. A set also has its parked `cars` (kind, place, turn), its
 `recordings` (the parts a recorded skater plays, each with its records, how near the player has to be and flags) and the `goals` of a
 lesson (the moves asked for, each with the boxes it has to be made in and the boxes that must not be entered). `leaps` are the marks
-enemies leap from roof to roof at, each with the places it leads to, and a group of charges has the place of each. The game changes a few records of
+enemies leap from roof to roof at, each with the places it leads to, and a group of charges has the place of each. `escapes` are the ways out
+after a chase: the places with the links between them and the exits with their sign and arrow; `closings` the figures and the camera of the
+scene when an exit is closed. The game changes a few records of
 five recordings while it plays them; the tool reads those words from the executable (`--exe`) and writes the recordings corrected.
+
+Next to it `assets/models/flare.glb` is the light that marks an exit.
 
 ```
 python tools/missions.py
+```
+
+## crowds.py
+
+Writes `assets/crowds.json`: the people the missions put in the blocks of a stage. `lists` holds every different crowd once, one record a
+person (type, way to walk, whether it falls over after a leap aside, three angles, the places it walks between), `sets` the crowds by
+member of `MISSIONSET.AFS`, and `reacts` the motions of those who leap aside.
+
+```
+python tools/crowds.py [--game DIR] [--exe DIR] [--out DIR]
 ```
 
 ## enemies.py
 
 Writes the enemies on foot, those who stand at fixed posts, the vehicles parked there, the vehicles that drive with their smoke and wrecks, the helicopters with their missiles and what is left of them, the flyers with the flames of their packs, the captain, those who blow up, shock or spray with their effects, the rivals at a wall in their three looks, the dogs, the gunmen with their parachutes, the snipers, the tanks with their small gun, the one with the ribbon and the one with the current and its wave, the flashes of the guns, and the clouds of the gas: one model per kind with its
 motions (`assets/models/enemies/`) and `assets/enemies.json` with the length of
-every motion, the parts it moves, the numbers a squad goes by and its formations for one to five members.
+every motion, the parts it moves, the numbers a squad goes by, its formations for one to five members and the motion a kind `stands` in when an exit is closed.
 
 ```
 python tools/enemies.py [--game DIR] [--exe DIR] [--out DIR]
@@ -169,6 +183,7 @@ python tools/interface.py
 | Output | Contents |
 | --- | --- |
 | `assets/models/title.glb`, `loading.glb`, `garage.glb` | the 3D parts; one animation per object motion |
+| `assets/models/sheet/` | the boards of the pause, the pieces of the maps and the marks on them, one file each |
 | `assets/ui/<screen>_<n>.png` | the texture sheets of each screen |
 | `assets/screens.json` | per screen: trees and their animations, cameras, camera slots, sprites (position, size, texture rectangle) |
 
@@ -192,7 +207,7 @@ The character ids and the order of the containers come from the load lists in th
 
 Writes `assets/models/items.glb`: the two spray cans (`can0`, `can1`), the health items (`item_b0`, `item_b1`) and the soul
 (`item_c`) with their spin (`spin0` ... `spin4`); `marker0.glb` and `marker1.glb`, the arrow over a spot and over one a mission has marked;
-and `spray.glb`, the cloud at a can. `piece0` and `piece1` are the cans somebody throws.
+and `spray.glb`, the cloud at a can; `exit.glb`, the arrow at a way out. `piece0` and `piece1` are the cans somebody throws.
 
 ```
 python tools/items.py

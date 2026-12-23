@@ -410,9 +410,12 @@ func _play_flame() -> void:
 	else:
 		_flame_frame += 1.0
 	_flame_figure.show(_flame_figure.pose(_flame, _flame_frame))
-	# FUN_00509F20: along the pack
-	var skeleton := _figure.skeleton()
+	burn(_flame_node, _figure.skeleton())
+
+
+## The flame of the pack goes along it (FUN_00509F20).
+static func burn(flame: Node3D, skeleton: Skeleton3D) -> void:
 	var bone := skeleton.get_bone_global_pose(FLAME_PART)
 	var along := (bone * FLAME_FROM) - (bone * FLAME_BACK)
-	_flame_node.position = bone * FLAME_FROM
-	_flame_node.basis = Basis(Vector3.UP, atan2(along.x, along.z)) * Basis(Vector3.RIGHT, -atan2(along.y, Vector2(along.x, along.z).length())) * Basis(Vector3.BACK, PI)
+	flame.position = bone * FLAME_FROM
+	flame.basis = Basis(Vector3.UP, atan2(along.x, along.z)) * Basis(Vector3.RIGHT, -atan2(along.y, Vector2(along.x, along.z).length())) * Basis(Vector3.BACK, PI)

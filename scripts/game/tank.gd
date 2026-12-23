@@ -267,6 +267,7 @@ func _leads() -> void:
 				_step = 1 if attacks else 2
 			else:
 				_lead_to(CHOOSES)
+			police.escape.chased_by(kind, members.size(), _far())
 		GOES_AWAY:
 			if _goes_on():
 				_choose()

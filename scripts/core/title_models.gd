@@ -7,6 +7,7 @@ const HEIGHT := 480.0
 const FPS := 30.0
 
 var _view := SubViewport.new()
+var _camera := Camera3D.new()
 var _skeleton: Skeleton3D
 var _player: AnimationPlayer
 var _bodies: Dictionary = {}                  # name: [mesh, bone, material for a dimmed one]
@@ -23,11 +24,10 @@ func _init() -> void:
 	_view.transparent_bg = true
 	_view.msaa_3d = Viewport.MSAA_4X
 	add_child(_view)
-	var camera := Camera3D.new()
-	camera.fov = rad_to_deg(2.0 * atan(HEIGHT * 0.5 / DISTANCE))
-	camera.near = 0.05
-	camera.far = 100.0
-	_view.add_child(camera)
+	_camera.fov = rad_to_deg(2.0 * atan(HEIGHT * 0.5 / DISTANCE))
+	_camera.near = 0.05
+	_camera.far = 100.0
+	_view.add_child(_camera)
 
 
 func _ready() -> void:
@@ -50,6 +50,11 @@ func _ready() -> void:
 	clear()
 
 
+## The place of the picture (640 by 480) the camera looks straight at, and how far it is from it.
+func look(at: Vector2, distance: float) -> void:
+	_camera.set_frustum(HEIGHT / distance * _camera.near, Vector2(320.0 - at.x, at.y - 240.0) / distance * _camera.near, _camera.near, _camera.far)
+
+
 func _fit() -> void:
 	_view.size = Vector2i(size.max(Vector2(2, 2)))
 
@@ -65,7 +70,7 @@ func frames(title: String, motion := 0) -> int:
 
 
 ## Show a title in a frame of one of its motions; a motion of -1 is the title at rest.
-func pose(title: String, motion: int, frame: int, at: Vector3, scale_by: float, light := 1.0) -> void:
+func pose(title: String, motion: int, frame: int, at: Vector3, scale_by: float, light := 1.0, turn_by := Basis.IDENTITY) -> void:
 	if not _bodies.has(title):
 		return
 	var bone: int = _bodies[title][1]
@@ -83,7 +88,7 @@ func pose(title: String, motion: int, frame: int, at: Vector3, scale_by: float, 
 				Animation.TYPE_SCALE_3D:
 					grown = clip.scale_track_interpolate(track, frame / FPS)
 		place.basis = Basis(turn) * Basis.from_scale(grown)
-	_skeleton.set_bone_pose(bone, Transform3D(Basis.from_scale(Vector3.ONE * scale_by), at) * place)
+	_skeleton.set_bone_pose(bone, Transform3D(turn_by * Basis.from_scale(Vector3.ONE * scale_by), at) * place)
 	_bodies[title][0].visible = true
 	_bodies[title][2].albedo_color = Color(light, light, light)
 	visible = true

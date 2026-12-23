@@ -23,6 +23,8 @@ const GROUP_ITEM := 3                 # a group that has something to take from 
 const REMOVE := 4                     # one is gone at once
 const DISMISS := 5                    # and goes away
 const DISMISS_ALL := 0x13
+const CROWD := 6                      # a crowd comes to a block, or none is there any more
+const NO_CROWD := 7
 const TRAFFIC := 9
 const RIVAL := 0xC                     # slot, recording
 const RIVALS_GO := 0x2C                # those that wait for the player do not any more
@@ -31,6 +33,13 @@ const ENGLISH := 1
 const WIN := 0x11
 const LOSE := 0x12
 const LEAPS := 0x26
+const SIGN := 0x17                     # the sign points to a place,
+const SIGN_STATE := 0x1D              # with one of its texts,
+const NO_SIGN := [0x18, 0x1E]          # or goes
+const ESCAPE := 0x1F                   # a way out for when he is chased, none, and those who lose him there
+const NO_ESCAPE := 0x20
+const CLOSING := 0x21
+const NO_TRAFFIC := 0x24
 const NEXT_RULES := 0x14
 const NEXT_PLACES := 0x15
 const AGAIN := 0x16
@@ -53,6 +62,10 @@ var _score_seen := 0
 var _tags_seen: Array[int] = []
 var _was := Vector3.ZERO
 var _lines: Array = []
+var escaped := func() -> bool: return false     # whether he got away from those who were after him
+var _open := false                     # he was not away yet since the last way out was given (0x826AD4)
+var _given: Array[int] = []            # the ways out that were given (flag +8 of the event)
+var _gone: Array[int] = []             # and the triggers that are done
 var _on := {}                          # the triggers of the other tables that are true at the moment
 
 
@@ -137,6 +150,13 @@ func run(list: Array) -> void:
 				again_rules = int(values[1])
 			AGAIN_PLACES:
 				again_places = int(values[1])
+			ESCAPE, NO_ESCAPE:
+				_given.clear()
+				_gone.clear()
+				if kind == ESCAPE:
+					_given.append(int(number))
+					_open = false
+				event.emit(kind, values.slice(1), int(number))
 			LINE_MASK:
 				_lines[int(values[1])]["mask"] = int(values[2])
 			_:
@@ -157,6 +177,8 @@ func tick(at: Vector3, tags: Array, rivals: int, near: Callable, came_to := Call
 	match _ticks % ROUND:
 		0:
 			_cross(at)
+		2:
+			_routes()
 		7:
 			for i in rules["near"].size():
 				var row: Array = rules["near"][i]
@@ -182,6 +204,18 @@ func tick(at: Vector3, tags: Array, rivals: int, near: Callable, came_to := Call
 		ticks_left -= 1
 		if ticks_left == 0:
 			finish(int(rules["type"]) == SURVIVE)
+
+
+func _routes() -> void:
+	# FUN_00438930: he got away on the way out an event gave him
+	if not escaped.call():
+		_open = true
+		return
+	for i in rules["routes"].size():
+		var row: Array = rules["routes"][i]
+		if _open and _given.has(int(row[0])) and not _gone.has(i):
+			_gone.append(i)
+			run(row[2])
 
 
 func _groups(name: String, bit: int, came_to: Callable) -> void:

@@ -39,6 +39,8 @@ NUMBERS = {0: (0x90EBA8, 0x90EB80, 0x90EB94), 1: (0x90F170, 0x90F148, 0x90F15C),
            9: (0x90D5B0, 0x90D598, 0x90D610), 25: (0x90D618, 0x90D598, 0x90D678), 6: (0x90E7D0, 0x90E764, None), 7: (0x90FF30, 0x90FE30, 0x90FF0C)}
 # the numbers of an attack with a gun
 ATTACK = ("salvo", "between", "range", "shots", None, "pause", "most", "first", "asks")
+# what a kind does while the exit is shown behind the skater: a place in a list of motions for each of the first 26 kinds (FUN_00508AA0)
+STANDS = 0x90B320
 # those who come down from the sky: where from, and the parachute: its tree, the one that falls together and the motion of that (FUN_0052E390, FUN_0052E580)
 DROPS = {7: (0x90FEF8, 0x90B804, 0x90B8A0, 0x90B8A8)}
 # those who stand at fixed places: how far they are shown and how fast they turn, and the numbers of their attack
@@ -528,6 +530,9 @@ def main(argv):
     listing = {}
     for kind in KINDS:
         listing[kind] = dict(export(image, archive, kind, out_dir), **(driver(image, archive, kind, out_dir) if kind in DRIVERS else helicopter(image, archive, kind, out_dir) if kind in AIR else flyer(image, archive, kind, out_dir) if kind in FLYERS else alone(image, archive, kind, out_dir) if kind in ALONE else sniper(image, kind) if kind in SNIPERS else tank(image, archive, kind, out_dir) if kind in TANKS else caster(image, archive, kind, out_dir) if kind == 22 else post_numbers(image, kind) if kind in POSTS else numbers(image, kind)))
+        if kind < 26:
+            place = (image.i32(STANDS + 4 * kind)[0] - KINDS[kind][3]) // 4
+            listing[kind]["stands"] = place if 0 <= place < len(listing[kind]["frames"]) else -1
         if kind in GROWS:
             listing[kind].update(sprayer(image, archive, kind, out_dir))
         if kind in FORMS:

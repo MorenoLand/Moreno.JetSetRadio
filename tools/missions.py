@@ -6,10 +6,10 @@ A member of either archive is a chain of blocks, tagged JMDc (rules) or JMSc (pl
 events by lists: records of 32 bytes {kind, seven arguments}, ended by kind 0. Seven tables start such a list when
 something happens (TRIGGERS), +0x5C is the list of the start. Some arguments are the address of another event: they are
 written as its number. A block of placements holds one list per district (six) of paint cans, items and
-graffiti pieces, the parked cars [kind, place, turn as a quaternion], the recordings of skaters that are not the player's and the goals of a lesson. Members with the older tag JMSb are
+graffiti pieces, the parked cars [kind, place, turn as a quaternion], the ways out after a chase, the recordings of skaters that are not the player's and the goals of a lesson. Members with the older tag JMSb are
 all the same leftover file in another layout: they are written as an empty list.
 
-Writes <out>/missions.json {"data": [[block...]...], "sets": [[block...]...]}.
+Writes <out>/missions.json {"data": [[block...]...], "sets": [[block...]...]} and <out>/models/flare.glb, which burns at some of the ways out.
 """
 import json
 import os
@@ -20,8 +20,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import demos
 import extract
+import glb
 import layout
 import ninja
+import rig
 import spots
 from program import Program
 
@@ -169,9 +171,72 @@ def placements(member, at):
         block["marks"] = [spots.read(blob, objects, p, -1, n) for n, p in enumerate(marks)]
     # the marks enemies leap from roof to roof at (event 0x26)
     block["leaps"] = [leaps(member, p) for p in member.pointers(member.words(at + 0x20)[0])]
+    # the ways out after a chase (event 0x1F) and the picture of a way out with those who lost him (event 0x21)
+    block["escapes"] = [escape(member, p) for p in member.pointers(member.words(at + 0x24)[0])]
+    block["closings"] = [[closing(member, member.at(q)) for q in until(member, p)] for p in member.pointers(member.words(at + 0x28)[0])]
     block["recordings"] = [recording(member, p) for p in member.pointers(member.words(at + 0x44)[0])]
     block["goals"] = goals(member, member.at(member.words(at + 0x48)[0]))
     return block
+
+
+def until(member, at):
+    out = []
+    while member.words(at)[0] != 0xFFFFFFFF:
+        out.append(member.words(at)[0])
+        at += 4
+    return out
+
+
+def corners(member, at):
+    return [member.floats(at + 12 * k, 3) for k in range(4)]
+
+
+def escape(member, at):
+    """The places of the ways to the exits (0x48 bytes), those between two of them (0x44) and the exits (0x50)."""
+    nodes, between, exits, extra = member.words(at, 4)
+    out = {"places": [], "between": [], "exits": [], "flare": member.at(extra) is not None}
+    nodes, between, exits = member.at(nodes), member.at(between), member.at(exits)
+    while member.floats(nodes + 0x3C, 1)[0] >= 0.0:
+        links = member.at(member.words(nodes + 0x44)[0])
+        out["places"].append({"at": member.floats(nodes, 3), "corners": corners(member, nodes + 0x0C), "reach": member.floats(nodes + 0x3C, 1)[0],
+                              "links": [[member.ints(links + 8 * k)[0], member.floats(links + 8 * k + 4, 1)[0]] for k in range(member.halves(nodes + 0x42)[0])]})
+        nodes += 0x48
+    while between is not None and member.halves(between + 0x40)[0] < 0x8000:
+        out["between"].append({"at": member.floats(between, 3), "corners": corners(member, between + 0x0C), "reach": member.floats(between + 0x3C, 1)[0],
+                               "ends": [n - 0x10000 if n >= 0x8000 else n for n in member.halves(between + 0x40, 2)]})
+        between += 0x44
+    while member.raw[exits + 0x18] != 0xFF:
+        line, count, place = member.raw[exits + 0x18:exits + 0x1B]
+        arrows = member.at(member.words(exits + 0x4C)[0])
+        out["exits"].append({"at": member.floats(exits, 3), "line": line != 0, "place": place, "corners": corners(member, exits + 0x1C),
+                             "arrows": [member.floats(arrows + 0x24 * k, 3) + list(member.ints(arrows + 0x24 * k + 12, 3)) + member.floats(arrows + 0x24 * k + 24, 3)
+                                        for k in range(count)]})
+        exits += 0x50
+    return out
+
+
+def closing(member, at):
+    """Where up to five of them stand, how they are turned, how long it is shown, and the camera."""
+    roll, wide = member.ints(at + 0x6C, 2)
+    return {"places": [member.floats(at + 12 * k, 3) for k in range(5)], "turns": list(member.ints(at + 0x3C, 5)), "ticks": member.ints(at + 0x50)[0],
+            "eye": member.floats(at + 0x54, 3), "way": member.floats(at + 0x60, 3), "roll": roll, "wide": wide}
+
+
+def flare(root, out_dir):
+    """The light that burns at a way out: one tree without a picture in some of the sets."""
+    archive = afs.Archive(os.path.join(root, "MISSIONSET.AFS"))
+    for index in range(len(archive)):
+        member = Member(archive.read(index), SET, 1)
+        for at in member.chain(0x50) if member.raw[:4] in (b"JMDc", b"JMSc") and member.order == ">" else []:
+            for way in member.pointers(member.words(at + 0x24)[0]):
+                tree = member.words(way + 12)[0]
+                if member.at(tree) is None:
+                    continue
+                blob = ninja.Blob(member.raw, member.base)
+                builder = glb.Builder()
+                rig.add_skinned_tree(builder, blob, ninja.find_objects(blob), tree, lambda n: None, "flare")
+                builder.save(os.path.join(out_dir, "models", "flare.glb"))
+                return
 
 
 def leaps(member, at):
@@ -348,6 +413,7 @@ def main(argv):
     data = read(os.path.join(root, "MISSIONDATA.AFS"), DATA, 2, 0xEC, rules)
     sets = read(os.path.join(root, "MISSIONSET.AFS"), SET, 1, 0x50, placements)
     corrected(sets, option("--exe", "build/exe"))
+    flare(root, option("--out", "assets"))
     with open(os.path.join(option("--out", "assets"), "missions.json"), "w") as f:
         json.dump({"data": data, "sets": sets}, f, separators=(",", ":"))
     blocks = [b for m in sets for b in m]

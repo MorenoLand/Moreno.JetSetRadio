@@ -165,7 +165,7 @@ func _watches() -> void:
 
 
 func _breaks_off() -> bool:
-	if not (leaving or sprayed):
+	if not (leaving or sprayed or squad.police.escape.over):
 		return false
 	if _stream:
 		_stream.stops = true

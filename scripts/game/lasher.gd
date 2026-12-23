@@ -151,6 +151,7 @@ func _act() -> void:
 				_ticks += 1
 				if _ticks - 1 < LASHES_FOR and police.box >= 0:
 					_faces()
+					police.escape.chased_by(kind, members.size(), at.distance_to(player.global_position))
 					return
 			state = ROLLS_UP
 			_clip = DROPS

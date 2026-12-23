@@ -4,7 +4,8 @@
 
 Writes assets/models/items.glb: one node per kind of can (`can0`, the small yellow one, and `can1`, the larger
 teal one), of health item (`item_b0`, `item_b1`) and the soul (`item_c`), and an animation for each (`spin0` ...), and
-marker0.glb and marker1.glb, the marker of a spot and of one with the other colour, and spray.glb, the cloud at a can.
+marker0.glb and marker1.glb, the marker of a spot and of one with the other colour, spray.glb, the cloud at a can, and
+exit.glb, the arrow at a way out.
 
 The cans are objects of the `main` block of PLAYER.AFS (member 16, loaded at 0x8C8E1000), drawn with the first
 picture of the XTFE block that follows it (member 17). The game's pickup code picks them by address:
@@ -34,7 +35,8 @@ CANS = [("can0", 0x8C8E1AEC, 0x8C8EADD0), ("can1", 0x8C8E283C, 0x8C8EAE98),
         ("piece0", 0x8C8E3288, None), ("piece1", 0x8C8E2D68, None)]           # a can that somebody throws
 
 # the markers over the spots and the cloud of a can that sprays: tree and motion (0x901010, 0x90104C, 0x901008)
-MOVING = [("marker0", 0x8C8EA6A0, 0x8C8EC4F8), ("marker1", 0x8C8E7140, 0x8C8ED558), ("spray", 0x8C8E3D2C, 0x8C8EB1C8)]
+MOVING = [("marker0", 0x8C8EA6A0, 0x8C8EC4F8), ("marker1", 0x8C8E7140, 0x8C8ED558), ("spray", 0x8C8E3D2C, 0x8C8EB1C8),
+          ("exit", 0x8C8EA7D4, 0x8C8EEE70)]              # and the arrow at a way out (0x90109C, 0x901144)
 
 
 def export(game, out_dir):
