@@ -17,6 +17,15 @@ A channel that is missing keeps the value of the object. The key data of a motio
 the table sits right before the header. Pointers are whatever the blob holds: offsets for the character
 containers, absolute addresses for the scene blobs.
 
+The props of the first stages have some of their motions as keys on single frames (`read_keyed`):
+
+    u32 table        per object the pointers of its channels, then their key counts
+    u32 frames
+    u16 kind         3 position and angle, 7 with scale
+    u16 channels     2 or 3
+
+with 16-byte keys {frame, three values}; the angles are s32. The frames between two keys are filled in here.
+
 Camera motions of the scenes are a different, plainer layout (`read_camera`):
 
     u32 data         pointer to four channel pointers, then four key counts
@@ -59,6 +68,44 @@ def read(blob, ptr, objects):
             entry["scl"] = [blob.f32s(scl + f * 12, 3) for f in range(frames)]
         entries.append(entry)
     return Motion(frames, flags, entries)
+
+
+def read_keyed(blob, ptr, objects):
+    """The motion with keys on single frames at ptr, one key per frame filled in, or None."""
+    if not blob.has(ptr, 4) or ptr - blob.base + 12 > blob.size:
+        return None
+    table, frames, kind, channels = struct.unpack_from(">IIHH", blob.data, ptr - blob.base)
+    if kind not in (3, 7) or channels not in (2, 3) or not 0 < frames < 4000 or not blob.has(table, 4):
+        return None
+    entries = []
+    for i in range(objects):
+        at = table + i * 8 * channels
+        entry = {}
+        # the table ends where the header begins: objects after the last entry are not moved
+        if at + 8 * channels <= ptr:
+            words = struct.unpack_from(">%dI" % (2 * channels), blob.data, at - blob.base)
+            for channel, address, count in zip(("pos", "ang", "scl"), words, words[channels:]):
+                if address and count:
+                    form = ">I3i" if channel == "ang" else ">I3f"
+                    keys = [struct.unpack_from(form, blob.data, address - blob.base + 16 * k) for k in range(count)]
+                    entry[channel] = [_between(keys, f, channel == "ang") for f in range(frames)]
+        entries.append(entry)
+    return Motion(frames, kind, entries)
+
+
+def _between(keys, frame, whole):
+    after = next((k for k, key in enumerate(keys) if key[0] > frame), len(keys))
+    a, b = keys[max(after - 1, 0)], keys[min(after, len(keys) - 1)]
+    part = (frame - a[0]) / float(b[0] - a[0]) if b[0] > a[0] and frame > a[0] else 0.0
+    values = [a[k] + (b[k] - a[k]) * part for k in (1, 2, 3)]
+    return tuple(int(v) for v in values) if whole else tuple(values)
+
+
+def as_json(m):
+    """One entry per object of the tree with its channels, one key per frame."""
+    nodes = [{channel: [[int(v) if channel == "ang" else round(float(v), 4) for v in key] for key in keys]
+              for channel, keys in sorted(entry.items())} for entry in m.entries]
+    return {"frames": m.frames, "nodes": nodes}
 
 
 class Camera:

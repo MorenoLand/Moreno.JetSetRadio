@@ -73,3 +73,18 @@ ground when its normal points up, a wall when it leans less than 45 degrees eith
 Rails and ledges (the strips of mask 4) and the grind, the wall rides and quarter pipes (type 10 and the lists of the player code
 that pick the surface types), the trick zones, the routes, the pulls of the moving platforms, and the hits of the other objects,
 whose collision shapes are trees of spheres and boxes that the placements of a stage point to.
+
+## Props
+
+Props exist while their block is on (`scripts/game/stage_props.gd`). The skater hits with a sphere on every bone; the sphere nearest to
+the prop counts, and a prop that flies off takes the movement of that bone in the last tick, so a kick with the leg throws further
+than a brush with the shoulder.
+
+| behaviour | what it does |
+| --- | --- |
+| thrown | speed of the bone times 1.0, 0.6 or 1.2, half of it upwards, 0.098 a tick of gravity, gone after 30, 45 or 60 ticks |
+| swinging | plays its motion once; some only from one side, mirrored by the side, or turned to the direction of the skater |
+| held | stays in the last frame, runs back when the skater is 65, 100 or 200 units away, or blinks or fades out |
+| turned | turns by a quarter to a third of a turn, once |
+| doors, gate | open when the skater is near |
+| holders | have no model: everything standing in their hull goes with the first hit |

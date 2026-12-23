@@ -84,6 +84,15 @@ tables it reads are in the executable image.
 python tools/layout.py --stage 1
 ```
 
+## props.py
+
+The props of the stages: where they stand, their hulls, motions and sounds, and which behaviour the game gives each type. Writes
+`assets/props/stage<N>.json`, with the blocks of the stage; `extract.py` calls it and puts one model per type into the stage file.
+
+```
+python tools/props.py [--game DIR] [--exe DIR] [--out DIR] [--stage N ...]
+```
+
 ## mission.py
 
 Prints, per stage, the mission sets that belong to it and its vehicle spawn points (see [formats.md](formats.md)); `cans()` reads

@@ -32,6 +32,24 @@ func _init() -> void:
 	_query.collide_with_areas = false
 
 
+static func layer_of(mask: int, kind: int) -> int:
+	# the layers of a surface: its mask, and what the spheres of the body take it for
+	if mask == 2 and kind == 11:
+		return mask | LAYER_CEILING
+	if mask == 2:
+		return mask | LAYER_SIDE | (LAYER_RIDE if kind == 4 else 0)
+	return mask | LAYER_AIR_SIDE if mask == 1 and kind in [10, 55, 56] else mask
+
+
+func touching(at: Vector3, radius: float, mask: int) -> Vector3:
+	# the normal of what a sphere is in, or zero
+	sphere.radius = radius
+	_query.transform = Transform3D(Basis.IDENTITY, at)
+	_query.collision_mask = mask
+	_query.exclude = [body]
+	return world.direct_space_state.get_rest_info(_query).get("normal", Vector3.ZERO)
+
+
 func ground(from: Vector3, to: Vector3, mask: int = RAY_GROUND) -> Dictionary:
 	# the first surface a ray finds that a skater can stand on, between the two points
 	var space := world.direct_space_state

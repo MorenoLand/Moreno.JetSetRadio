@@ -86,22 +86,21 @@ def read_stage(game, exe_dir, stem):
             if not inside(strip):
                 continue
             idx = struct.unpack_from(">%dh" % (triangles + 2), data, at(strip))
-            flag = bool(flags & 0x4000)
 
             def vertex(i):
                 return struct.unpack_from(">fff", data, at(verts) + 12 * i)
 
-            v0 = idx[0]
-            v1 = idx[1]
-            for k in range(triangles):
-                new = idx[k + 2]
-                if flag:
-                    tri = (v0, v1, new)
-                else:
-                    tri = (v0, new, v1)
-                flag = not flag
-                v0, v1 = v1, new
-                out.append((mask, kind, [vertex(i) for i in tri]))
+            out += [(mask, kind, [vertex(i) for i in tri]) for tri in strip_triangles(idx, flags)]
+    return out
+
+
+def strip_triangles(indices, flags):
+    """The triangles of a strip record as index triples; bit 0x4000 of the flags is the winding of the first."""
+    out = []
+    flag = bool(flags & 0x4000)
+    for a, b, new in zip(indices, indices[1:], indices[2:]):
+        out.append((a, b, new) if flag else (a, new, b))
+        flag = not flag
     return out
 
 

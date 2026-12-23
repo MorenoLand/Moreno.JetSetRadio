@@ -19,7 +19,9 @@ import afs
 import glb
 import layout
 import mission
+import motion
 import ninja
+import props
 import pvr
 import spots
 import traffic
@@ -66,13 +68,6 @@ class Pictures:
             alpha = any(rgba[i] != 255 for i in range(3, len(rgba), 4))
             self._pictures[key] = (pvr.png_bytes(w, h, rgba), alpha)
         return self._pictures[key]
-
-
-# objects that react when the skater hits them: roots (host addresses) of stage objects, by stage; each placement
-# becomes a node `prop_<root>_<n>` of its own so that the game can tip and wobble it
-DYNAMIC_PROPS = {
-    "1": {0x8CC6BBA4: "pole", 0x8CC79224: "cone"},
-}
 
 
 # flat facade cards of the far skyline that float in the air (every corner above 20 units): the PC release has none of them.
@@ -144,69 +139,76 @@ def _s16(word):
     return (word & 0xFFFF) - 0x10000 if word & 0x8000 else word & 0xFFFF
 
 
-def _motion_json(motions):
-    """The walk cycles as JSON: one entry per object of the tree, one key vector per frame."""
-    out = []
-    for m in motions:
-        nodes = []
-        for entry in m.entries:
-            node = {}
-            for channel, keys in sorted(entry.items()):
-                if channel == "ang":
-                    node[channel] = [[int(v) for v in key] for key in keys]
-                else:
-                    node[channel] = [[round(float(v), 4) for v in key] for key in keys]
-            nodes.append(node)
-        out.append({"frames": m.frames, "nodes": nodes})
-    return out
-
-
 def _add_people(builder, bindings, pictures, used, prims_for, blob, objs, cast):
-    """One node tree per people type, named `people_<type>`: the parts of its model.
+    """One node tree per people type, named `people_<type>`. The game copies a tree per person of a crowd and moves its
+    objects with the walk motion of the variant."""
+    for type, model, list_at in cast:
+        p = 0x8C000000 | (model & 0x01FFFFFF) if 0x20000000 <= model < 0x22000000 else model
+        if p in objs:
+            slots = bindings.choose(bindings.header(list_at), "ENEMY") if list_at else {}
+            _add_tree(builder, prims_for, blob, objs, p, slots, "people_%d" % type)
 
-    The game copies a tree per person of a crowd and moves its objects with the walk motion of the variant, so the
-    parts keep the local matrices of the model objects. Every triangle goes to the part that owns its first vertex;
+
+def _add_props(builder, bindings, prims_for, blob, objs, stem, slots_for, fallback, game, exe):
+    """One node tree per prop type of the stage, `prop_<type>` with the objects `prop_<type>_<n>` below it (tools/props.py has
+    where they stand and what they do). A prop that shows pictures in turn has a tree per picture."""
+    done = set()
+    for pl in props.Stage(stem.upper(), game, exe).places:
+        if pl.id in done or pl.root not in objs:
+            continue
+        done.add(pl.id)
+        slots = slots_for(bindings.header(pl.list) if pl.list else fallback)
+        name = "prop_%d" % pl.id
+        top = builder.add_node(name)
+        pictures = props.TYPES[stem.upper()][pl.id].get("pictures", 0)
+        if not pictures:
+            _add_tree(builder, prims_for, blob, objs, pl.root, slots, name, top)
+        for k in range(pictures):
+            same = {number: slots.get(k) for number in range(64)}
+            _add_tree(builder, prims_for, blob, objs, pl.root, same, "%s_%d" % (name, k), top)
+    return done
+
+
+def _add_tree(builder, prims_for, blob, objs, root, slots, name, top=None):
+    """The objects of a tree as nodes: `<name>` is the first (below `top`, if there is one, they are all `<name>_<n>`).
+
+    The parts keep the local matrices of the model objects. Every triangle goes to the part that owns its first vertex;
     a strip may take vertices an earlier part wrote (that is how the limbs are joined to the body), which are brought
     into the part's own space here.
     """
-    for type, model, list_at in cast:
-        p = 0x8C000000 | (model & 0x01FFFFFF) if 0x20000000 <= model < 0x22000000 else model
-        if p not in objs:
+    nodes, prims = ninja.read_tree(blob, objs, root)
+    worlds = ninja.world_matrices(nodes)
+    back = [_inverse(w) for w in worlds]
+    groups = {}
+    for pr in prims:
+        if pr.volume:
             continue
-        nodes, prims = ninja.read_tree(blob, objs, p)
-        worlds = ninja.world_matrices(nodes)
-        back = [_inverse(w) for w in worlds]
-        slots = bindings.choose(bindings.header(list_at), "ENEMY") if list_at else {}
-        groups = {}
-        for pr in prims:
-            if pr.volume:
-                continue
-            bound = slots.get(pr.texture) if pr.texture >= 0 else None
-            key = (bound[:3] if bound else None, pr.double_sided, pr.alpha and (pr.diffuse >> 24) < 255)
-            for k in range(0, len(pr.indices), 3):
-                tri = pr.indices[k:k + 3]
-                part = pr.owners[tri[0]]
-                g = groups.setdefault((part, key), {"positions": [], "uvs": [], "colors": [], "indices": []})
-                base = len(g["positions"])
-                for i in tri:
-                    q = ninja.transform_point(back[part], ninja.transform_point(worlds[pr.owners[i]], pr.positions[i]))
-                    g["positions"].append(q)
-                    g["uvs"].append(pr.uvs[i])
-                    g["colors"].append(_color(pr.colors[i], pr.diffuse, bound is not None, pr.alpha))
-                g["indices"] += [base, base + 1, base + 2]
-        index = {o.addr: i for i, (o, _) in enumerate(nodes)}
-        parent = [index.get(up) for _, up in nodes]
-        ids = []
-        for i, (o, _) in enumerate(nodes):
-            parts = {key: g for (part, key), g in groups.items() if part == i}
-            mesh = builder.mesh("people_%d_%d" % (type, i), prims_for(parts)) if parts else None
-            at, rot, scale = _node_transform(o)
-            ids.append(builder.add_node("people_%d" % type if i == 0 else "people_%d_%d" % (type, i), mesh=mesh,
-                                        parent=ids[parent[i]] if i else None,
-                                        translation=at, rotation=rot, scale=scale))
+        bound = slots.get(pr.texture) if pr.texture >= 0 else None
+        key = (bound[:3] if bound else None, pr.double_sided, pr.alpha and (pr.diffuse >> 24) < 255)
+        for k in range(0, len(pr.indices), 3):
+            tri = pr.indices[k:k + 3]
+            part = pr.owners[tri[0]]
+            g = groups.setdefault((part, key), {"positions": [], "uvs": [], "colors": [], "indices": []})
+            base = len(g["positions"])
+            for i in tri:
+                q = ninja.transform_point(back[part], ninja.transform_point(worlds[pr.owners[i]], pr.positions[i]))
+                g["positions"].append(q)
+                g["uvs"].append(pr.uvs[i])
+                g["colors"].append(_color(pr.colors[i], pr.diffuse, bound is not None, pr.alpha))
+            g["indices"] += [base, base + 1, base + 2]
+    index = {o.addr: i for i, (o, _) in enumerate(nodes)}
+    parent = [index.get(up) for _, up in nodes]
+    ids = []
+    for i, (o, _) in enumerate(nodes):
+        parts = {key: g for (part, key), g in groups.items() if part == i}
+        mesh = builder.mesh("%s_%d" % (name, i), prims_for(parts)) if parts else None
+        at, rot, scale = _node_transform(o)
+        ids.append(builder.add_node(name if i == 0 and top is None else "%s_%d" % (name, i), mesh=mesh,
+                                    parent=ids[parent[i]] if parent[i] is not None else top,
+                                    translation=at, rotation=rot, scale=scale))
 
 
-def export_stage(bindings, pictures, game, out_dir, stem, label, flip_z):
+def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
     archive_name = "STAGE%s.AFS" % stem.upper()
     prefix = "STAGE%s" % stem.upper()
     members = bindings.raw.get(archive_name) or [0]
@@ -239,31 +241,15 @@ def export_stage(bindings, pictures, game, out_dir, stem, label, flip_z):
     instances = []
     placed_roots = set()
     vehicles = 0
-    dynamic = DYNAMIC_PROPS.get(stem, {})
-    prop_groups = {}
-    prop_places = {}
+    last = len(layout.FAMILIES.get(stem.upper(), [])) - 1      # the props: node trees of their own, see _add_props
     car_groups = {}
     car_places = {}
     for pl in placements:
         if pl.root in objs:
             placed_roots.add(pl.root)
-            if pl.root in dynamic:
-                if pl.root not in prop_groups:
-                    # a pole is two meshes: the foot that stays and the shaft the game tilts (the second object of
-                    # the tree, the one its hit motion moves); other props are one mesh
-                    prop_groups[pl.root] = {"base": {}, "tilt": {}} if dynamic[pl.root] == "pole" else {"base": {}}
-                    header = bindings.header(pl.list) if pl.list else None
-                    if dynamic[pl.root] == "pole":
-                        tree_nodes = [o.addr for o, _ in ninja.tree_nodes(objs, pl.root)]
-                        instances.append((pl.root, None, header, False, prop_groups[pl.root]["base"],
-                                          set(tree_nodes[:1])))
-                        instances.append((pl.root, None, header, False, prop_groups[pl.root]["tilt"],
-                                          set(tree_nodes[1:])))
-                    else:
-                        instances.append((pl.root, None, header, False, prop_groups[pl.root]["base"], None))
-                prop_places.setdefault(pl.root, []).append(pl)
+            if pl.family == last:
                 continue
-            instances.append((pl.root, layout.matrix(pl.pos, pl.rot), bindings.header(pl.list) if pl.list else None, False,
+            instances.append((pl.root, layout.matrix(pl.pos, pl.rot, pl.scl), bindings.header(pl.list) if pl.list else None, False,
                               None, None))
     if placements:
         # vehicles the missions of the stage put in the world
@@ -419,23 +405,9 @@ def export_stage(bindings, pictures, game, out_dir, stem, label, flip_z):
                 at[2] = -at[2]
                 q = (-q[0], -q[1], q[2], q[3])
             builder.add_node("car_%d_%x" % (n, root), mesh=mesh, translation=at, rotation=q)
-    for root, parts in prop_groups.items():
-        kind = dynamic[root]
-        base_mesh = builder.mesh("prop_%x" % root, prims_for(parts["base"]))
-        tilt_mesh = builder.mesh("prop_%x_tilt" % root, prims_for(parts["tilt"])) if parts.get("tilt") else None
-        for n, pl in enumerate(prop_places[root]):
-            m = layout.matrix(pl.pos, pl.rot)
-            q = _quat(m)
-            at = list(pl.pos)
-            if flip_z:
-                at[2] = -at[2]
-                q = (-q[0], -q[1], q[2], q[3])
-            if tilt_mesh is None:
-                builder.add_node("prop_%s_%d" % (kind, n), mesh=base_mesh, translation=at, rotation=q)
-            else:
-                parent = builder.add_node("prop_%s_%d" % (kind, n), translation=at, rotation=q)
-                builder.add_node("base", mesh=base_mesh, parent=parent)
-                builder.add_node("tilt", mesh=tilt_mesh, parent=parent)
+    if placements:
+        _add_props(builder, bindings, prims_for, blob, objs, stem, slots_for, fallback, game, exe)
+        props.export(game, exe, out_dir, stem.upper())
     os.makedirs(os.path.join(out_dir, "models"), exist_ok=True)
     path = os.path.join(out_dir, "models", "stage%s.glb" % stem)
     builder.save(path)
@@ -599,7 +571,7 @@ def main(argv):
                      if m["name"].split(" vehicles")[0].split(" people")[0] not in {s[1] for s in chosen}]
     people_motions = []
     for stem, label, _ in chosen:
-        path, tris, images, unbound, listed, motions = export_stage(bindings, pictures, game, out_dir, stem, label, flip_z)
+        path, tris, images, unbound, listed, motions = export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z)
         print("%s: %d triangles, %d textures, %d vehicles, %d triangles without a texture -> %s" %
               (label, tris, images, listed, unbound, path))
         if motions and not people_motions:
@@ -613,7 +585,7 @@ def main(argv):
         # the walk cycles the crowds are moved with: the same 25 motions in every stage's people pack
         with open(os.path.join(out_dir, "people.json"), "w") as f:
             json.dump({"speeds": [round(s, 4) for s, _, _ in mission.walk_speeds(bindings.image)],
-                       "motions": _motion_json(people_motions)}, f, indent=1)
+                       "motions": [motion.as_json(m) for m in people_motions]}, f, indent=1)
     cans = mission.cans(game)
     lanes = mission.lane_points(game)
     items_b = mission.cans(game, 0x3C, 20)
@@ -624,6 +596,7 @@ def main(argv):
         if stem.upper() in begin:
             pos, look = begin[stem.upper()][0]
             entry["start"] = [round(v, 2) for v in pos]
+            entry["block"] = mission.start_block(game, stem.upper(), pos)
             entry["look"] = [round(v, 2) for v in look]
             # the other places missions begin at, for when the first has no ground under it
             entry["others"] = [[round(v, 2) for v in p] + [round(v, 2) for v in lk] for p, lk in begin[stem.upper()][1:6]]

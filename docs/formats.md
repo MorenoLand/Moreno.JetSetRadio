@@ -108,20 +108,43 @@ rotation and scale"). The game places them from lists of entries, in the archive
 s32 id            -1 = unused, below -1 = end of a run
 f32 x, y, z
 s32 rx, ry, rz    65536 per turn
+f32 sx, sy, sz    scale, only in the lists of 13 words
 ...               10 or 13 words per entry in all
 ```
 
 An id selects an object pointer in an object table and a texture list in a parallel list table, both in the executable's data.
-Entry lists are reached through a block table (one pointer per sector of the stage, 63 to 72 of them): either each pointer
+Entry lists are reached through a block table (one pointer per block of the stage: 63, 114, 46, 71 and 81 in stages 1, 2, 3, 5 and 6): either each pointer
 leads to a null-terminated array of entry pointers, or to entries laid out one after another. The addresses of the block,
 object and list tables are those of the retail executable and are listed in `tools/layout.py`.
 
-The placement matrix is `T * Rz * Ry * Rx` (the point is turned about X first). Objects with their own rotation use the same
+The placement matrix is `T * Rz * Ry * Rx * S` (the point is turned about X first). Objects with their own rotation use the same
 order, or Y, X, Z when the evaluation flag `0x20` is set.
 
 Besides these lists, the game creates **props** as tasks when the player enters a block (traffic cones, bicycles, signs, bins). Their
 entries have the same first seven words and ten or more in all; the object and list tables are indexed by a type number
-(28 types in stage 1, up to 92 in stage 2). `tools/layout.py` reads them like the other families.
+(28 types in stage 1, up to 92 in stage 2). `tools/layout.py` reads them like the other families, `tools/props.py` adds what the
+game does with them.
+
+A third table per stage gives each type its **hull**, a tree of 0x44-byte nodes in the space of the placement:
+
+```
+u16 shape         0 none, 2 sphere, 3 capsule, 4 box, 6 mesh
+u16 category
+u32 data          sphere: centre and radius; capsule: two points and radius; box: eight corners;
+                  mesh: {points, strip records, u16, u16 number of records}, the records of the stage collision
+u32 marks
+f32 x, y, z       s32 rx, ry, rz        f32 sx, sy, sz        f32 the point its movement is taken from
+u32 child, u32 sibling
+```
+
+A character has such a tree too (`+0x6C` of its record in the `PLAY` container): the objects of its first tree in the same order, a
+sphere each. The spheres move with the bones, and a prop is hit when one of them touches its hull.
+
+**Blocks**: a variable of the executable points to `{records, count}`, the zones of the stage. A record is 0x38 bytes: bounds (six
+floats), `{cells, count}` the zone is made of, `{cells, count}` cut out of it, the group and the number of the block in its group
+(the sizes of the groups are set by the stage's start routine). A cell is six points and six normals; a point is inside when it is
+behind all of them. Another table lists for each block the ones that are switched on with it. A mission names the block it begins
+in at `+0xD4` of its data block.
 
 The objects of the family with no list table (stage 1: the fourth family of `layout.FAMILIES`) hold only volume chunks: convex
 columns of 100 to 800 units, up to 750 units tall, placed once or up to 38 times. They are not walls the skater collides with (on

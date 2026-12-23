@@ -183,7 +183,9 @@ var _spots: Array = []             # graffiti spots: {data, node, decal, tagged,
 var _tag: Dictionary = {}          # the spot being sprayed
 var _cans_left := 0                # spray cans carried (the game starts a mission with none unless a flag is set)
 var _tag_hint: BitmapText
-var _props: Array = []             # poles and cones the skater can knock: {node, rest, cone, state, t, dir, amp}
+var _props: StageProps              # what stands in the streets and answers to the skater
+var _prop_templates := {}         # prop type -> the node tree of the stage file
+var _hull: Array = []              # the spheres on the bones of the skater (assets/skaters.json)
 var _clock_left := TIME_LIMIT
 var _points_view: MeshInstance3D
 var _rail_free := true               # +0x1EC = 0: the ground ray of a skater in the air sees rails as well
@@ -318,6 +320,7 @@ func _ready() -> void:
 	_load_spots()
 	_load_traffic()
 	_load_people()
+	_load_props()
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	_spawn()
@@ -399,17 +402,8 @@ func _load_collision() -> bool:
 			faces[i] = v
 			low = low.min(v)
 			high = high.max(v)
-		var layer := mask
-		if mask == 2 and kind == 11:
-			layer |= WorldProbe.LAYER_CEILING
-		elif mask == 2:
-			layer |= WorldProbe.LAYER_SIDE
-			if kind == 4:
-				layer |= WorldProbe.LAYER_RIDE
-		elif mask == 1 and (kind == 10 or kind == 55 or kind == 56):
-			layer |= WorldProbe.LAYER_AIR_SIDE
 		var body := StaticBody3D.new()
-		body.collision_layer = layer
+		body.collision_layer = WorldProbe.layer_of(mask, kind)
 		body.collision_mask = 0
 		body.set_meta("what", "collision mask %d type %d" % [mask, kind])
 		body.set_meta("mask", mask)
@@ -470,9 +464,8 @@ func _collect_stage(node: Node) -> void:
 		elif n is MeshInstance3D and str(n.name).begins_with("car_"):
 			_make_car(n as MeshInstance3D)
 		elif n is Node3D and str(n.name).begins_with("prop_"):
-			_props.append({"node": n, "rest": (n as Node3D).global_transform, "cone": str(n.name).begins_with("prop_cone"),
-					"tilt": n.find_child("tilt", false, false), "state": 0, "frame": 0.0, "v": Vector3.ZERO,
-					"spin": Vector3.ZERO, "euler": Vector3.ZERO, "clock": 0.0})
+			n.visible = false
+			_prop_templates[int(str(n.name).substr(5))] = n
 		elif n is MeshInstance3D and str(n.name).begins_with("backdrop"):
 			_make_sky(n)
 		elif n is MeshInstance3D:
@@ -1449,89 +1442,42 @@ func _finish_tag(sp: Dictionary) -> void:
 		(sp["decal"] as MeshInstance3D).visible = true
 
 
-# What the game does with the objects it spawns from the dynamic object table of a stage (read from the code of the
-# task classes `FUN_82382b10`, `FUN_8237b270` and the motion of the table):
-#  - a pole (type 2): when hit it turns to face `atan2(camera z, -camera x)` and plays a motion of 17 frames, one a
-#    frame, that swings its shaft (second object) about its own X axis: keys every 2 frames of 0, -4484, 4004, -2730,
-#    2184, -1456, 910, -364, 0 (65536 per turn);
-#  - a cone (type 27, class `FUN_8237b270`): the first hit gives it the speed of the hitter (x and z) and half of it
-#    upwards, a spin about all three axes of up to 600, 800 and 1000 per frame, gravity 0.098 a frame, and it is gone
-#    after 60 frames.
-# The frame is a game tick, 1/30 s.
-const POLE_KEYS := [0, -4484, 4004, -2730, 2184, -1456, 910, -364, 0]
-const POLE_FRAMES := 17
 const BAMS := TAU / 65536.0
-const PROP_FRAME := 1.0 / TICK
-const CONE_GRAVITY := 0.098
-const CONE_LIFE := 60
 
 
-func _update_props(delta: float) -> void:
-	var at := _body.global_position
-	var cam := _camera.global_position
-	for p in _props:
-		var node: Node3D = p["node"]
-		var rest: Transform3D = p["rest"]
-		var state: int = p["state"]
-		if state == 0:
-			var local := rest.affine_inverse() * at
-			var half := 2.5 + BODY_RADIUS
-			if absf(local.x) < half and absf(local.z) < half and local.y > -4.0 and local.y < 14.0:
-				p["state"] = 1
-				p["frame"] = 0.0
-				p["clock"] = 0.0
-				if _trace:
-					print("prop hit ", node.name)
-				if p["cone"]:
-					var frame_velocity := _flat / TICK
-					p["v"] = Vector3(frame_velocity.x, frame_velocity.length() * 0.5, frame_velocity.z)
-					p["spin"] = Vector3(randf() * 600.0, randf() * 800.0, randf() * 1000.0) * BAMS
-					p["euler"] = rest.basis.get_euler(EULER_ORDER_ZYX)
-				else:
-					# the swing is turned to the direction of atan2(camera z, -camera x) in the game's own angles
-					var yaw := atan2(cam.z, -cam.x)
-					p["yaw_basis"] = Basis(Vector3.UP, yaw)
-			continue
-		p["clock"] = float(p["clock"]) + delta
-		var steps := int(float(p["clock"]) / PROP_FRAME)
-		if steps <= 0:
-			continue
-		p["clock"] = float(p["clock"]) - steps * PROP_FRAME
-		if p["cone"]:
-			var pos := node.global_position
-			var v: Vector3 = p["v"]
-			var euler: Vector3 = p["euler"]
-			var spin: Vector3 = p["spin"]
-			for i in steps:
-				pos += v
-				v.y -= CONE_GRAVITY
-				euler += spin
-				p["frame"] = float(p["frame"]) + 1.0
-			p["v"] = v
-			p["euler"] = euler
-			node.global_transform = Transform3D(Basis.from_euler(euler, EULER_ORDER_ZYX), pos)
-			if float(p["frame"]) > CONE_LIFE:
-				node.visible = false
-				p["state"] = 2
-		else:
-			p["frame"] = float(p["frame"]) + steps
-			var f: float = p["frame"]
-			if f >= POLE_FRAMES - 1:
-				p["state"] = 0
-				f = 0.0
-			var k := int(f / 2.0)
-			var a: float = float(POLE_KEYS[mini(k, 8)])
-			var b: float = float(POLE_KEYS[mini(k + 1, 8)])
-			var angle := lerpf(a, b, (f - k * 2.0) / 2.0) * BAMS
-			var tilt: Node3D = p["tilt"]
-			if tilt:
-				# the shaft turns about the X axis of the pole, which has been turned to the direction above
-				node.global_transform = Transform3D((p["yaw_basis"] as Basis), rest.origin)
-				tilt.transform = Transform3D(Basis(Vector3.RIGHT, angle), Vector3.ZERO)
-			if p["state"] == 0:
-				node.global_transform = rest
-				if tilt:
-					tilt.transform = Transform3D.IDENTITY
+func _load_props() -> void:
+	_props = StageProps.new()
+	add_child(_props)
+	_probe.world = _body.get_world_3d()
+	_probe.body = _body.get_rid()
+	_props.setup(str(data.get("stage_id", "1")), _prop_templates,
+			int(Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("block", -1)))
+	_props.ground = _probe.touching
+	_props.sound = _group_sound
+	var skaters: Array = Assets.json("skaters").get("skaters", [])
+	var id := int(data.get("character", 0))
+	_hull = skaters[id].get("hull", []) if id >= 0 and id < skaters.size() else []
+
+
+func _update_props() -> void:
+	if _model:
+		var known := _props.hits
+		_props.tick(_anim.balls(_hull), _body.global_position, _flat.normalized(), _speed / TICK)
+		if _trace and _props.hits != known:
+			print("prop hit ", _props.hits, " block ", _props.block, " speed ", snappedf(_speed / TICK, 0.01))
+
+
+func _group_sound(group: int, number: int) -> void:
+	# the groups of FUN_00416290: 4 the common bank, 0x10 the bank of the stage, 0x11 the second bank of the character
+	var listing: Dictionary = Assets.json("audio/sfx")
+	var id := clampi(int(data.get("character", 0)), 0, listing["characters"].size() - 1)
+	var member: int = {4: listing["common"], 0x10: listing["stages"].get(str(data.get("stage_id", "1")), -1),
+			0x11: listing["characters"][id]["effects"]}.get(group, -1)
+	for item in listing["sounds"]:
+		for use in item["uses"]:
+			if int(use[0]) == member and int(use[1]) == number:
+				_sfx("sfx/" + item["file"])
+				return
 
 
 func _update_cans(delta: float) -> void:
@@ -1606,7 +1552,7 @@ func _physics_process(delta: float) -> void:
 	_hud_view.time_left = _clock_left
 	_hud_view.cans = _cans_left
 	_update_cans(delta)
-	_update_props(delta)
+	_update_props()
 	_update_spots(delta)
 	_update_traffic(delta)
 	_update_people(delta)

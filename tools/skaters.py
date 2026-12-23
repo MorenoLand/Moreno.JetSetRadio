@@ -9,6 +9,7 @@ import csv
 import json
 import math
 import os
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -47,6 +48,24 @@ def members(exe_dir):
             if len(found) == 16:
                 break
     return found
+
+
+def hull(data):
+    """The spheres things are hit with: [object of the tree, x, y, z, radius], from the tree of spheres that the record of the
+    character (table B of the container) points to at +0x6C. It has the objects of the first tree, in the same order."""
+    def u32(at):
+        return struct.unpack_from(">I", data, at)[0]
+    out = []
+
+    def visit(at):
+        while at:
+            kind, _, shape = struct.unpack_from(">HHI", data, at)
+            out.append([len(out)] + [round(v, 4) for v in struct.unpack_from(">4f", data, shape)] if kind == 2 else None)
+            visit(u32(at + 0x3C))
+            at = u32(at + 0x40)
+
+    visit(u32(u32(8) + 0x6C))
+    return [ball for ball in out if ball]
 
 
 def export(arc, member, name, out_dir):
@@ -126,7 +145,7 @@ def main(argv):
         path, objects, count, frames = export(arc, member, name, out_dir)
         print("%-10s member %2d: %d objects, %d motions -> %s" % (name, member, objects, count, path))
         listing.append({"id": n, "name": name, "label": LABELS[n], "file": "models/skaters/%s.glb" % name,
-                        "motions": frames})
+                        "motions": frames, "hull": hull(arc.read(member))})
     if only is None:
         with open(os.path.join(out_dir, "skaters.json"), "w") as f:
             json.dump({"skaters": listing}, f, indent=1)

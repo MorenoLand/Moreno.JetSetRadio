@@ -449,3 +449,13 @@ func _skeleton_in(node: Node) -> Skeleton3D:
 		if found:
 			return found
 	return null
+
+
+func balls(hull: Array) -> Array:
+	# the spheres of the skater where the bones are now: [middle, radius, bone]
+	var out := []
+	for ball in hull:
+		var bone := mini(int(ball[0]), _skel.get_bone_count() - 1)
+		var pose := _skel.global_transform * _skel.get_bone_global_pose(bone)
+		out.append([pose * Vector3(ball[1], ball[2], ball[3]), float(ball[4]), pose.origin])
+	return out
