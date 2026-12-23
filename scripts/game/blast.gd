@@ -2,6 +2,7 @@ class_name Blast
 extends Node3D
 # What is left where one of the enemies blows up (FUN_0050D5A0 and FUN_0050DD30): fire, and a ring that goes first.
 const RADIUS := 20.0
+const HEARD := [6, 9]                  # the frames in which it sets off what lies beside it (FUN_0050DBD0)
 const FELT := 21                       # the ticks it throws whoever is near
 const BONE := 1                        # the part of the fire that is felt
 const RING_FULL := 4.0                 # the frames the two are solid, and how fast they fade after
@@ -42,6 +43,10 @@ func tick() -> void:
 		if _clear[i] > 0.0:
 			for mesh: GeometryInstance3D in _models[i].find_children("*", "GeometryInstance3D", true, false):
 				mesh.transparency = clampf(_clear[i], 0.0, 1.0)
+
+
+func heard() -> bool:
+	return not done and _frame >= HEARD[0] and _frame <= HEARD[1]
 
 
 ## Where it is felt from, or Vector3.INF once it is not felt any more.

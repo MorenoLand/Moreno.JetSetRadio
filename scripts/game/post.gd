@@ -1,7 +1,7 @@
 class_name Post
 extends Node3D
 # Guards who stand at fixed places (FUN_00526180) and when they shoot (FUN_004F8370): as long as the test that wakes them holds.
-const ANYWHERE := [8, 24, 27]          # the kinds that shoot wherever the player is
+const ANYWHERE := [8, 10, 24, 27]        # the kinds that shoot wherever the player is
 enum {STARTS, HIDDEN, WATCHES, ATTACKS, ENDS, LEAVES}
 enum {READY, WAITS, BEGINS, FIRES}
 
@@ -13,7 +13,7 @@ var leaving := false                   # flag 0x10
 var gone := false
 var at: Vector3
 var turn := 0
-var members: Array[Guard] = []
+var members: Array = []
 var numbers: Dictionary
 var vehicles: Array = []               # what stands there with them: {node, shapes, hidden, off}
 var _state := STARTS
@@ -93,11 +93,25 @@ func tick() -> void:
 		if members.all(func(m: Guard) -> bool: return m.off) and vehicles.all(func(v: Dictionary) -> bool: return v["off"]):
 			gone = true
 			return
+	_watches()
+	for member in members:
+		member.tick()
+	for vehicle in vehicles:
+		_vehicle_tick(vehicle)
+	_was = player.global_position
+
+
+## Where the attack is led from.
+func here() -> Vector3:
+	return at
+
+
+func _watches() -> void:
 	match _state:
 		STARTS:
 			_state = HIDDEN
 		HIDDEN:
-			if members.is_empty() or members.any(func(m: Guard) -> bool: return not m.hidden):
+			if members.is_empty() or members.any(func(m: Node3D) -> bool: return not m.hidden):
 				_state = WATCHES
 		WATCHES:
 			if police.box >= 0 and _wakes():
@@ -113,18 +127,10 @@ func tick() -> void:
 			_state = WATCHES
 	_direct()
 	_ticks += 1
-	for member in members:
-		member.tick()
-	for vehicle in vehicles:
-		_vehicle_tick(vehicle)
-	_was = player.global_position
 
 
 func _wakes() -> bool:
-	var now := Squad.wakes(_wake, _near, at, turn, _was, player.global_position)
-	if now:
-		police.sign_of(self, Police.WOKE)
-	return now
+	return police.wakes(self, _wake, _near, turn, _was)
 
 
 func _direct() -> void:
@@ -138,7 +144,7 @@ func _direct() -> void:
 			if police.posts.any(func(p: Post) -> bool: return p != self and p.kind == kind and p.attacks):
 				attacks = false
 				return
-			if members.any(func(m: Guard) -> bool: return m.shoots):
+			if members.any(func(m: Node3D) -> bool: return m.shoots):
 				attacks = false
 				_ticks = 0
 				return
@@ -164,7 +170,7 @@ func _fire() -> void:
 		_salvo = true
 		_shooters = int(numbers["most"])
 	if not _salvo:
-		var away := player.global_position - at
+		var away := player.global_position - here()
 		if police.box < 0 and not kind in ANYWHERE or Vector2(away.x, away.z).length() > float(numbers["range"]):
 			attacks = false
 		return

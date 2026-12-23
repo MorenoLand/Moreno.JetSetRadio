@@ -25,6 +25,8 @@ const HOLDS := [23, 24, 25]            # the points of his figure they hold on t
 const LET_GO := [Vector3(-1.41, -12.74, 7.45), Vector3(-0.26, -9.09, 5.03)]
 const HOLD_WAY := 200.0                # how far he can carry one, and how often he can land with it
 const LANDINGS := 10
+const DRAGS := 5.0
+const TAKES_OFF := [28, 29]
 const TURN := 910
 const UP_ANGLE := 0x2239
 enum {REST, WAIT, STARTLED, KEEP, CROUCH, LEAP, FALLEN, LIE, RETURN, CALLED, FORWARD, FORWARD_FAR, RISE, BACK, BACK_FAR, RISE_BACK, HOLD, DROPPED, THROWN, SHOOTS, BURSTS, STUNNED}
@@ -32,12 +34,15 @@ enum {REST, WAIT, STARTLED, KEEP, CROUCH, LEAP, FALLEN, LIE, RETURN, CALLED, FOR
 const MOTIONS := {0: [11, false, -1], 1: [23, false, -1], 2: [8, false, -1], 3: [20, false, -1], 4: [12, true, -1], 5: [13, true, 6], 6: [14, false, -1],
 	7: [15, true, -1], 8: [9, false, -1], 9: [0, true, -1], 10: [18, true, 12], 11: [19, true, 12], 12: [5, true, 0], 13: [16, true, 15], 14: [17, true, 15],
 	20: [26, true, 21], 21: [28, true, 22], 22: [30, true, 0], 15: [4, true, 0], 16: [21, false, -1], 17: [21, false, -1], 18: [19, true, 12], 19: [16, true, 15], 23: [3, false, -1], 24: [25, true, 25], 25: [26, false, -1], 26: [27, true, -1],
-	27: [25, true, -1], 28: [26, true, -1]}
+	27: [25, true, -1], 28: [26, true, -1], 30: [25, false, -1], 31: [26, true, -1], 32: [27, true, -1], 33: [28, true, -1], 34: [29, true, 0]}
 const RUN := 7
 const SCRATCH := 10
 const WALKS := 23
 const ARMS := {20: 27, 21: 29, 22: 31}      # what the arms do while it walks and shoots
 const SCRATCHES := 0.01
+const TURNS := {4: [34, 35], 7: [33, 34]}      # what the feet do while one turns and shoots
+const SHOOTING := [21, 33]
+const LOOKS := 2                       # the motion of a look up or down
 const FADE := 0.2
 const BLOWS := 15.0                    # how near the player one has to land to blow up
 const DAZE := 23
@@ -60,6 +65,7 @@ var returning := false                 # flag 0x80000000
 var leaving := false
 var off := false
 var in_place := false
+var drops := false                     # flag 0x100000: it still comes down
 var called := false                    # flag 0x10000: the squad stands still for a call
 var holds := -1                        # which point of the player it holds on to
 var aim: Vector3
@@ -77,6 +83,7 @@ var _wall_wait := 0                    # +0x198
 var _wall_side := 1
 var _wall_at: Vector3
 var _shown_turn := 0
+var _pitch := 0                        # +0x78
 var _aim := 0                          # +0x114: which way its next shell goes
 var _far := 0.0
 var _push := Vector3.ZERO
@@ -88,6 +95,8 @@ var _landings := 0
 var _flew := false
 var _still := 0
 var _numbers: Dictionary
+# its body, how it comes off the player, and for either place: where its feet hang and how long they are (0x90EED8 to 0x90EF10)
+var _form := {"low": LOW, "high": HIGH, "girth": GIRTH, "up": UP_ANGLE, "let_go": LET_GO, "legs": [13.0, 18.0], "feet": [Vector3(0.32, -12.69, -2.37), Vector3(0.49, -9.26, -15.5)]}
 var _figure := Figure.new()
 var _frames: Array
 var _moved: Array
@@ -104,6 +113,9 @@ var sprayed := false                   # flag 0x2000
 var _model: Node3D
 var _pieces: Figure
 var _sparks: Array[Spark] = []
+var _fire_light: MuzzleFlash
+var _faced := 0                        # +0x184: the way it looked before it turned to him
+var _turned := 0.0                     # +0x1EC
 
 
 func setup(owner_squad: Squad, kind: Dictionary, place: Vector3, facing: int) -> void:
@@ -124,6 +136,9 @@ func setup(owner_squad: Squad, kind: Dictionary, place: Vector3, facing: int) ->
 	turn = facing
 	_away = facing
 	_loose = _numbers["loose"]
+	_fire_light = MuzzleFlash.of(squad.kind, _figure)
+	if _fire_light:
+		add_child(_fire_light)
 	_show()
 
 
@@ -151,6 +166,8 @@ func tick() -> void:
 	if state != FALLEN:
 		_shown_turn = turn
 	_show()
+	if _fire_light:
+		_fire_light.tick(_motion in SHOOTING)
 	if squad.kind == Squad.SHOCKERS and not squad.hidden:
 		_spark_tick()
 
@@ -219,7 +236,7 @@ func _act() -> void:
 
 func _show() -> void:
 	global_position = at
-	rotation.y = float(_shown_turn) / 65536.0 * TAU
+	basis = Basis(Vector3.UP, float(_shown_turn) / 65536.0 * TAU) * (Basis(Vector3.RIGHT, -float(_pitch) / 65536.0 * TAU) if state == HOLD else Basis.IDENTITY)
 
 
 func strikes() -> bool:
@@ -259,9 +276,11 @@ func _ground() -> void:
 		hit = squad.probe.ground(Vector3(_next.x, from.y, _next.z), _next + Vector3.DOWN * BELOW, MASK & ~WorldProbe.LAYER_WALL)
 	if not hit.is_empty() and not WALLS.has(squad.probe.type_of(hit)):
 		_next.y = (hit["position"] as Vector3).y
+		_pitch = pitch_of(_next - at, _pitch)
 		_fall = _next.y - at.y
 		_aloft = false
 	else:
+		_pitch = 0
 		_fall = maxf(minf(_fall, 0.0) - float(_numbers["fall"]), -float(_numbers["fall_most"]))
 		_aloft = true
 	at = _next
@@ -273,7 +292,7 @@ func _keep_apart() -> void:
 		return
 	for other in squad.others(self):
 		var between: Vector3 = at - other.at
-		if between == Vector3.ZERO or between.length() >= GIRTH * 2.0:
+		if between == Vector3.ZERO or between.length() >= float(_form["girth"]) * 2.0:
 			continue
 		if between.length() < APART:
 			at += between.normalized() * (APART - between.length()) * 0.5
@@ -501,7 +520,7 @@ func _called_tick() -> void:
 func _touching() -> Dictionary:
 	# the part of the player that is deepest in its body: where it is and was, and whether it is an arm or a leg
 	var frame := Transform3D(Basis(Vector3.UP, rotation.y), at)
-	return {} if _far > ACROSS else deepest(squad.balls, frame * LOW, frame * HIGH, GIRTH)
+	return {} if _far > ACROSS else deepest(squad.balls, frame * (_form["low"] as Vector3), frame * (_form["high"] as Vector3), _form["girth"])
 
 
 static func deepest(balls: Array, low: Vector3, high: Vector3, girth: float) -> Dictionary:
@@ -606,6 +625,8 @@ func _grab() -> bool:
 	_flew = squad.player.mode == Skater.MODE_AIR
 	_fall = 0.0
 	speed = 0.0
+	_pitch = 0
+	_next = Transform3D(Basis(Vector3.UP, float(turn) / 65536.0 * TAU), at) * (_form["feet"][mini(holds, 1)] as Vector3)
 	return true
 
 
@@ -622,12 +643,12 @@ func _hold_tick() -> void:
 	var flies := squad.player.mode == Skater.MODE_AIR
 	_landings -= 1 if flies and not _flew else 0
 	_flew = flies
-	if _carried <= HOLD_WAY and squad.player.mode != Skater.MODE_SHAKE and squad.attackable() and not leaving and _landings > 0:
+	if _carried <= HOLD_WAY and squad.player.mode != Skater.MODE_SHAKE and squad.attackable() and not leaving and _landings > 0 and not _drags():
 		return
 	var first := holds == 0
 	squad.leave(holds)
 	holds = -1
-	var side: Vector3 = Basis(Vector3.UP, float(turn + 0x8000 + (UP_ANGLE if first else 0)) / 65536.0 * TAU) * LET_GO[0 if first else 1]
+	var side: Vector3 = Basis(Vector3.UP, float(turn + 0x8000 + (int(_form["up"]) if first else 0)) / 65536.0 * TAU) * (_form["let_go"][0 if first else 1] as Vector3)
 	_next = at + side
 	at = _next
 	state = THROWN if first else DROPPED
@@ -635,6 +656,29 @@ func _hold_tick() -> void:
 	_fall = 0.1
 	_aloft = true
 	_away = turn
+
+
+func _drags() -> bool:
+	# FUN_0051ACD0 and FUN_0051AAF0: its feet go along the ground behind him, and off a wall; what lies over a pit takes it off him
+	var place := mini(holds, 1)
+	var upright := Basis(Vector3.UP, float(turn) / 65536.0 * TAU)
+	var feet: Vector3 = Transform3D(upright, at) * (_form["feet"][place] as Vector3)
+	var from := _next + Vector3.UP * DRAGS
+	_next = Transform3D(upright * Basis(Vector3.RIGHT, -float(_pitch) / 65536.0 * TAU), at) * (_form["feet"][place] as Vector3)
+	var to := _next + Vector3.DOWN * BELOW
+	var hit := squad.probe.ground(from, to, MASK)
+	if hit.is_empty():
+		_pitch = Skater.rotate_bams(_pitch, 0, int(_numbers["turn_slow"]))
+		return false
+	if squad.probe.type_of(hit) in TAKES_OFF:
+		return true
+	if WALLS.has(squad.probe.type_of(hit)):
+		var off_wall: Vector3 = feet - hit["position"] - hit["normal"]
+		turn = bearing(off_wall) if absf(off_wall.x) >= 0.1 or absf(off_wall.z) >= 0.1 else turn
+		hit = squad.probe.ground(from, to, MASK & ~WorldProbe.LAYER_WALL)
+	var up: float = -1.0 if hit.is_empty() or WALLS.has(squad.probe.type_of(hit)) else (hit["position"] as Vector3).y - feet.y
+	_pitch = -Skater.angle_bams(atan2(up, float(_form["legs"][place]))) if up >= 0.0 else _pitch
+	return false
 
 
 func _dropped_tick() -> void:
@@ -672,6 +716,7 @@ func _animate() -> void:
 		_scratch = -1.0
 		if _motion == 21:
 			squad.fire(at, _aim)
+			_fire_light.start()
 	elif _fade > 0.0:
 		_fade = maxf(_fade - FADE, 0.0)
 	else:
@@ -689,7 +734,24 @@ func _animate() -> void:
 
 
 func _laid(pose: Dictionary) -> Dictionary:
-	return pose
+	# FUN_0051F7A0 and FUN_0052EBC0: the feet move while it turns
+	if _motion in SHOOTING and speed == 0.0 and TURNS.has(squad.kind):
+		var by := Skater.wrap_bams(_faced - turn)
+		var clip: int = TURNS[squad.kind][0 if by < 0 else 1]
+		_turned = fmod(_turned + 1.0, float(_frames[clip])) if by != 0 else 0.0
+		pose = _figure.over(pose, _figure.pose(clip, _turned), _moved[clip]) if by != 0 else pose
+	# FUN_0051D750: it leans by the way it goes or looks, up or down
+	return pose if _pitch == 0 or _motion == 6 or int(_frames[LOOKS]) == 0 else _figure.over(pose, _figure.pose(LOOKS, look_frame(_pitch)), _moved[LOOKS])
+
+
+static func look_frame(angle: int) -> float:
+	var up := angle & 0xFFFF
+	return maxf(float(0x2000 - up) / 0x2000 * 6.0, 0.0) if up < 0x8001 else clampf(10.0 - float(up - 0xEE39) * 4.0 * 0.000219732, 6.0, 10.0)
+
+
+## How far up or down a way goes; one that goes straight up or down changes nothing (FUN_005091A0).
+static func pitch_of(way: Vector3, known: int) -> int:
+	return known if absf(way.x) < 0.1 and absf(way.z) < 0.1 else Skater.angle_bams(atan2(way.y, Vector2(way.x, way.z).length()))
 
 
 func _pace_of_walk() -> float:

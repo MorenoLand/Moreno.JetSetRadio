@@ -8,6 +8,7 @@ const ONE_WAY := 3
 const AROUND := 4                      # near it,
 const BEFORE := 5                      # inside four corners that turn with it
 const HEAD_ON := 0x1555
+const DROPPING := 300                  # how long it waits for those who still come down
 const SHOOTERS := 4
 const SHOTS := 5
 const BOMBERS := 5                     # they blow up,
@@ -18,6 +19,8 @@ const RIDER := 12
 const PATROL := 11
 const HELICOPTERS := [13, 15, 32]
 const VANDALS := [18, 19, 20]          # rivals at a wall
+const DOGS := 2
+const GUNNERS := 7                     # they come by parachute
 const SPRAYERS := [9, 25]              # they blow at him, the second kind for longer
 enum {ASLEEP, STARTLED, CHOOSE, ON_WAY, STRAIGHT, HOME, ATTACK, CALLED, LEAVES, STUNNED}
 enum {READY, SENDS, WAITS, GATHERS}
@@ -62,6 +65,7 @@ var _behind := false                   # flag 0x40: it has come up to the squad 
 var _loose: float
 var _leaving := false
 var _attack := READY
+var _stands := false                   # flag 8
 var _turn_ticks := 0
 var _sent := 0
 var firing := false                    # flag 0x80000000
@@ -95,9 +99,9 @@ func setup(owner_police: Police, data: Dictionary, skater: Skater) -> void:
 	_shots = SHOTS
 	_places = made["places"][int(data["count"]) - 1]
 	for i in int(data["count"]):
-		var member: Officer = Sprayer.new() if kind in SPRAYERS else Basher.new() if kind == BRUTE else Officer.new()
+		var member: Officer = Sprayer.new() if kind in SPRAYERS else Basher.new() if kind == BRUTE else Gunman.new() if kind == GUNNERS else Dog.new() if kind == DOGS else Officer.new()
 		add_child(member)
-		member.setup(self, made, place_of(i), turn)
+		member.setup(self, made, place_of(i) if kind != GUNNERS else _from(made["starts"][int(data["count"]) - 1][i]), turn)
 		members.append(member)
 
 
@@ -111,7 +115,10 @@ func carry(mark: Dictionary) -> void:
 
 
 func place_of(i: int) -> Vector3:
-	var p: Array = _places[i]
+	return _from(_places[i])
+
+
+func _from(p: Array) -> Vector3:
 	return at + Basis(Vector3.UP, float(turn + 0x8000) / 65536.0 * TAU) * Vector3(p[0], p[1], p[2])
 
 
@@ -134,7 +141,10 @@ func tick() -> void:
 		ASLEEP:
 			_wait_tick()
 		STARTLED:
-			state = CHOOSE
+			# FUN_00521150
+			_ticks += 1
+			if _ticks > DROPPING or not members.any(func(m: Officer) -> bool: return m.drops):
+				state = CHOOSE
 		CHOOSE:
 			_choose()
 		ON_WAY:
@@ -163,6 +173,7 @@ func tick() -> void:
 	for i in range(members.size() - 1, -1, -1):
 		if members[i].spent:
 			_lose(i)
+			gone = members.is_empty()
 	if not carried.is_empty() and not members.is_empty():
 		police.spots.move(carried, Transform3D(Basis(Vector3.UP, members[0].rotation.y), members[0].at), not hidden)
 	_was = player.global_position
@@ -253,10 +264,7 @@ func _wait_tick() -> void:
 
 
 func _wakes() -> bool:
-	var now := wakes(_wake, _near, at, turn, _was, player.global_position)
-	if now:
-		police.sign_of(self, Police.WOKE)
-	return now
+	return police.wakes(self, _wake, _near, turn, _was)
 
 
 ## Whether the test that wakes a squad holds: `there` and `angle` are its own place and way, `was` and `here` the player's.
@@ -432,7 +440,7 @@ func _attack_tick() -> void:
 		_stood = 0
 		head_on = false
 		state = CHOOSE
-	elif _attack == READY or _attack == SENDS and not kind in SPRAYERS:
+	elif not _stands if kind == GUNNERS else _attack == READY or _attack == SENDS and not kind in SPRAYERS:
 		_close_in()
 
 
@@ -503,6 +511,80 @@ func _direct_fire() -> void:
 					_follower._shots = _shots
 					_follower.attacks = true
 					_follower.firing = true
+
+
+func _direct_guns() -> void:
+	# FUN_004F8370: one squad of a kind shoots at a time, five of them at once, and those who follow it make up what it lacks
+	match _attack:
+		READY:
+			_attack = WAITS
+			_sent = 0
+		WAITS:
+			if _turn_ticks >= int(_numbers["salvo"]) and attacks:
+				if _leader == null and police.squads.any(func(s: Squad) -> bool: return s != self and s.kind == kind and s.attacks):
+					attacks = false
+				elif _leader == null and members.any(func(m: Officer) -> bool: return m.leaps):
+					attacks = false
+					_turn_ticks = int(_numbers["salvo"]) / 2
+				else:
+					_attack = SENDS
+		SENDS:
+			if _leader == null:
+				_shots = int(_numbers["most"])
+				_stands = true
+				_sent = 0
+			_next_shot = 0
+			_attack = GATHERS
+		GATHERS:
+			_send_guns()
+	_turn_ticks += 1
+
+
+func _send_guns() -> void:
+	# FUN_004F85F0
+	if _leaving or not attacks:
+		_attack = READY
+		attacks = false
+		return
+	if _leader == null:
+		if _turn_ticks >= int(_numbers["salvo"]):
+			_turn_ticks = 0
+			firing = true
+			_shots = int(_numbers["most"])
+		if not firing:
+			var one := _follower
+			while one:
+				if one.firing:
+					return
+				one = one._follower
+			if police.box >= 0 and Vector2(at.x - player.global_position.x, at.z - player.global_position.z).length() <= float(_numbers["range"]):
+				return
+			one = self
+			while one:
+				one.attacks = false
+				one = one._follower
+			return
+	elif not firing:
+		_sent = 0
+		return
+	if _shots < 1 or _sent >= members.size():
+		firing = false
+		_sent = 0
+		return
+	_next_shot += 1
+	if _next_shot < int(_numbers["between"]):
+		return
+	_next_shot = 0
+	if members[_sent].in_place:
+		members[_sent].leaps = true
+		members[_sent].returning = true
+		_shots -= 1
+	_sent += 1
+	if _sent >= members.size() and _follower and _follower._behind and _shots > 0:
+		_follower._shots = _shots
+		_follower._stands = true
+		_follower.attacks = true
+		_follower.firing = true
 
 
 func fire(from: Vector3, aim_way: int) -> void:
@@ -581,6 +663,9 @@ func _direct() -> void:
 		return
 	if kind in SPRAYERS:
 		_direct_spray()
+		return
+	if kind == GUNNERS:
+		_direct_guns()
 		return
 	# FUN_004F72D0: one squad of a kind attacks at a time, and its members leap one after the other
 	var now := player.global_position
@@ -678,7 +763,7 @@ func _part() -> void:
 
 func _call() -> void:
 	# FUN_00521B50: after some time under way the squad stands still for a call, and those behind it with it
-	if kind == 2 or (not _leader.stopped if _leader else _stood < int(_numbers["after"])):
+	if kind == DOGS or (not _leader.stopped if _leader else _stood < int(_numbers["after"])):
 		return
 	stopped = true
 	_after = state

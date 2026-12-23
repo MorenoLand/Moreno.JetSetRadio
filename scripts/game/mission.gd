@@ -17,11 +17,11 @@ const AGAINST := 0x20000
 const SURVIVE := 2                     # the type of mission that is won when the time is over
 
 # kinds of events
-const DISMISS := 1                    # the group another event brought goes away,
+const FORCE := 1                      # the group another event brought does not wait any more,
 const GROUP := 2                      # a group of enemies comes,
 const GROUP_ITEM := 3                 # a group that has something to take from it comes
 const REMOVE := 4                     # one is gone at once
-const DISMISS_TOO := 5
+const DISMISS := 5                    # and goes away
 const DISMISS_ALL := 0x13
 const TRAFFIC := 9
 const RIVAL := 0xC                     # slot, recording
@@ -30,6 +30,7 @@ const MESSAGE := 0x10                  # voice, text, language
 const ENGLISH := 1
 const WIN := 0x11
 const LOSE := 0x12
+const LEAPS := 0x26
 const NEXT_RULES := 0x14
 const NEXT_PLACES := 0x15
 const AGAIN := 0x16

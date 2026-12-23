@@ -7,9 +7,15 @@ const OBJECTS := 19                    # the number of a part of the player is t
 const PART_KINDS := [2, 2, 2, 1, 3, 3, 3, 1, 1, 1, 1, 1, 2, 2, 1, 3, 3, 1, 1, 1]     # 0x8FFC78: body 1, arms and legs 2 and 3
 const EDGE := 1.1                      # how much wider than the picture what may be seen is (FUN_00509390)
 const CLOSE := 100.0
-const CHEST := 1                       # the object that is aimed at
+const CHEST := 18                      # the point that is aimed at (+0x75C)
 const BULLET := 0.1
+const TANKS := [10, 30]
+const SNIPER := 16
 const CAPTAIN := 17
+const LASHER := 21
+const CASTER := 22
+const ROUND_TICKS := 14.0
+const ROUND_LASTS := 60
 const TRAIL := 30                      # where the player was in so many ticks (0xDD7A40)
 const SPARK_LASTS := 300
 const CARRIERS := [CAPTAIN, Squad.SHOCKERS, Squad.SPRAYERS[1]]     # the squads with a spot on the back of the first
@@ -23,6 +29,8 @@ signal dropped(at: Vector3, number: int)
 
 var squads: Array[Squad] = []
 var posts: Array[Post] = []
+var charges: Array[Charges] = []
+var heard: Array[Vector3] = []         # where something blew up a tick ago (0xDD7840)
 var cars: Array[Interceptor] = []
 var air: Array[Helicopter] = []
 var officers: Array = []               # everybody who can touch the player: Officer or Guard
@@ -35,17 +43,21 @@ var _hull: Array
 var _points: Array
 var _graphs: Array = []
 var _signs := {}                       # number of the event -> what its groups came to
+var _forced: Array = []                # those who wake without their test (flag 0x1000)
 var _groups := {}                      # number of the event -> its squads
 var _taken := [false, false, false]
 var _clock := 0
 var stage := "1"
+var leaps: Array = []                  # the marks roofs are left from (event 0x26): {at, near, to}
 var spots: Spots
 var _shells: Array[Gas] = []
 var _bullets: Array = []
 var _blasts: Array[Blast] = []
 var _sparks: Array[Spark] = []
 var _missiles: Array[Missile] = []
+var _waves: Array[RailWave] = []
 var _pieces: Array[Thrown] = []
+var _rounds: Array[Dictionary] = []    # the shells of the tanks: {at, step, does, ticks}
 var trail: PackedVector3Array = []
 var _trail_at := 0
 
@@ -68,16 +80,16 @@ func bring(event: int, group: Array, mark := {}) -> void:
 	_signs[event] = 0
 	var known: Dictionary = Assets.json("enemies")
 	for data in group:
-		if not known.has(str(int(data["kind"]))) or data["place"].is_empty():
+		if not data.has("charges") and not known.has(str(int(data["kind"]))) or data["place"].is_empty():
 			continue
-		var squad: Node3D = Helicopter.new() if int(data["kind"]) in Squad.HELICOPTERS else Rider.new() if int(data["kind"]) == Squad.RIDER else Interceptor.new() if data.has("route") else Flock.new() if data.has("path") else Post.new() if data.has("posts") else Brute.new() if int(data["kind"]) == Squad.BRUTE else Vandal.new() if int(data["kind"]) in Squad.VANDALS else Captain.new() if data.has("round") and int(data["kind"]) == CAPTAIN else Squad.new()
+		var squad: Node3D = Charges.new() if data.has("charges") else Helicopter.new() if int(data["kind"]) in Squad.HELICOPTERS else Rider.new() if int(data["kind"]) == Squad.RIDER else Interceptor.new() if data.has("route") else Tank.new() if int(data["kind"]) in TANKS else Flock.new() if data.has("path") else Post.new() if data.has("posts") else Brute.new() if int(data["kind"]) == Squad.BRUTE else Vandal.new() if int(data["kind"]) in Squad.VANDALS else Captain.new() if data.has("round") and int(data["kind"]) == CAPTAIN else Lasher.new() if int(data["kind"]) == LASHER else Sniper.new() if int(data["kind"]) == SNIPER else Caster.new() if int(data["kind"]) == CASTER else Squad.new()
 		add_child(squad)
 		squad.setup(self, data, _player)
 		squad.set_meta("event", event)
 		if not mark.is_empty() and spots and squad.has_method("carry") and (not squad is Squad or squad.kind in CARRIERS):
 			squad.carry(mark)
 			mark = {}
-		(cars if squad is Interceptor else air if squad is Helicopter else posts if squad is Post else squads).append(squad)
+		(charges if squad is Charges else cars if squad is Interceptor else air if squad is Helicopter else posts if squad is Post else squads).append(squad)
 		if squad.has_method("bodies"):
 			officers.append_array(squad.bodies())
 		_groups[event].append(squad)
@@ -93,6 +105,38 @@ func sign_of(squad: Node3D, bit: int) -> void:
 ## Whether a group has come to it, or -1 when it is not there.
 func came_to(event: int, bit: int) -> int:
 	return -1 if not _groups.has(event) else 1 if _signs[event] & bit else 0
+
+
+## The groups of an event do not wait any more (event 1).
+func force(event: int) -> void:
+	# FUN_00439420
+	for squad in _groups.get(event, []):
+		if is_instance_valid(squad) and not squad in _forced:
+			_forced.append(squad)
+
+
+func forced(squad: Node3D) -> bool:
+	return squad in _forced
+
+
+## Whether a squad wakes: it was told to, or its test holds.
+func wakes(squad: Node3D, test: int, near: Array, angle: int, was: Vector3) -> bool:
+	# FUN_005050B0
+	if squad in _forced:
+		_forced.erase(squad)
+	elif not Squad.wakes(test, near, squad.at, angle, was, _player.global_position):
+		return false
+	sign_of(squad, WOKE)
+	return true
+
+
+## A wave goes along the rail that is there.
+func sweep(from: Vector3, angle: int) -> void:
+	# FUN_0050B490
+	var wave := RailWave.new()
+	add_child(wave)
+	wave.setup(Assets.json("enemies")[str(CASTER)], _player, from, angle)
+	_waves.append(wave)
 
 
 func dismiss(event: int) -> void:
@@ -124,13 +168,13 @@ func tick(district: int) -> void:
 				zones = graph
 				break
 	box = zones.box_of(here) if zones else -1
-	if squads.is_empty() and posts.is_empty() and cars.is_empty() and air.is_empty() and _missiles.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty() and _pieces.is_empty():
+	if squads.is_empty() and posts.is_empty() and cars.is_empty() and air.is_empty() and charges.is_empty() and _missiles.is_empty() and _waves.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty() and _pieces.is_empty() and _rounds.is_empty():
 		return
 	if trail.is_empty():
 		trail.resize(TRAIL)
-		trail.fill(here)
+		trail.fill(_chest())
 	_trail_at = (_trail_at + 1) % TRAIL
-	trail[_trail_at] = here
+	trail[_trail_at] = _chest()
 	var now := _player.anim.balls(_hull)
 	for i in now.size():
 		if balls.size() <= i:
@@ -151,13 +195,19 @@ func tick(district: int) -> void:
 			squads.erase(squad)
 			squad.queue_free()
 	_player.holders = _taken.count(true)
+	for lying in charges.duplicate():
+		if not lying.gone:
+			lying.tick(here)
+		if lying.gone:
+			charges.erase(lying)
+			lying.queue_free()
 	for post in posts.duplicate():
 		post.tick()
 		if post.gone:
-			for member in post.members:
+			for member in post.bodies():
 				officers.erase(member)
 			posts.erase(post)
-			if post is Flock and not post.carried.is_empty():
+			if (post is Flock or post is Sniper) and not post.carried.is_empty():
 				spots.drop(post.carried)
 			post.queue_free()
 	for car in cars.duplicate():
@@ -176,6 +226,11 @@ func tick(district: int) -> void:
 			spots.drop(flier.carried)
 		air.erase(flier)
 		flier.queue_free()
+	for wave in _waves.duplicate():
+		wave.tick(balls)
+		if wave.gone:
+			_waves.erase(wave)
+			wave.queue_free()
 	for missile in _missiles.duplicate():
 		missile.tick(_camera)
 		if missile.state == Missile.GONE:
@@ -187,6 +242,7 @@ func tick(district: int) -> void:
 			dropped.emit(piece.to, piece.number)
 			_pieces.erase(piece)
 			piece.queue_free()
+	_rounds_tick()
 	_gas_tick()
 	_bullets_tick()
 	_blasts_tick()
@@ -197,6 +253,11 @@ func tick(district: int) -> void:
 			spark.queue_free()
 	_crash()
 	_strike()
+	_forced = _forced.filter(func(s: Variant) -> bool: return is_instance_valid(s) and not s.gone)
+	for event in _groups:
+		# FUN_00508410: nobody of it is left
+		if not _groups[event].is_empty() and _groups[event].all(func(s: Variant) -> bool: return not is_instance_valid(s) or s.gone):
+			_signs[event] |= DONE
 
 
 func _crash() -> void:
@@ -256,8 +317,16 @@ func fire(from: Vector3, hits: bool) -> void:
 
 
 func _chest() -> Vector3:
-	var at := balls.filter(func(ball: Dictionary) -> bool: return ball["object"] == CHEST)
-	return at[0]["now"] if not at.is_empty() else _player.global_position
+	return hold_point(CHEST)
+
+
+## Where the player was so many ticks ago.
+func trail_at(ticks: int) -> Vector3:
+	return trail[posmod(_trail_at - ticks, TRAIL)]
+
+
+func camera_up() -> Vector3:
+	return _camera.global_basis.y
 
 
 ## The spot somebody at a place stands before, done or not (FUN_004A6B50).
@@ -302,6 +371,27 @@ func launch(from: Vector3, to: Vector3, made: Dictionary) -> void:
 	_missiles.append(missile)
 
 
+## The shell of a big gun: nobody sees it, and it bursts on what it meets.
+func lob(from: Vector3, to: Vector3) -> void:
+	# FUN_0053FCC0 and FUN_0053F980
+	_rounds.append({"at": from, "step": (to - from) / ROUND_TICKS, "ticks": -1, "met": false})
+
+
+func _rounds_tick() -> void:
+	# FUN_0053FBB0
+	for shell in _rounds.duplicate():
+		if shell["met"] or shell["ticks"] > ROUND_LASTS:
+			_rounds.erase(shell)
+			if shell["met"]:
+				burst(shell["at"])
+			continue
+		if shell["ticks"] >= 0:
+			var hit := _probe().ground(shell["at"], shell["at"] + shell["step"], 3)
+			shell["met"] = not hit.is_empty()
+			shell["at"] = hit.get("position", shell["at"] + shell["step"])
+		shell["ticks"] += 1
+
+
 func throw_down(from: Vector3, to: Vector3, number: int) -> void:
 	# FUN_005370D0
 	var piece := Thrown.new()
@@ -324,10 +414,13 @@ func spark(at: Vector3, lasts := SPARK_LASTS, felt := true) -> Spark:
 
 
 func _blasts_tick() -> void:
+	heard.clear()
 	for blast in _blasts.duplicate():
 		var before: Vector3 = blast.middle()
 		blast.tick()
 		blast.set_meta("before", before if before != Vector3.INF else blast.middle())
+		if blast.heard():
+			heard.append(blast.position)
 		if blast.done:
 			_blasts.erase(blast)
 			blast.queue_free()
@@ -346,7 +439,7 @@ func _gas_tick() -> void:
 func _strike() -> void:
 	# FUN_0051B8A0 and FUN_004999F0: the bodies of those who stand, walk or leap touch the player, and the fist of a stretched arm
 	var parts: Array = []
-	for car in cars:
+	for car: Node3D in cars + posts.filter(func(p: Post) -> bool: return p is Tank):
 		# FUN_004FCAA0: a car throws whoever it touches (code 5)
 		for ball in balls:
 			if car.meets(ball["now"], float(ball["radius"])) == Vector3.INF or not _player.struck.is_empty() and _player.struck.get("code", 0) != 5:
@@ -365,6 +458,13 @@ func _strike() -> void:
 				continue
 			parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
 			_player.struck = {"code": 5, "own": ball["now"], "own_was": ball["was"], "was": before, "moved": place - before, "pace": place.distance_to(before)}
+	for caster: Caster in posts.filter(func(p: Post) -> bool: return p is Caster):
+		var middle := caster.current()
+		for ball in balls if middle != Vector3.INF else []:
+			if middle.distance_to(ball["now"]) >= Caster.GIRTH + float(ball["radius"]) or not _player.struck.is_empty() and _player.struck.get("code", 0) != 5:
+				continue
+			parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
+			_player.struck = {"code": 5, "own": ball["now"], "own_was": ball["was"], "was": middle, "moved": Vector3.ZERO, "pace": 0.0}
 	for blast in _blasts:
 		var middle := blast.middle()
 		for ball in balls if middle != Vector3.INF else []:
@@ -388,6 +488,13 @@ func _strike() -> void:
 				continue
 			parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
 			_player.struck = {"code": SMASHED, "own": ball["now"], "own_was": ball["was"], "was": basher.blow_from, "moved": fist - basher.blow_from, "pace": fist.distance_to(basher.blow_from)}
+	for lasher: Lasher in officers.filter(func(o: Node3D) -> bool: return o is Lasher):
+		for link in lasher.lash():
+			for ball in balls:
+				if (link["now"] as Vector3).distance_to(ball["now"]) >= Lasher.LASH_GIRTH + float(ball["radius"]) or not _player.struck.is_empty() and _player.struck.get("code", 0) != SMASHED:
+					continue
+				parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
+				_player.struck = {"code": SMASHED, "own": ball["now"], "own_was": ball["was"], "was": link["was"], "moved": link["now"] - link["was"], "pace": (link["now"] as Vector3).distance_to(link["was"])}
 	if _player.struck.is_empty():
 		_touch(officers, parts)
 		for flier in air:

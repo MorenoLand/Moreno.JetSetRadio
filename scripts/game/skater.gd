@@ -1966,6 +1966,12 @@ func _struck() -> bool:
 	return mode == MODE_CRASH and not _crash_air
 
 
+## A wave on the rail stops the skater and puts them on its other side (FUN_0050B370).
+func swept() -> void:
+	speed = 0.0
+	_rail_side = not _rail_side
+
+
 func can_be_shot() -> bool:
 	# FUN_0050A000 and FUN_004F9640: nobody hits a skater on a rail or a wall, in a long jump, off a ramp or in a burst
 	return ending == 0 and (mode == MODE_GROUND and _burst <= 0 or mode == MODE_AIR and not (_long_jump or _special_air) or mode == MODE_CRASH)

@@ -213,7 +213,7 @@ func _laid(pose: Dictionary) -> Dictionary:
 		_sweep = Skater.rotate_bams(_sweep, _sweep_to, SWEEP)
 		if _sweep != 0:
 			pose = _over(pose, RIGHT if _sweep > 0 else LEFT, absf(float(_sweep)) / 0x4000)
-	return pose
+	return super(pose)
 
 
 func _over(pose: Dictionary, clip: int, part: float) -> Dictionary:

@@ -50,7 +50,7 @@ func _straight_tick() -> void:
 
 
 func _strikes() -> bool:
-	if not attackable() or not wakes(_wake, _near, at, turn, _was, player.global_position):
+	if not attackable() or not _wakes():
 		return false
 	state = ATTACK
 	attacks = true

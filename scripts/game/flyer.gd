@@ -94,6 +94,8 @@ func tick() -> void:
 	visible = not hidden
 	position = at
 	basis = Basis(Vector3.UP, _rad(_shown_yaw)) * Basis(Vector3.RIGHT, -_rad(_shown_pitch)) * Basis(Vector3.BACK, -_rad(_shown_roll))
+	_fire_light.on = _fire_light.on and not _arms in [16, 19]
+	_fire_light.tick(_arms in [15, 18])
 
 
 static func _rad(angle: int) -> float:
@@ -294,6 +296,7 @@ func _shoot() -> void:
 	_count = 0
 	if _shots == int(post.numbers["shots"]):
 		_arms = 15 if _arms == 14 else 18
+		_fire_light.start()
 	_shots -= 1
 	_wait = int(post.numbers["pause"])
 	if _shots < 1:

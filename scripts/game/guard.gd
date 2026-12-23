@@ -47,6 +47,7 @@ var _clips: Dictionary
 var _frames: Array
 var _moved: Array
 var _figure := Figure.new()
+var _fire_light: MuzzleFlash
 
 
 func setup(owner_post: Post, made: Dictionary, place: Vector3, facing: int) -> void:
@@ -64,6 +65,9 @@ func setup(owner_post: Post, made: Dictionary, place: Vector3, facing: int) -> v
 	if not _poses.has(made["file"]):
 		_poses[made["file"]] = _figure.sample(_frames)
 	_figure.use(_poses[made["file"]])
+	_fire_light = MuzzleFlash.of(post.kind, _figure)
+	if _fire_light:
+		add_child(_fire_light)
 	visible = false
 
 
@@ -121,6 +125,7 @@ func tick() -> void:
 		position = at
 		rotation.y = float(turn) / 65536.0 * TAU
 		_animate()
+		_fire_light.tick(_motion == FIRE)
 	if _state == READIES:
 		_choose_side()
 
@@ -185,6 +190,8 @@ func _animate() -> void:
 		_turned = 0.0
 		if _motion == AIM and _clips["aim"] == _clips["rest"]:
 			_ready = true
+		if _motion == FIRE:
+			_fire_light.start()
 	else:
 		_frame += 1.0
 		var stays: bool = _motion != REST and not (_motion == AIM and _clips["aim"] == _clips["rest"])

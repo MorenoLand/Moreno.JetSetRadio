@@ -36,6 +36,7 @@ const ARMS := {DRAWING: [11, 8], FIRING: [12, 9], LOWERS: [13, 10]}
 var off := false
 var was: Vector3
 var _figure := Figure.new()
+var _fire_light: MuzzleFlash
 var _frames: Array
 var _moved: Array
 var _round: Array                      # his places, and which one is next
@@ -102,6 +103,9 @@ func setup(owner_police: Police, data: Dictionary, skater: Skater) -> void:
 	add_child(node)
 	_figure.bind(node)
 	_figure.sample(_frames)
+	_fire_light = MuzzleFlash.of(kind, _figure)
+	if _fire_light:
+		add_child(_fire_light)
 	visible = false
 
 
@@ -148,6 +152,8 @@ func tick() -> void:
 	visible = not hidden
 	position = at
 	rotation.y = float(turn) / 65536.0 * TAU
+	if _fire_light:
+		_fire_light.tick(_clip == FIRING)
 	if not carried.is_empty():
 		police.spots.move(carried, Transform3D(Basis(Vector3.UP, rotation.y), at), not hidden)
 	_was = player.global_position
@@ -537,6 +543,8 @@ func _animate() -> void:
 				_clip = THROUGH[_clip][1]
 	elif ARMS.has(_clip):
 		over = ARMS[_clip][_hand]
+		if first and _clip == FIRING:
+			_fire_light.start()
 		_arm_frame = 0.0 if first else minf(_arm_frame + 1.0, float(int(_frames[over]) - 1))
 		if speed == 0.0:
 			_base = STAND if _clip != FIRING or absi(Skater.wrap_bams(_yaw_was - turn)) < 0xB6 else WALK

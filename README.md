@@ -4,8 +4,8 @@ no game data is included in this repository.
 > **WIP:** work in progress, not playable as a game yet.
 
 The front end runs (title, garage, area map, loading), the story scenes play and you can skate around a stage as any of
-the ten characters and spray its graffiti against the clock of the first mission; police, rivals and the rest of the
-missions are not there yet.
+the ten characters and play its missions: graffiti, lessons, rivals and the police. The crowds of single missions, some
+garage screens and the last stage are not there yet.
 
 ## What is here
 

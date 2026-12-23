@@ -26,14 +26,21 @@ func setup(made: Dictionary) -> void:
 		var model := Assets.model(str(made[name]["file"]))
 		add_child(model)
 		_shapes.append(model)
-		for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-			for i in mesh.mesh.get_surface_count():
-				var paint: Material = mesh.get_active_material(i).duplicate()
-				mesh.set_surface_override_material(i, paint)
-				if paint is StandardMaterial3D:
-					_paints.append(paint)
+		_paints.append_array(paints(model))
 	_picture = randi() % _pictures.size()
 	_shape = randi() % 2
+
+
+## The materials of a model, made its own so that their pictures can change.
+static func paints(model: Node3D) -> Array:
+	var out: Array = []
+	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		for i in mesh.mesh.get_surface_count():
+			var paint: Material = mesh.get_active_material(i).duplicate()
+			mesh.set_surface_override_material(i, paint)
+			if paint is StandardMaterial3D:
+				out.append(paint)
+	return out
 
 
 func tick(at: Vector3, far: float, camera: Camera3D) -> void:

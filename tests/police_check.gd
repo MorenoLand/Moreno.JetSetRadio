@@ -48,6 +48,19 @@ func _run() -> void:
 			_post(kind)
 		_road()
 		_stage.free()
+	if only in ["", "gunmen", "dogs", "charges", "snipers"]:
+		await _load(0, "1")
+		_find_spot()
+		if only in ["", "gunmen"]:
+			_gunmen()
+		if only in ["", "dogs"]:
+			_dogs()
+		if only in ["", "charges"]:
+			_charges()
+		if only in ["", "snipers"]:
+			for count in [1, 2]:
+				_snipers(count)
+		_stage.free()
 	if only in ["", "leapers"]:
 		await _load(0, "1")
 		_find_spot()
@@ -98,6 +111,21 @@ func _run() -> void:
 	for pair in HOVERS if only in ["", "air"] else []:
 		await _load(pair[0], pair[1])
 		_hovers(pair[0])
+		_stage.free()
+	if only in ["", "lashers"]:
+		await _load(40, "5")
+		for group in range(5, 14):
+			_lashes(group)
+		_stage.free()
+	if only in ["", "casters"]:
+		await _load(46, "6")
+		for group in [6, 7, 8]:
+			_casts(group)
+		_stage.free()
+	if only in ["", "tanks"]:
+		await _load(25, "3")
+		for group in [8, 9, 10, 11]:
+			_tanks(group)
 		_stage.free()
 	print("police_check: ", "ok" if _failed == 0 else "%d failed" % _failed)
 	quit(0 if _failed == 0 else 1)
@@ -598,6 +626,379 @@ func _shooters() -> void:
 	_expect("gas costs health and breath", [health - _stage._health, player._tired], [player._ci(0x2C), 90])
 	police.remove(-9)
 	police.tick(2)
+
+
+func _gunmen() -> void:
+	# they come down by parachute, stand off, and shoot five times each, the first shot always by him
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var data: Dictionary = _stage._placed()["groups"][0][0].duplicate()
+	data["kind"] = Squad.GUNNERS
+	data["count"] = 5
+	player.reset_motion()
+	player.global_position = _spot
+	player.safe = 0
+	player.struck = {}
+	police.bring(-7, [data])
+	var squad: Squad = police.squads[0]
+	var above := squad.members.map(func(m: Officer) -> float: return snappedf(m.at.y - squad.at.y, 0.1))
+	var landed: Array = []
+	var states := {}
+	var shots: Array = []
+	var left := 0
+	var hits := 0
+	var flashes := 0
+	var chutes := 0
+	var nearest := INF
+	for i in LIMIT * 2:
+		player.animate()
+		player.shot = false
+		var before: Array = police._bullets.duplicate()
+		police.tick(2)
+		for bullet in police._bullets:
+			if not before.any(func(b: Dictionary) -> bool: return is_same(b, bullet)):
+				shots.append(i)
+				hits += 1 if bullet["hits"] else 0
+		left += 1 if player.shot else 0
+		var open := 0
+		for m: Gunman in squad.members:
+			states[m.state] = states.get(m.state, 0) + 1
+			flashes += 1 if m._fire_light.on else 0
+			open += 1 if m._chute else 0
+			nearest = minf(nearest, m.at.distance_to(player.global_position))
+			if m.state == Officer.KEEP and not m in landed:
+				landed.append(m)
+		chutes = maxi(chutes, open)
+	print("gunmen above ", above, ", states ", states, ", shots ", shots.size(), " at ", shots.slice(0, 12), ", aimed ", hits, ", felt ", left, ", flashes ", flashes, ", nearest ", snappedf(nearest, 0.1))
+	_expect("they begin in the sky", above.min() >= 80.0, true)
+	_expect("all of them come down", [landed.size(), chutes], [5, 5])
+	_expect("they shoot, and hit him", [shots.size() >= 5, hits > 0 and hits < shots.size(), left > 0, flashes > 0], [true, true, true, true])
+	police.remove(-7)
+	police.tick(2)
+	_expect("gunmen are taken away", police.squads.size() + police.officers.size(), 0)
+
+
+func _dogs() -> void:
+	# they trot to and fro before their squad, and jump at the player once they are awake
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var data: Dictionary = _stage._placed()["groups"][0][0].duplicate()
+	data["kind"] = Squad.DOGS
+	data["count"] = 3
+	player.reset_motion()
+	player.global_position = Vector3(data["place"][0] + 5000.0, data["place"][1] + 900.0, data["place"][2])
+	police.bring(-7, [data])
+	var squad: Squad = police.squads[0]
+	_stage._camera.global_position = squad.at + Vector3(0.0, 30.0, 4000.0)
+	_stage._camera.look_at(squad.at + Vector3(0.0, 30.0, 8000.0))
+	police.tick(2)
+	_stage._camera.global_position = squad.at + Vector3(0.0, 40.0, 200.0)
+	_stage._camera.look_at(squad.at)
+	var ways: Array = squad.members.map(func(m: Officer) -> Vector3: return m.at)
+	var far := 0.0
+	var ends := {}
+	var head := 0
+	for i in 240:
+		police.tick(2)
+		for n in squad.members.size():
+			var dog: Dog = squad.members[n]
+			far = maxf(far, dog.at.distance_to(ways[n]))
+			ends[[n, dog._end]] = true
+			head = maxi(head, absi(dog._head))
+	print("dogs asleep: ", squad.state, " far ", snappedf(far, 0.1), " ends ", ends.size(), " head ", head)
+	_expect("asleep they go to and fro", [squad.state, far > 10.0 and far < 60.0, ends.size()], [Squad.ASLEEP, true, 6])
+	player.global_position = _spot
+	var states := {}
+	var held := 0
+	var landings := 0
+	for i in LIMIT * 2:
+		player.animate()
+		player._held_tick()
+		if held == 3 and i % 400 == 0:
+			player.mode = Skater.MODE_SHAKE
+		police.tick(2)
+		player.mode = Skater.MODE_GROUND
+		held = maxi(held, player.holders)
+		for dog: Dog in squad.members:
+			states[dog.state] = states.get(dog.state, 0) + 1
+			landings += 1 if dog.state == Dog.LANDED and dog._played != 5 else 0
+	print("dogs states ", states, " held ", held, " landed ", landings)
+	_expect("dogs jump and hold on", [states.has(Officer.LEAP), held > 0], [true, true])
+	_expect("shaken off they land, get up and come back", [Dog.LANDED, Dog.GETS_UP, Officer.RETURN].all(func(s: int) -> bool: return states.has(s)), true)
+	police.remove(-7)
+	police.tick(2)
+	_expect("dogs are taken away", police.squads.size() + player.holders, 0)
+
+
+func _snipers(count: int) -> void:
+	# the beam follows him late while he goes, the shot comes a second after it, and one he comes near to runs away
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	player.reset_motion()
+	player.global_position = _spot
+	police.trail.clear()
+	_stage._camera.global_position = _spot + Vector3(0.0, 60.0, 0.0)
+	_stage._camera.look_at(_spot + Vector3(120.0, 5.0, 0.0))
+	police.bring(-9, [{"kind": 16, "wake": 4, "near": [300.0], "place": [_spot.x + 120.0, _spot.y, _spot.z], "turn": [0, 0xC000, 0], "count": count}])
+	var one: Sniper = police.posts[0]
+	var shots := []
+	var hits := 0
+	var beams := 0
+	var far := 0.0
+	for i in 400:
+		player.shot = false
+		police.tick(2)
+		hits += 1 if player.shot else 0
+		beams += 1 if one.beam else 0
+		far = maxf(far, one._muzzle.distance_to(one.at)) if one.beam else far
+		if one._does == Sniper.SHOT and (shots.is_empty() or shots[-1] < i - 30):
+			shots.append(i)
+	print("snipers %d: shots at %s, hits %d, beam %d, muzzle %.1f, yaw %d aim %d" % [count, shots, hits, beams, far, one._yaw, one._aim])
+	_expect("it shoots and hits", [shots, hits, beams, far < 25.0], [[63, 265], 2, 120, true])
+	player.speed = 1.0 * Skater.TICK
+	var late := 0.0
+	for i in 200:
+		player.global_position = _spot + Vector3(0.0, 0.0, float(i) * 0.5)
+		police.tick(2)
+		if one.beam:
+			late = maxf(late, absf(one._target().z - police._chest().z))
+	print("snipers %d: late by %.1f" % [count, late])
+	_expect("the beam is late", late > 4.0 and late < 15.0, true)
+	player.speed = 0.0
+	# one is surprised from before, the other is touched from behind
+	player.global_position = one.at + (Vector3(-40.0, 0.0, 0.0) if count == 1 else Vector3(6.0, 0.0, 0.0))
+	var states := {}
+	var went := one.at
+	for i in 90:
+		if i == 70:
+			_stage._camera.look_at(_stage._camera.global_position - Vector3(120.0, 0.0, 0.0))
+		if is_instance_valid(one) and not one.gone:
+			states[one._does] = true
+			went = one.at
+			police.tick(2)
+	print("snipers %d: went %s, does %s" % [count, went - _spot, states.keys()])
+	_expect("it runs away and is gone", [states.has(Sniper.FLEES), went.x > _spot.x + 125.0 if count == 1 else went.x < _spot.x + 115.0, police.posts.size()], [true, true, 0])
+	police.remove(-9)
+
+
+func _lashes(group: int) -> void:
+	# one runs and leaps from roof to roof to where the player is, and strikes with the ribbon
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var data: Dictionary = _stage._placed()["groups"][group][0]
+	player.reset_motion()
+	police.trail.clear()
+	police.zones = null
+	var place := Vector3(data["place"][0], data["place"][1], data["place"][2])
+	_stage._camera.global_position = place + Vector3.UP * 900.0
+	_stage._camera.look_at(_stage._camera.global_position + Vector3(10.0, 900.0, 0.0))
+	var one: Lasher
+	# he waits in the area that wakes them, at the box that is farthest from it
+	var district := -1
+	var best := 0.0
+	var goal := Vector3.INF
+	for n in police._graphs.size():
+		for graph: Zones in police._graphs[n]:
+			if graph.box_of(place) < 0:
+				continue
+			for box in graph._boxes.size():
+				var middle: Vector3 = graph.middle(box)
+				if Squad.wakes(0, data["near"], place, 0, middle, middle) and middle.distance_to(place) > best and not graph.way(graph.box_of(place), box, place, middle).is_empty():
+					best = middle.distance_to(place)
+					goal = middle
+					district = n
+	if goal == Vector3.INF:
+		goal = place + Officer.toward(int(data["turn"][0])) * 120.0
+		district = maxi(district, 0)
+	player.global_position = goal
+	police.bring(-10, [data])
+	one = police.posts[0] if not police.posts.is_empty() else police.squads[0]
+	var states := {}
+	var clips := {}
+	var leaps := 0
+	var high := 0.0
+	var struck := 0
+	var codes := {}
+	var longest := 0
+	var gap := 0.0
+	var before := -1
+	var lost := 0
+	for i in 1500:
+		player.global_position = goal
+		player.struck = {}
+		police.tick(district)
+		if not is_instance_valid(one) or one.gone:
+			break
+		states[one.state] = states.get(one.state, 0) + 1
+		clips[one._clip] = clips.get(one._clip, 0) + 1
+		leaps += 1 if one.state == Lasher.FLIES and before != Lasher.FLIES else 0
+		before = one.state
+		high = maxf(high, one.at.y - place.y)
+		longest = maxi(longest, one._long)
+		for n in range(1, Lasher.LINKS) if one._long > 0 and one.state == Lasher.LASHES else []:
+			gap = maxf(gap, absf(one._links[n].distance_to(one._links[n - 1]) - Lasher.LINK))
+		if not player.struck.is_empty():
+			struck += 1
+			codes[player.struck.get("code", 0)] = codes.get(player.struck.get("code", 0), 0) + 1
+		lost += 1 if one.at.y < -200.0 else 0
+	print("lashers %d: goal %.0f away, states %s clips %s" % [group, best, states, clips])
+	print("lashers %d: %d leaps, up to %.1f higher, ends %.1f from him, ribbon %d, gap %.2f, struck %d by %s, lost %d" % [group, leaps, high, one.at.distance_to(goal), longest, gap, struck, codes, lost])
+	_expect("it comes and lashes", [states.has(Lasher.LASHES), longest, gap < 0.01, lost], [true, Lasher.LINKS - 1, true, 0])
+	police.dismiss(-10)
+	for i in 900:
+		police.tick(district)
+	# leaving, they do not leap: a wall between two roofs holds them until the mission takes them away
+	_expect("it leaves", police.squads.is_empty() or one.state == Captain.GOES and one._blocked != Vector3.ZERO, true)
+	for squad in police.squads:
+		squad.gone = true
+	police.tick(district)
+	_expect("it is taken away", police.squads.size(), 0)
+
+
+func _casts(group: int) -> void:
+	# two who stand at a rail: each sends three waves along it, rests, and goes on; a wave that reaches the skater stops them and turns them round
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	for data in _stage._placed()["groups"][group]:
+		player.reset_motion()
+		police.trail.clear()
+		var near: Array = data["near"]
+		var place := Vector3(data["place"][0], data["place"][1], data["place"][2])
+		player.global_position = Vector3((near[0] + near[6]) * 0.5, place.y, (near[1] + near[7]) * 0.5)
+		_stage._camera.global_position = place + Vector3.UP * 900.0
+		_stage._camera.look_at(_stage._camera.global_position + Vector3(10.0, 900.0, 0.0))
+		police.bring(-10, [data])
+		var one: Caster = police.posts[0]
+		var states := {}
+		var clips := {}
+		var ran := {}
+		var waves := 0
+		var turns := 0
+		var least := 0.0
+		var stand := Vector3.INF
+		for i in 900:
+			if i == 500:
+				# in the way of the next wave
+				player.global_position = stand if stand != Vector3.INF else place
+			var side := player._rail_side
+			player.speed = 10.0
+			var known := police._waves.duplicate()
+			police.tick(0)
+			player.struck = {}
+			states[one._does] = states.get(one._does, 0) + 1
+			clips[one._clip] = clips.get(one._clip, 0) + 1
+			turns += 1 if player._rail_side != side and player.speed == 0.0 else 0
+			for wave in police._waves:
+				if not wave in known:
+					waves += 1
+					ran[wave] = [wave.at, 0, 0.0]
+				ran[wave][1] += 1
+				ran[wave][2] = maxf(ran[wave][2], wave.at.distance_to(ran[wave][0]))
+				least = minf(least, wave._pitch)
+				if ran[wave][1] == 20 and waves == 1:
+					stand = wave.at
+		var ways: Array = ran.values().map(func(row: Array) -> Array: return [row[1], snappedf(row[2], 0.1)])
+		print("casters %d: states %s clips %s, %d waves %s, lowest %.2f, turned %d" % [group, states, clips, waves, ways, least, turns])
+		_expect("it casts and rests", [states.has(Caster.CASTS), states.has(Caster.SINKS), waves >= 6], [true, true, true])
+		_expect("a wave runs along the rail and turns him", [ways.any(func(row: Array) -> bool: return row[1] > 40.0), turns > 0], [true, true])
+		player.global_position = place + Vector3(2.0, 0.0, 2.0)
+		_stage._camera.global_position = place + Vector3(0.0, 40.0, 60.0)
+		_stage._camera.look_at(place)
+		var thrown := 0
+		for i in 300:
+			police.tick(0)
+			thrown += 1 if int(player.struck.get("code", 0)) == 5 else 0
+			player.struck = {}
+		_expect("the current throws who is near", thrown > 0, true)
+		police.remove(-10)
+		police.tick(0)
+		_expect("it is gone", police.posts.size(), 0)
+
+
+func _tanks(group: int) -> void:
+	# one drives along its places to where the player is, stops, and shoots ahead of him; the other stands; the small gun comes out near it
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var data: Dictionary = _stage._placed()["groups"][group][0]
+	player.reset_motion()
+	var near: Array = data["near"]
+	var middle := Vector3((near[0] + near[6]) * 0.5, float(data["place"][1]), (near[1] + near[7]) * 0.5)
+	var floor_at: Dictionary = player.probe.ground(middle + Vector3.UP * 60.0, middle + Vector3.DOWN * 90.0)
+	player.global_position = floor_at.get("position", middle)
+	police.trail.clear()
+	_stage._camera.global_position = Vector3(data["place"][0], float(data["place"][1]) + 900.0, data["place"][2])
+	_stage._camera.look_at(_stage._camera.global_position + Vector3(10.0, 900.0, 0.0))
+	police.bring(-10, [data])
+	var one: Tank = police.posts[0]
+	var leads := {}
+	var does := {}
+	var guns := {}
+	var bursts: Array = []
+	var struck := 0
+	var shots := 0
+	var tilt := 0
+	# those who stand shoot only while he is in one of the boxes, and there are none where the mission has them
+	police.zones = Zones.new({"boxes": [{"box": [-100000.0, -100000.0, -100000.0, 100000.0, 100000.0, 100000.0], "middle": [0.0, 0.0, 0.0]}], "matrix": []}) if group > 9 else null
+	var graphs: Array = police._graphs
+	police._graphs = [] if group > 9 else graphs
+	var deep := 0.0
+	var from := Vector3.INF
+	for i in 1800:
+		if i in [600, 1200]:
+			player.global_position = one.at + Officer.toward(one.yaw) * (250.0 if i == 600 else 100.0) + Vector3.UP * 5.0
+		player.shot = false
+		player.struck = {}
+		var blasts := police._blasts.size()
+		police.tick(5)
+		from = one.at if from == Vector3.INF else from
+		leads[one._lead] = leads.get(one._lead, 0) + 1
+		does[one._does] = does.get(one._does, 0) + 1
+		if one._gun:
+			guns[one._gun._does] = guns.get(one._gun._does, 0) + 1
+		if police._blasts.size() > blasts:
+			bursts.append(roundi(police._blasts[-1].position.distance_to(player.global_position)))
+		shots += 1 if player.shot else 0
+		struck += 1 if not player.struck.is_empty() else 0
+		tilt = maxi(tilt, maxi(absi(one.pitch), absi(one.roll)))
+		var below := player.probe.ground(one.at + Vector3.UP * 20.0, one.at + Vector3.DOWN * 40.0, Tank.GROUND)
+		deep = maxf(deep, absf(one.at.y - (below["position"] as Vector3).y) if not below.is_empty() else 0.0)
+	print("tanks %d: far %.1f, leads %s does %s guns %s" % [group, one.at.distance_to(from), leads, does, guns])
+	print("tanks %d: bursts at %s from him, shots felt %d, struck %d, tilt %d, off the ground %.1f" % [group, bursts.slice(0, 12), shots, struck, tilt, deep])
+	# the whole area of the third one is nearer to it than it shoots
+	_expect("it shoots", [bursts.size() > 1, does.has(Tank.SHOOTS)], [group != 10, group != 10])
+	_expect("the small gun fires", [guns.has(TankGun.FIRES), shots > 0], [true, true])
+	police.remove(-10)
+	police.tick(5)
+	_expect("tanks are taken away", police.posts.size(), 0)
+	police._graphs = graphs
+
+
+func _charges() -> void:
+	# one is lit by the player, the others go off one after the other, and one out of reach stays; an event sets off that too
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	player.reset_motion()
+	player.global_position = _spot
+	var row: Array = []
+	for i in 5:
+		row.append([_spot.x + 95.0 + 25.0 * i, _spot.y, _spot.z])
+	row.append([_spot.x + 400.0, _spot.y, _spot.z])
+	police.bring(-8, [{"kind": 31, "wake": 7, "near": [], "place": row[0], "turn": [0, 0, 0], "count": 6, "charges": row}])
+	var lying: Charges = police.charges[0]
+	var gone_at: Array = []
+	for i in 300:
+		var were := lying.left.size()
+		police.tick(2)
+		for n in were - lying.left.size():
+			gone_at.append(i)
+	print("charges went off at ", gone_at)
+	_expect("they go off in turn", [gone_at.size(), gone_at[0], range(4).all(func(i: int) -> bool: return gone_at[i + 1] - gone_at[i] < 15 and gone_at[i + 1] > gone_at[i])], [5, 61, true])
+	_expect("one is left, and the group is not done", [lying.left.size(), police.came_to(-8, Police.DONE)], [1, 0])
+	police.force(-8)
+	for i in 70:
+		police.tick(2)
+	_expect("the event sets it off, and the group is done", [police.charges.size(), police.came_to(-8, Police.DONE)], [0, 1])
+	police.remove(-8)
 
 
 func _kind(kind: String) -> void:

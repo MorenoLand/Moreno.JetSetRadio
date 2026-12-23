@@ -610,12 +610,17 @@ func _mission_event(kind: int, values: Array, number: int) -> void:
 	elif kind in [Mission.GROUP, Mission.GROUP_ITEM]:
 		var marks: Array = _placed().get("marks", []) if kind == Mission.GROUP_ITEM else []
 		_police.bring(number, _placed()["groups"][int(values[0])], marks[int(values[1])] if int(values[1]) < marks.size() else {})
-	elif kind in [Mission.DISMISS, Mission.DISMISS_TOO]:
+	elif kind == Mission.FORCE:
+		_police.force(int(values[0]))
+	elif kind == Mission.DISMISS:
 		_police.dismiss(int(values[0]))
 	elif kind == Mission.REMOVE:
 		_police.remove(int(values[0]))
 	elif kind == Mission.DISMISS_ALL:
 		_police.dismiss_all()
+	elif kind == Mission.LEAPS:
+		var leaps: Array = _placed().get("leaps", [])
+		_police.leaps = leaps[int(values[0])] if int(values[0]) < leaps.size() else []
 	if Skater.trace:
 		print("mission event ", kind, " ", values)
 

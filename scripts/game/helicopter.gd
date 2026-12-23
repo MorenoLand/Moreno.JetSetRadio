@@ -230,7 +230,6 @@ func _act() -> void:
 	match _does:
 		WAITS:
 			if kind == EAGER or _in_area():
-				police.sign_of(self, Police.WOKE)
 				_does = NEXT
 		NEXT:
 			# FUN_00512B40
@@ -368,7 +367,7 @@ func _act() -> void:
 
 
 func _in_area() -> bool:
-	return Squad.wakes(_wake, _near, at, turn, _was_player, player.global_position)
+	return police.wakes(self, _wake, _near, turn, _was_player)
 
 
 func _towards(from: int, to: int) -> int:

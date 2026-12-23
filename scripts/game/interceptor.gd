@@ -160,8 +160,7 @@ func tick() -> void:
 		STARTS:
 			_drive = WAITS
 		WAITS:
-			if Squad.wakes(_wake, _near, at, turn, _was_player, player.global_position):
-				police.sign_of(self, Police.WOKE)
+			if police.wakes(self, _wake, _near, turn, _was_player):
 				speed = float(_route[0][3])
 				_asleep = false
 				_drive = DRIVES
