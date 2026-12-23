@@ -8,9 +8,20 @@ The numbers come from two blocks in the executable, written by `tools/physics.py
 shares (the angles of the walls, the take-off turn) and one for each character (the speeds, the turn, the jump, the shapes). The
 script reads them by their offset in the block, the way the code does, and says which one in its comments.
 
+## The order of a tick
+
+In every state (ground, air, rail, wall, down) a tick first takes the step the tick before has prepared, and finds what the skater
+meets there. When that ends the state (a landing, a fall, a rail, a crash) the tick is over. Otherwise the stick and the buttons are read
+and prepare the next step. So a press on the ground still ends with the skater on the ground, and the first step into the air is that of the
+next tick. The first tick of a skater, and the ones in which the camera shows how a mission begins, move nothing; the stick is noted in them
+as if the camera looked along angle 0.
+
+The recorded demonstrations are the measure of this: `tests/demo_check.gd` plays the first one, and with this order the skater lands on the
+rail behind the canopy and leaves it with the press of the recording, a tick before its end.
+
 ## On the ground
 
-A tick of the ground is in this order.
+After the step (3 and 4) a tick of the ground goes on in this order.
 
 1. A press of the jump button (held now, not held a tick ago) takes off. Nothing is buffered.
 2. The stick, the boost and the speed (`_move_tick`). The speed closes three percent of the gap to the speed asked for each

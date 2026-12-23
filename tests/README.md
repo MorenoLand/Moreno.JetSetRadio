@@ -27,6 +27,9 @@ window. With `-- --shots=FOLDER` (and without `--headless`) it saves pictures of
 `end_check.gd` ends missions in loaded stages, won and lost: the place of the pose, the title, the count of the bonuses, what is offered
 and where it leads; also the ranks and the tunes. `-- --shots=FOLDER` saves pictures here too.
 
+`demo_check.gd` plays the first recorded demonstration: the skater has to reach the rail and make every jump the recording asks for.
+`-- --trace` prints what it does.
+
 Screens can be checked by starting the game at one and saving a picture (see the README for the arguments):
 
 ```

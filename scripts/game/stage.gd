@@ -208,6 +208,7 @@ var _late := false
 var _end_view: MissionEnd
 var _path: Dictionary = {}              # the camera motion that plays: the beginning and the end of a mission have one
 var _path_frame := 0
+var _entering := true                   # FUN_004CD550: the skater waits for the camera, and a tick to begin
 var _tune := -1
 var _tune_due := 0                          # which tune of the mission is due (FUN_00413EC0): 0 none yet, 1 or 2, 3 or 4 after a lost one
 var _points_view: MeshInstance3D
@@ -235,7 +236,7 @@ var _burst_cool := 0                    # +0x110, frames until the next one
 var _stick_angle := 0                  # +0x6E << 8: the stick angle of this tick, the game's units
 var _stick_mag := 0.0                  # +0x6F / 255
 var _stick_target := 0                 # +0x190: camera yaw minus the stick angle
-var _angle_hist: Array[int] = []       # +0x194: the last HISTORY stick angles
+var _angle_hist: Array[int] = []       # +0x194: the last HISTORY aims of the stick (_stick_target)
 var _mag_hist: Array[float] = []       # +0x1B8: the last HISTORY stick lengths
 var _was_boost_held := false
 var _close_up := 0.0
@@ -647,6 +648,7 @@ func _place(at: Vector3, yaw: float) -> void:
 	_shown_heading = _angle_bams(yaw)
 	_start = at
 	_started = true
+	_entering = true
 	_reset_camera()
 
 
@@ -669,7 +671,7 @@ func _ground_below(x: float, y: float, z: float) -> Dictionary:
 func _spawn() -> void:
 	if not _demo.is_empty():
 		var s: Array = _demo["start"]
-		_place(Vector3(s[0], s[1], s[2]) + Vector3.UP * 0.5, _facing(int(_demo["heading"])))
+		_place(Vector3(s[0], s[1], s[2]), _facing(int(_demo["heading"])))
 		_speed = float(_demo["speed"]) * TICK
 		return
 	var given := _argument("--spawn=")
@@ -689,7 +691,7 @@ func _spawn() -> void:
 		return
 	if _mission:
 		var start: Array = _mission.rules["start"]
-		_place(Vector3(start[0], start[1], start[2]) + Vector3.UP * 0.5, _facing(int(_mission.rules["heading"][1])))
+		_place(Vector3(start[0], start[1], start[2]), _facing(int(_mission.rules["heading"][1])))
 		return
 	var stages: Dictionary = Assets.json("stages")
 	var entry: Dictionary = stages.get(str(data.get("stage_id", "1")), {})
@@ -1744,18 +1746,17 @@ func _physics_process(delta: float) -> void:
 	# with its clip, the stick samples shift along and the new one is read
 	if _tired > 0:
 		_tired -= 1
-	_angle_hist.push_front(_stick_angle)
+	_angle_hist.push_front(_stick_target)
 	_mag_hist.push_front(_stick_mag)
 	_angle_hist.resize(HISTORY)
 	_mag_hist.resize(HISTORY)
-	# FUN_004CD550: the stick is not read while the camera shows how the mission begins
-	var stick := _stick_game() if _path.is_empty() else Vector2.ZERO
+	var stick := _stick_game()
 	_stick_angle = int(stick.x)
 	_stick_mag = stick.y
 	# +0x190: the angle of the stick against the way the camera looks, which the turning aims for
-	_stick_target = _wrap_bams(_angle_bams(_camera_yaw) - _stick_angle)
-	var press := _take_jump() and _path.is_empty()
-	match _mode:
+	_stick_target = _wrap_bams((0 if _entering else _angle_bams(_camera_yaw)) - _stick_angle)
+	var press := _take_jump()
+	match _mode if not _entering else MODE_END:
 		MODE_GROUND:
 			_ground_tick(press)
 		MODE_AIR:
@@ -1766,6 +1767,7 @@ func _physics_process(delta: float) -> void:
 			_grind_tick(press)
 		MODE_WALL:
 			_wall_ride_tick(press)
+	_entering = _entering and not _path.is_empty()
 	_flat = Vector3(sin(_heading), 0.0, cos(_heading)) * _speed
 	_keep_inside()
 	if _body.global_position.y < _bounds.position.y - 200.0:
@@ -1935,13 +1937,18 @@ func _wall_ride_tick(press: bool) -> void:
 	# FUN_004F1310 and FUN_004D7930: the skater goes on along the wall at its speed and height, big spheres (radius 6) on
 	# the wall; a press of the button jumps off it, the time or the wall running out lets it fall, the ground under it
 	# lands it
+	_wall_ride_move()
+	if _mode != MODE_WALL:
+		return
 	if press:
 		_start_jump(JUMP_WALL)
 		return
 	_ride_left -= 1
 	if _ride_left < 0:
 		_ledge_fall(_body.global_position)
-		return
+
+
+func _wall_ride_move() -> void:
 	var from := _body.global_position
 	var ahead := Vector3(sin(_heading), 0.0, cos(_heading))
 	var to := from + ahead * (_speed / TICK)
@@ -1999,6 +2006,9 @@ func _align_to_rail(hit: Dictionary) -> void:
 func _grind_tick(press: bool) -> void:
 	# FUN_004E6130 and FUN_004E64C0: no stick. The speed comes from the slope under the rail and a little friction
 	# (FUN_004E6220); a press of the jump button hops off, a rail that runs out or stops the skater drops it
+	_grind_move()
+	if _mode != MODE_GRIND:
+		return
 	if press:
 		_rail_free = true
 		_start_jump(JUMP_RAIL)
@@ -2020,8 +2030,6 @@ func _grind_tick(press: bool) -> void:
 			_slope = 0
 			_rail_free = false
 			_ledge_fall(_body.global_position)
-			return
-	_grind_move()
 
 
 func _rail_speed() -> void:
@@ -2128,7 +2136,11 @@ func _show_orientation() -> void:
 # ---- on the ground
 
 func _ground_tick(press: bool) -> void:
-	# FUN_004EEA60: a press of the jump button takes off, anything else is the movement of FUN_004EDFF0 and a step
+	# FUN_004ED060: every state first takes the step the tick before has prepared, and leaves the rest when that ends the state.
+	# FUN_004EEA60: a press of the jump button takes off, anything else is the movement of FUN_004EDFF0
+	_ground_move(false)
+	if _mode != MODE_GROUND:
+		return
 	if press:
 		# FUN_004EEA60: on a curved ramp going up at more than 182 of 65536 and over 1.85 a tick the jump is the ramp's own
 		if PIPE_TYPES.has(_surface) and _surface == 10 and _slope > _ci(0x108) and _speed > _cf(0x104) * TICK:
@@ -2138,7 +2150,6 @@ func _ground_tick(press: bool) -> void:
 		return
 	_move_tick(true)
 	_was_boost_held = _boost_held()
-	_ground_move(false)
 
 
 func _hit_type(hit: Dictionary) -> int:
@@ -2293,6 +2304,7 @@ func _crash(wall: Vector3, pace: float) -> void:
 
 func _crash_tick() -> void:
 	# FUN_004DACC0: the skater slides on, slowing, and gets up when the motion has played
+	_ground_move(true)
 	if _clip_done():
 		_mode = MODE_GROUND
 		_motion_goal = MOTION_IDLE
@@ -2305,7 +2317,6 @@ func _crash_tick() -> void:
 	if (_speed <= 0.0 and before > 0.0) or (_speed >= 0.0 and before < 0.0):
 		_speed = 0.0
 		_brake_accel = 0.0
-	_ground_move(true)
 
 
 # ---- in the air
@@ -2402,7 +2413,6 @@ func _start_jump(kind: int = JUMP_NORMAL) -> void:
 	_sfx(_se_jump)
 	if _trace:
 		print("trace jump at ", _body.global_position, " kind ", kind, " speed ", snappedf(_speed / TICK, 0.001), " heading ", snappedf(rad_to_deg(_heading), 1.0), " launch ", _launch, " motion ", _motion_goal)
-	_air_move()
 
 
 func _take_off_turn(limit: int, widest: int, part: int) -> void:
@@ -2494,8 +2504,9 @@ func _air_tick() -> void:
 	# FUN_004E6770
 	if _jump_held:
 		_jump_held = _jump_down()
-	_air_logic()
 	_air_move()
+	if _mode == MODE_AIR:
+		_air_logic()
 
 
 func _air_logic() -> void:
@@ -2827,7 +2838,7 @@ func _skid_hop() -> bool:
 		return false
 	var run := 0
 	for i in HISTORY:
-		if _mag_hist[i] <= 0.5 or absi(_wrap_bams(head - _angle_hist[i])) > 0x2AAA:
+		if _mag_hist[i] <= 0.5 or absi(_wrap_bams(head - _angle_hist[i])) >= 0x2AAA:
 			break
 		run += 1
 	if run >= 2:
@@ -3121,12 +3132,15 @@ func _path_camera() -> void:
 	_camera.fov = Assets.vertical_fov(_path_vector("fov").x)
 	for sky in _sky:
 		sky.global_position = _camera.global_position
+	_cam_eye = eye
+	_cam_eye_shown = eye
+	_cam_look = _body.global_position + Vector3.UP * CAM_LOOK
+	_cam_look_shown = _cam_look
 	_path_frame += 1
 	if _path_frame >= int(_path["frames"]):
 		_path_frame = int(_path["frames"]) - 1
 		if _mode != MODE_END:
 			_path = {}
-			_reset_camera()
 
 
 func _path_vector(channel: String) -> Vector3:
