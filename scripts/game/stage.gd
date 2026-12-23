@@ -1642,11 +1642,7 @@ func _group_sound(group: int, number: int) -> void:
 	var id := clampi(int(data.get("character", 0)), 0, listing["characters"].size() - 1)
 	var member: int = {4: listing["common"], 0x10: listing["stages"].get(str(data.get("stage_id", "1")), -1),
 			0x11: listing["characters"][id]["effects"], VOICE_GROUP: listing["characters"][id]["voice"]}.get(group, -1)
-	for item in listing["sounds"]:
-		for use in item["uses"]:
-			if int(use[0]) == member and int(use[1]) == number:
-				_sfx("sfx/" + item["file"])
-				return
+	_sfx(Sound.of_bank(member, number))
 
 
 func _update_cans(delta: float) -> void:

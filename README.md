@@ -63,7 +63,7 @@ These write into `build/` and `assets/`, which are ignored by git. Then open thi
 | C or Z, or the right shoulder button | spray (near a graffiti spot) |
 | Escape / Backspace, or B | back |
 | Q / E, R / F, right stick, right mouse button | turn the camera in a stage |
-| M, Tab or Y | in the garage: choose the area on the map (F1 + confirm does too) |
+| arrow keys in the garage | travel between its stops; STREET leads over the map to the skater and into the mission (with F1 on the map offers everything) |
 | F1 | debug: text strip, zone volumes, what the skater ran into |
 | `[` `]` | with F1 on: step through the character's motions in a stage |
 | `,` `.` `/` | with F1 on: sound test, previous / next / again of the bank sounds and effect files |

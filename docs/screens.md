@@ -64,9 +64,24 @@ executable select from it:
 
 There are 15 garage characters. Ids 0 to 9 are the ten skaters in the order Beat, Gum, Tab, Combo, Slate, Piranha, Cube, Mew,
 Yo-Yo, Garam (the names are at `0x82D846D8`; the ids are those of the character containers of `PLAYER.AFS`); 10 to 14 are the
-rivals. The cursor visits the selection slots in order. The game draws the room, then every character with its texture list,
-the camera moving between the slot positions. `E_GARAGE.AFS` member 0 has the six sheets (the map of Tokyo-to, the name
+rivals. `E_GARAGE.AFS` member 0 has the six sheets (the map of Tokyo-to, the name
 plates, the rival plates, the street / system / graffiti / radio titles, the second map and a text page).
+
+The first screen (`garage.gd`) is a camera path (slot 8, 150 frames) with a stop for every entry: 0 graffiti, 17 the uptown, 30 the
+town, 60 the yard where somebody asks to join, 90 records, 105 radio, 120 settings. While the uptown is new the path of slot 0xC is
+used, and the uptown takes the place of the town. The yard is not an entry; the camera goes there from the map, which only shows the
+notice of slot 0x1C0 as long as somebody waits. Slot 0x34C is a table of 76 texts; every name and line of the garage is in it.
+
+| step | what it does |
+|------|--------------|
+| map (`garage_map.gd`) | a sign for every mission the story offers, 24 in the town and 9 in the uptown. The stick takes the nearest open sign within 45 degrees of its direction, then within 67.5 |
+| skater | the row starts at Beat and leaves out who has not joined. 20 ticks from one to the next, the view turns in 5. The figures shown are power / 150, technique and graffiti out of the character's own numbers |
+| greeting | motion 0x2BC + 4 * id at the first skater's place, seen by the camera path 0x314 + 4 * id |
+| race | the rival is set by the mission, cannot be chosen, and greets after the skater |
+| yard | who asks dances (0x2E8 + 4 * id) on the path of slot 0x19C; Combo and Cube come together and take no answer |
+
+The bars slide in and out as a quarter turn of a sine over 15 ticks. The garage has three sound banks of its own (members 60 to 62 of
+`E_SND_SE.AFS`): effects, greetings, and what those say who ask to join.
 
 ## Characters
 

@@ -133,6 +133,15 @@ func effect(name: String) -> void:
 	_play_stream(_stream(EFFECTS + name))
 
 
+## The file of a sound of a bank (tools/sosb.py), by the member of the archive the bank is and the number in it.
+static func of_bank(member: int, number: int) -> String:
+	for item in Assets.json("audio/sfx").get("sounds", []):
+		for use in item["uses"]:
+			if int(use[0]) == member and int(use[1]) == number:
+				return "sfx/" + str(item["file"])
+	return ""
+
+
 func voice(index: int) -> void:
 	# the streams the game keeps in its voice slots: 0 is the "Jet Set Radio" call of the title screen
 	_play_stream(_stream("audio/voices/voice_%d.ogg" % index))

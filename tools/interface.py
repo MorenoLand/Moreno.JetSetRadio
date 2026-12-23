@@ -15,6 +15,7 @@ import json
 import os
 import struct
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract
@@ -40,6 +41,26 @@ GARAGE_PLATES = 0x82CEB2F0           # per character: slot of its name plate spr
 GARAGE_TAGS = 0x82CEB32C             # per character: slot of its small name tag sprite
 GARAGE_SHEET_LIST = 0x82D62890       # patch array: the six garage sheets
 CHARACTERS = 15
+GARAGE_MAIN_PATHS = (0x08, 0x0C)     # the camera along the stops of the first screen, the second one while the other town is new
+GARAGE_CHALLENGE_PATH = 0x19C
+GARAGE_CHALLENGE_PLACE = 0x9C        # where the one stands who wants to join
+GARAGE_GREETING = 0x2BC              # per character: the motion after the choice and the camera that goes with it
+GARAGE_GREETING_PATH = 0x314
+GARAGE_DANCE = 0x2E8
+GARAGE_GUESTS = {"uptown": (0x82D62644, 0x264, 0), "guest_a": (0x82D62724, 0xA0, 0xAC), "guest_b": (0x82D6273C, 0xA4, 0xB0),
+                 "guest_c": (0x82D6262C, 0xA8, 0xB4)}          # what else can be in the room: texture list, tree, motion
+GARAGE_GUEST_PLACE = 0x98            # where the first two guests are, a little beside this record
+GARAGE_WAITING = 0x1C0               # the notice over the map while somebody wants to join
+GARAGE_TEXTS = 0x34C
+GARAGE_PICTURES = (0x360, 0x364, 0x368, 0x36C, 0x370, 0x374, 0x384, 0x388, 0x38C, 0x390, 0x3A0, 0x3A4, 0x3DC, 0x414, 0x418, 0x474, 0x478, 0x47C, 0x480,
+                   0x488, 0x49C, 0x4A4, 0x4B8, 0x4BC, 0x4C0, 0x4C4, 0x4C8, 0x4CC, 0x4D0, 0x4D4, 0x4D8, 0x4DC, 0x4E0, 0x4E4)
+# the signs of the two maps: slot of the place, of the tree and of its motion
+MARKS = {"town": ((0xB8, 0x140, 0x170), (0xBC, 0x144, 0x174), (0xC0, 0x144, 0x174), (0xC4, 0x150, 0x180), (0xD4, 0x148, 0x178), (0xD8, 0x148, 0x178),
+                  (0xDC, 0x148, 0x178), (0xE0, 0x150, 0x180), (0xF0, 0x14C, 0x17C), (0xF4, 0x14C, 0x17C), (0xF8, 0x14C, 0x17C), (0xFC, 0x150, 0x180),
+                  (0x100, 0x150, 0x180), (0x110, 0x150, 0x180), (0xC8, 0x158, 0x188), (0xD0, 0x15C, 0x18C), (0xCC, 0x160, 0x190), (0xE4, 0x158, 0x188),
+                  (0xEC, 0x15C, 0x18C), (0xE8, 0x160, 0x190), (0x104, 0x158, 0x188), (0x10C, 0x15C, 0x18C), (0x108, 0x160, 0x190), (0x138, 0x164, 0x194)),
+         "uptown": ((0x114, 0x150, 0x180), (0x124, 0x150, 0x180), (0x118, 0x158, 0x188), (0x11C, 0x15C, 0x18C), (0x120, 0x160, 0x190), (0x128, 0x158, 0x188),
+                    (0x12C, 0x15C, 0x18C), (0x130, 0x160, 0x190), (0x134, 0x168, 0x198))}
 
 # --- title ---------------------------------------------------------------------------------------------------
 TITLE_BASE = 0x8CF00000
@@ -111,6 +132,13 @@ def export_garage(game, bindings, pictures, out_dir):
     info = {"characters": [], "cameras": [], "plates": [], "tags": []}
 
     sc.add_tree(builder, sc.head(0), slots_of(GARAGE_ROOM_LIST), "room")
+    beside, turned = record(sc.head(GARAGE_GUEST_PLACE))
+    for name, (sheets, tree, clip) in GARAGE_GUESTS.items():
+        here = clip and name != "guest_c"
+        order = sc.add_tree(builder, sc.head(tree), slots_of(sheets), name, [beside[0] + 0.2, beside[1], beside[2] - 4.0] if here else None,
+                            ninja.quaternion(ninja.rotation_matrix([turned[0], turned[1] + 0x444 * scene.TURN, turned[2]], 0)) if here else None)
+        if clip:
+            sc.animate(builder, name + "_a", order, sc.motion_at(sc.head(clip), len(order)))
 
     objects, places = table(GARAGE_OBJECTS), table(GARAGE_PLACEMENTS)
     for i in range(CHARACTERS):
@@ -127,7 +155,16 @@ def export_garage(game, bindings, pictures, out_dir):
                 name = "char%02d_%s" % (i, label)
                 sc.animate(builder, name, order, m)
                 idles.append({"name": name, "frames": m.frames})
-        info["characters"].append({"id": i, "node": "char%02d" % i, "position": pos, "angles": ang,
+        extra = {}
+        greeting = i if i < 10 else 10 if i == 14 else -1
+        for label, first in (("greeting", GARAGE_GREETING), ("dance", GARAGE_DANCE)):
+            m = sc.motion_at(sc.head(first + 4 * greeting), len(order)) if greeting >= 0 else None
+            if m:
+                sc.animate(builder, "char%02d_%s" % (i, label), order, m)
+                extra[label] = m.frames
+        if greeting >= 0:
+            extra["greeting_path"] = sc.camera_at(sc.head(GARAGE_GREETING_PATH + 4 * greeting))
+        info["characters"].append({**extra, "id": i, "node": "char%02d" % i, "position": pos, "angles": ang, "turn": rest,
                                    "slot": sc.exe(GARAGE_ORDER + 4 * i), "idle": idles})
     for i in range(CHARACTERS):
         a = record(table(GARAGE_CAMERA_POSITION)[i])
@@ -141,6 +178,28 @@ def export_garage(game, bindings, pictures, out_dir):
             info[key].append(sprite_json(s, sheets) if s else None)
     info["sprites"] = [sprite_json(s, sheets) for s in sc.sprites()]
     info["sheets"] = sheets
+    info["pictures"] = {"%03x" % slot: hud_picture(sc, slot, sheets) for slot in GARAGE_PICTURES}
+    info["main"] = [sc.camera_at(sc.head(slot)) for slot in GARAGE_MAIN_PATHS]
+    place = record(sc.head(GARAGE_CHALLENGE_PLACE))
+    info["challenge"] = {"path": sc.camera_at(sc.head(GARAGE_CHALLENGE_PATH)), "position": place[0], "turn": ninja.quaternion(ninja.rotation_matrix(place[1], 0))}
+    texts = sc.head(GARAGE_TEXTS)
+    info["texts"] = [bytes(sc.data[p - GARAGE_BASE:p - GARAGE_BASE + 160]).split(b"\0")[0]
+                     for p in (sc.blob.u32(texts + 4 * i) for i in range(72))]
+    # the names of the chapters are written with the wide letters of the first release
+    info["texts"] = [unicodedata.normalize("NFKC", t.decode("cp932", "replace")) if any(c > 0x7F for c in t) else t.decode() for t in info["texts"]]
+    signs, found = glb.Builder(), {}
+    info["marks"] = {name: [] for name in MARKS}
+    for name, rows in MARKS.items():
+        for at, tree, clip in rows:
+            label = "mark_%03x" % tree
+            if label not in found:
+                order = sc.add_tree(signs, sc.head(tree), slots_of(GARAGE_SHEET_LIST), label)
+                m = sc.motion_at(sc.head(clip), len(order))
+                sc.animate(signs, label + "_0", order, m)
+                found[label] = [m.frames]
+            info["marks"][name].append({"model": label, "at": list(sc.blob.f32s(sc.head(at) + 8, 2))})
+    info["marks"]["frames"] = {name: frames[0] for name, frames in found.items()}
+    sc.add_tree(signs, sc.head(GARAGE_WAITING), slots_of(GARAGE_SHEET_LIST), "waiting")
 
     paths = []
     for off in range(0x10, 0x4C0, 4):
@@ -152,6 +211,7 @@ def export_garage(game, bindings, pictures, out_dir):
     path = os.path.join(out_dir, "models", "garage.glb")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)
+    signs.save(os.path.join(out_dir, "models", "marks.glb"))
     return info
 
 
@@ -200,10 +260,10 @@ def export_loading(game, bindings, pictures, out_dir):
 
 def hud_picture(sc, slot, sheets):
     """The parts of a picture: 0x40 byte elements with a place, a size, a colour and a rectangle of a sheet."""
-    first, count = (struct.unpack_from(">2I", sc.data, sc.head(slot) - HUD_BASE))
+    first, count = (struct.unpack_from(">2I", sc.data, sc.head(slot) - sc.base))
     parts = []
     for i in range(count):
-        at = first - HUD_BASE + 0x40 * i
+        at = first - sc.base + 0x40 * i
         sheet, attributes = struct.unpack_from(">2H", sc.data, at)
         x, y, w, h = struct.unpack_from(">4f", sc.data, at + 4)
         color = struct.unpack_from(">I", sc.data, at + 0x20)[0]
