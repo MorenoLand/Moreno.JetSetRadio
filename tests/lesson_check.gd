@@ -2,7 +2,7 @@ extends SceneTree
 # Plays the recording of every lesson and holds it against what the lesson asks for: the skater who shows a move has to pass it. Then that a
 # lesson leads from the part that shows a move to the part that asks for it. --only=MEMBER,BLOCK plays one; --trace prints its way.
 # Needs the exported assets.
-const LESSONS := [["1", 10, [0, 2, 4, 6, 8, 20]], ["1", 6, [0]], ["2", 16, [0, 2, 4]], ["2", 34, [0, 2, 4]], ["3", 29, [0, 2, 4]], ["1", 5, [0, 2, 4]]]
+const LESSONS := [["1", 10, [0, 2, 4, 6, 8, 20]], ["1", 6, [0]], ["2", 16, [0, 2, 4]], ["3", 34, [0, 2, 4]], ["3", 29, [0, 2, 4]], ["1", 5, [0, 2, 4]]]
 const LAST_PLACES := {20: 5}           # every other lesson has the placements of half its number
 const KINDS := {0: "grind", 2: "wall", 4: "long jump", 5: "tag", 6: "hop", 7: "jump", 8: "stand", 9: "passed"}
 

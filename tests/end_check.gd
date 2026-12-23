@@ -65,8 +65,8 @@ func _end(at: int, case: Array) -> void:
 	for i in 20:
 		await physics_frame
 	var rules: Dictionary = stage._mission.rules
-	stage._score = 6000
-	stage._cans_left = 7
+	stage._tagger.score = 6000
+	stage._tagger.cans = 7
 	stage._mission.ticks_left = 0 if case[3] else 3725
 	stage._clock_left = stage._mission.ticks_left / 30.0
 	stage._mission.finish(case[2])

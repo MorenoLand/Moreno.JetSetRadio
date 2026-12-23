@@ -33,6 +33,15 @@ and where it leads; also the ranks and the tunes. `-- --shots=FOLDER` saves pict
 `lesson_check.gd` plays the recording of every lesson, the skater who shows the moves, and holds it against what the lesson asks for.
 `-- --only=MEMBER,BLOCK` plays one (the whole run takes a while).
 
+`rival_check.gd` plays the recordings of the rivals: each part has to end near the start of the next, and the back of a chased one has to take
+ten presses. `-- --only=MEMBER` plays one mission.
+
+`police_check.gd` brings a squad of each kind of officer: it has to stay away while the camera sees its place, wake when the skater comes into
+its area, leap, hold on and cost him health, and leave when it is sent off. It also drops the skater into a pit, puts
+him before shooters and guards, and in the way of the car. The flyers have to follow their ring and shoot, the elite ones have to be sprayed
+while they rest, and all have to leave. The captain has to go round his places, fire six shots and sit dazed once his back is sprayed.
+`-- --only=people`, `flyers`, `captain` or `cars` does one part, `-- --trace` shows the way.
+
 `progress_check.gd` and `garage_check.gd` check the saves and the garage.
 
 Screens can be checked by starting the game at one and saving a picture (see the README for the arguments):

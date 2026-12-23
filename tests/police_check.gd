@@ -1,0 +1,493 @@
+extends SceneTree
+# The officers of the first mission: a squad stays away while the camera sees its place, wakes when the player comes into its area, comes for
+# him, leaps and holds on, and goes away when it is sent off. --trace shows the way.
+const NAMES := ["ASLEEP", "STARTLED", "CHOOSE", "ON_WAY", "STRAIGHT", "HOME", "ATTACK", "CALLED", "LEAVES"]
+const LIMIT := 1200
+
+const BEATS := [[0, "1"], [12, "2"], [24, "3"]]     # missions with the captain, and their stages
+const SKIES := [[15, "2"]]                  # the missions with flyers
+const ROUTES := [[3, "1"], [27, "3"]]     # the missions the car drives in, and their stages
+
+var _stage: Node
+var _failed := 0
+var _trace := false
+var _spot: Vector3                     # in the area of the first squad
+
+
+func _init() -> void:
+	_run.call_deferred()
+
+
+func _expect(what: String, got: Variant, wanted: Variant) -> void:
+	if got != wanted:
+		_failed += 1
+		print("FAIL ", what, ": ", got, " instead of ", wanted)
+
+
+func _run() -> void:
+	var game: Node = load("res://scripts/game/game.gd").new()
+	game._register_input()
+	game.free()
+	_trace = "--trace" in OS.get_cmdline_user_args()
+	seed(1)
+	var made: Dictionary = Assets.json("enemies")["0"]
+	_expect("motions", made["frames"].size(), 24)
+	var only := "".join(Array(OS.get_cmdline_user_args()).filter(func(a: String) -> bool: return a.begins_with("--only="))).trim_prefix("--only=")
+	if only in ["", "people"]:
+		await _load(0, "1")
+		await _hunt()
+		_bump()
+		_drown()
+		for kind: String in ["1", "3"]:
+			_kind(kind)
+		_shooters()
+		for kind in [26, 27, 28, 29]:
+			_post(kind)
+		_road()
+		_stage.free()
+	for pair in SKIES if only in ["", "flyers"] else []:
+		await _load(pair[0], pair[1])
+		_flies(pair[0])
+		_stage.free()
+	for pair in BEATS if only in ["", "captain"] else []:
+		await _load(pair[0], pair[1])
+		_walks(pair[0])
+		_stage.free()
+	for pair in ROUTES if only in ["", "cars"] else []:
+		await _load(pair[0], pair[1])
+		_drives(pair[0])
+		_stage.free()
+	print("police_check: ", "ok" if _failed == 0 else "%d failed" % _failed)
+	quit(0 if _failed == 0 else 1)
+
+
+func _load(member: int, stage: String) -> void:
+	var skater: Dictionary = Assets.json("skaters")["skaters"][0]
+	_stage = load("res://scripts/game/stage.gd").new()
+	_stage.data = {"stage_id": stage, "stage": Assets.model("models/stage%s.glb" % stage), "skater": Assets.model(str(skater["file"])), "character": 0, "mission": member}
+	root.add_child(_stage)
+	while not _stage._started:
+		await physics_frame
+	_stage.set_physics_process(false)
+
+
+func _bump() -> void:
+	# somebody who stands still in the way throws a fast skater back and costs health, once until the safe time is over
+	var player: Skater = _stage._skater
+	player.reset_motion()
+	player.safe = 0
+	player.heading = 0.0
+	player.speed = 60.0
+	var here := player.global_position
+	var health: int = _stage._health
+	var hit := {"own": here + Vector3(0.0, 8.0, 2.0), "own_was": here + Vector3(0.0, 8.0, 0.0), "was": here + Vector3(0.0, 8.0, 4.0), "moved": Vector3.ZERO, "pace": 0.0, "part": 1}
+	player.struck = hit.duplicate()
+	_expect("struck", player._struck(), true)
+	_expect("thrown back", [player.mode, player.motion_goal, player.speed], [Skater.MODE_CRASH, 79, -60.0])
+	_expect("a bump costs health", health - _stage._health, player._ci(0x20))
+	player.struck = hit.duplicate()
+	_expect("safe for a while", player._struck(), false)
+	player.reset_motion()
+
+
+func _drown() -> void:
+	# a pit of the first district: the skater falls in, comes back at the place of the pit and stands up
+	var player: Skater = _stage._skater
+	var back: Dictionary = Assets.json("pits")["1"]["0"]
+	var health: int = _stage._health
+	_expect("the street is no pit", _stage._pits.at(Vector3(back["place"][0], back["place"][1], back["place"][2]), 0).is_empty(), true)
+	player.reset_motion()
+	player.mode = Skater.MODE_AIR
+	player.global_position = Vector3(-146.0, -43.0, -466.0)
+	player.pit = _stage._pits.at(player.global_position, 0)
+	_expect("the canal is one", player.pit.is_empty(), false)
+	player._sink()
+	_expect("it costs health", health - _stage._health, player._ci(0x44))
+	var ticks := 0
+	while player.mode == Skater.MODE_PIT and ticks < 300:
+		player._pit_tick()
+		player.animate()
+		ticks += 1
+	_expect("up again", player.mode, Skater.MODE_GROUND)
+	print("from the pit after ", ticks, " ticks")
+	_expect("where the pit puts him", player.global_position.distance_to(Vector3(back["place"][0], back["place"][1], back["place"][2])) < 1.0, true)
+
+
+func _flies(member: int) -> void:
+	# every squad of flyers comes, keeps its places, and does what its places say while the skater is near and while he is far
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var squads := 0
+	for group in _stage._placed()["groups"]:
+		for data in group:
+			if not data.has("path") or not int(data["kind"]) in [8, 24]:
+				continue
+			var known: Dictionary = data.duplicate()
+			known["wake"] = Squad.AROUND
+			known["near"] = [INF]
+			var first := Vector3(known["path"][1][0], known["path"][1][1], known["path"][1][2])
+			player.global_position = first + Vector3.UP * 5000.0
+			var marks: Array = _stage._placed().get("marks", [])
+			police.bring(-50, [known], marks[0] if int(known["kind"]) == 24 else {})
+			var flock: Flock = police.posts[-1]
+			var climb := absf(first.y - float(known["path"][0][1])) / float(known["path"][0][3]) + 600.0
+			var open := 0
+			var dazed := 0
+			var does := {}
+			var clips := {}
+			var stray := 0
+			var astray := 0
+			var fired := 0
+			var fastest := 0.0
+			for i in 1200:
+				if i == 600:
+					player.global_position = flock.at + Vector3(60.0, -20.0, 60.0)
+				var was: Vector3 = flock.at
+				police.tick(-1)
+				fired += police._bullets.filter(func(b: Dictionary) -> bool: return b["ticks"] == 1).size()
+				if not flock.carried.is_empty():
+					if flock.carried["open"]:
+						open += 1
+						if open == 20:
+							var spot: int = _stage._spots.near(flock.members[0].at + flock.members[0].basis * Vector3(0.0, 0.0, -8.0))
+							_expect("the spot of flock %d can be reached from behind" % squads, spot >= 0 and _stage._spots.list[spot] == flock.carried, true)
+							flock.carried["count"] = 1
+					_stage._spots.tick()
+				dazed += 1 if (flock.members[0] as Flyer)._body == 12 else 0
+				does[flock._does] = int(does.get(flock._does, 0)) + 1
+				fastest = maxf(fastest, was.distance_to(flock.at))
+				for flyer: Flyer in flock.members:
+					clips[flyer._body] = int(clips.get(flyer._body, 0)) + 1
+					if i > 200 and flock._does == Flock.FLIES:
+						astray = astray + 1 if flyer.at.distance_to(flyer.slot) > 5.0 else 0
+						stray = maxi(stray, astray)
+			squads += 1
+			print("flock ", member, "/", squads, " kind ", known["kind"], " of ", known["count"], ": does ", does, " clips ", clips, " stray ", stray, " shots ", fired, " fastest ", snappedf(fastest, 0.01), " open ", open, " dazed ", dazed)
+			_expect("flock %d of %d is dazed when it is sprayed" % [squads, member], dazed > 0, open > 0)
+			_expect("its group woke", police.came_to(-50, Police.WOKE), 1)
+			_expect("flock %d of %d is awake" % [squads, member], does.get(Flock.SLEEPS, 0) < 10 and does.get(Flock.COMES, 0) <= climb, true)
+			_expect("flock %d of %d goes round" % [squads, member], does.get(Flock.FLIES, 0) + does.get(Flock.RUSHES, 0) + does.get(Flock.STANDS, 0) > 100 or dazed > 0 or climb > 1000.0, true)
+			_expect("flock %d of %d keeps its places" % [squads, member], stray < 400, true)
+			police.dismiss(-50)
+			for i in 1500:
+				if not flock in police.posts:
+					break
+				police.tick(-1)
+			_expect("flock %d of %d goes away" % [squads, member], police.posts.any(func(p: Post) -> bool: return p is Flock and p.leaving), false)
+	_expect("squads of flyers of %d" % member, squads > 0, true)
+
+
+func _walks(member: int) -> void:
+	# the captain goes round his places, draws when the skater stands before him, fires six shots, and sits dazed once his back is sprayed
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var placed: Dictionary = _stage._placed()
+	var captains := 0
+	for group in placed["groups"]:
+		for data in group:
+			if int(data["kind"]) != Police.CAPTAIN:
+				continue
+			captains += 1
+			var called := "captain %d of %d" % [captains, member]
+			var places: Array = data["round"]
+			var first := Vector3(places[0][0], places[0][1], places[0][2])
+			for district in police._graphs:
+				for graph: Zones in district:
+					police.zones = graph if graph.box_of(first) >= 0 else police.zones
+			player.global_position = first + Vector3(9000.0, 5000.0, 9000.0)
+			police.bring(-60, [data], placed["marks"][0])
+			var captain: Captain = police.squads[-1]
+			_stage._camera.global_position = first + Vector3(0.0, 9000.0, 0.0)
+			var reached := []
+			var edge := 0
+			for i in 4000:
+				var before := captain.state
+				police.tick(-1)
+				edge += 1 if captain._aloft and captain.speed > 0.0 else 0
+				if captain.state == Captain.AT_PLACE and before != Captain.AT_PLACE:
+					reached.append(posmod(captain._place, places.size()))
+				if reached.size() > mini(places.size(), 4):
+					break
+			print(called, ": ", places.size(), " places, came to ", reached, " in the air ", edge, " at ", captain.at.snapped(Vector3.ONE), " state ", captain.state, " box ", captain._box, " boxes of the places ", places.map(func(p: Array) -> int: return police.zones.box_of(Vector3(p[0], p[1], p[2])) if police.zones else -1))
+			_expect(called + " goes round", reached.size() > 1, true)
+			var states := {}
+			var shots := 0
+			var meant := 0
+			for i in 1500:
+				if not captain._hunts and i % 20 == 0:
+					var ahead := captain.at + Officer.toward(captain.turn) * 60.0
+					player.global_position = ahead if police.zones.box_of(ahead) >= 0 else player.global_position
+				police.tick(-1)
+				states[captain.state] = int(states.get(captain.state, 0)) + 1
+				for bullet in police._bullets.filter(func(b: Dictionary) -> bool: return b["ticks"] == 1):
+					shots += 1
+					meant += 1 if bullet["hits"] else 0
+				if states.has(Captain.PUTS_AWAY) and captain.state != Captain.PUTS_AWAY:
+					break
+			print(called, ": states ", states, " shots ", shots, " that hit ", meant)
+			_expect(called + " fires", shots, 6)
+			_expect(called + " woke", police.came_to(-60, Police.WOKE), 1)
+			player.global_position = first + Vector3(9000.0, 5000.0, 9000.0)
+			police.tick(-1)
+			captain.carried["count"] = 1
+			_stage._spots.tick()
+			for i in 10:
+				police.tick(-1)
+			_expect(called + " is dazed", [captain.state, captain._clip], [Captain.DAZED, Captain.SITS])
+			police.dismiss(-60)
+			for i in 1500:
+				if not captain in police.squads:
+					break
+				police.tick(-1)
+			_expect(called + " goes away", police.squads.any(func(s: Squad) -> bool: return s is Captain), false)
+	_expect("captains of %d" % member, captains > 0, true)
+
+
+func _drives(member: int) -> void:
+	# every car of a mission stays on the ground of its route, and gets to the end of it or round it
+	var police: Police = _stage._police
+	_stage._skater.global_position = Vector3(0.0, 5000.0, 0.0)
+	var cars := 0
+	for group in _stage._placed()["groups"]:
+		for data in group:
+			if not data.has("route"):
+				continue
+			var known: Dictionary = data.duplicate()
+			known["wake"] = Squad.AROUND
+			known["near"] = [INF]
+			police.bring(-40, [known])
+			var car: Interceptor = police.cars[-1]
+			var reached := 0
+			var longest := 0
+			var walled := 0
+			var steepest := 0
+			var next := car._next
+			var last := int(known["route"][-1][4])
+			for i in LIMIT * 2:
+				police.tick(-1)
+				reached += 1 if car._next != next else 0
+				next = car._next
+				longest = maxi(longest, car._dropped)
+				walled += 1 if car._walled else 0
+				steepest = maxi(steepest, absi(car._pitch))
+				if car._done and car.speed == 0.0 or car._dropped > 60:
+					break
+			cars += 1
+			print("route ", member, "/", cars, ": ", known["route"].size(), " places, reached ", reached, ", ends with ", last, ", standing ", car._done, ", in the air ", longest, ", walls ", walled, ", steepest ", steepest,
+					", at ", car.at.snapped(Vector3.ONE))
+			# 14 needs another car in the way: without one it goes on from wall to wall
+			_expect("car %d of %d gets on, or a wall stops it" % [cars, member], reached >= known["route"].size() - 1 or car._dropped > 60 or walled > 0 and (car._done or last == 14), true)
+			_expect("car %d of %d stands or goes on" % [cars, member], car._done or car.speed > 0.0, true)
+			police.remove(-40)
+			police.tick(-1)
+	_expect("cars of %d" % member, cars > 0, true)
+
+
+func _road() -> void:
+	# the agents' car waits, drives its route when the skater is near, throws him when he stands in the way, and spins to a stop
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	player.reset_motion()
+	player.global_position = _spot
+	player.safe = 0
+	player.struck = {}
+	player.shot = false
+	var a := _spot + Vector3(0.0, 0.0, -150.0)
+	police.bring(-30, [{"kind": 14, "wake": Squad.AROUND, "near": [200.0], "place": [a.x, a.y, a.z], "turn": [], "count": 3,
+			"route": [[a.x, a.y, a.z, 1.8518, 0], [a.x, a.y, a.z + 110.0, 1.8518, 0], [a.x, a.y, a.z + 230.0, 1.8518, 9]]}])
+	var car: Interceptor = police.cars[0]
+	_expect("the car waits", [car.visible, car._state], [false, 0])
+	var hit := -1
+	var states: Array = []
+	for i in LIMIT:
+		player.animate()
+		police.tick(2)
+		if hit < 0 and not player.struck.is_empty():
+			hit = i
+			var health: int = _stage._health
+			_expect("it throws him", player._struck(), true)
+			_expect("and costs health", [health - _stage._health, player.motion_goal in [84, 87, 83, 79, 82, 80]], [player._ci(0x28), true])
+			player.global_position = _spot + Vector3(60.0, 0.0, 0.0)
+		player.struck = {}
+		if states.is_empty() or states[-1] != car._state:
+			states.append(car._state)
+		if _trace and i % 5 == 0:
+			print("car ", i, " ", car.at - a, " speed ", snappedf(car.speed, 0.01), " turn ", car.turn, " yaw ", car._yaw, " pitch ", car._pitch, " roll ", car._roll, " state ", car._state, " frame ", car._frame)
+	print("car hit at ", hit, ", went ", (car.at - a).snapped(Vector3.ONE * 0.1), " through ", states)
+	_expect("the car hits him", hit > 0, true)
+	_expect("it stands, a wreck", [car.speed, car._done, car._wreck.visible, car._solids[0].disabled], [0.0, true, true, false])
+	_expect("it ends in the spin", states[-1], 8)
+	police.remove(-30)
+	police.tick(2)
+	_expect("the car is taken away", police.cars.size(), 0)
+
+
+func _post(kind: int) -> void:
+	# guards at a fixed place shoot at somebody who stands still near them, and leave a dashing one alone
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	player.reset_motion()
+	player.global_position = _spot
+	player.safe = 0
+	player.shot = false
+	player.gassed = false
+	police.bring(-20, [{"kind": kind, "wake": Squad.AROUND, "near": [90.0], "place": [_spot.x, _spot.y, _spot.z + 40.0], "turn": [0, 0, 0], "count": 1,
+			"posts": [[_spot.x, _spot.y, _spot.z + 40.0, 0, 0], [_spot.x + 60.0, _spot.y, _spot.z + 60.0, 0, 1]]}])
+	var post: Post = police.posts[0]
+	var name_of: String = Assets.json("enemies")[str(kind)]["name"]
+	_expect("%s hidden at first" % name_of, post.members[0].visible, false)
+	var felt := -1
+	var shells := 0
+	for i in LIMIT:
+		player.animate()
+		police.tick(2)
+		shells = maxi(shells, police._shells.size())
+		if felt < 0 and (player.shot or player.gassed):
+			felt = i
+	print(name_of, " felt at ", felt, ", turned ", post.members[0].turn, ", shells ", shells)
+	_expect("%s is there" % name_of, [post.members[0].visible, post.vehicles[0]["node"].visible], [true, true])
+	_expect("%s faces him" % name_of, absi(Skater.wrap_bams(post.members[0].turn - 0x8000)) < 0x100, true)
+	_expect("%s reaches him" % name_of, felt >= 0, true)
+	if kind != Guard.GRENADES:
+		var health: int = _stage._health
+		player.gassed = false
+		player.shot = true
+		_expect("a shot ends the tick", player._struck(), true)
+		_expect("it throws him up", [player.mode, player.motion_goal, player.vy > 0.0, health - _stage._health], [Skater.MODE_CRASH, 84, true, player._ci(0x28)])
+		player.reset_motion()
+		player.global_position = _spot
+		player._burst = 100000
+		player.shot = false
+		var hits := 0
+		for i in LIMIT / 2:
+			police.tick(2)
+			hits += 1 if player.shot and i > 10 else 0
+			player.shot = false
+		_expect("a dash is not hit by %s" % name_of, hits, 0)
+		player._burst = 0
+	police.remove(-20)
+	police.tick(2)
+	_expect("%s is taken away" % name_of, police.posts.size(), 0)
+	for gas in police._shells:
+		gas.queue_free()
+	police._shells.clear()
+
+
+func _shooters() -> void:
+	# those who shoot stay away, fire five shells one after the other and the gas reaches somebody who does not move
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var data: Dictionary = _stage._placed()["groups"][0][0].duplicate()
+	data["kind"] = Squad.SHOOTERS
+	player.reset_motion()
+	player.global_position = _spot
+	player.safe = 0
+	player.struck = {}
+	player.gassed = false
+	police.bring(-9, [data])
+	var shots: Array = []
+	var known: Array = []
+	var gassed_at := -1
+	var nearest := INF
+	for i in LIMIT:
+		player.animate()
+		police.tick(2)
+		for gas in police._shells:
+			if not gas in known:
+				known.append(gas)
+				shots.append(i)
+		nearest = minf(nearest, police.squads[0].at.distance_to(player.global_position))
+		gassed_at = i if gassed_at < 0 and player.gassed else gassed_at
+	print("shots at ", shots.slice(0, 12), ", gassed at ", gassed_at, ", nearest ", snappedf(nearest, 0.1))
+	_expect("a salvo", shots.size() >= data["count"], true)
+	_expect("the gas reaches him", gassed_at >= 0, true)
+	var health: int = _stage._health
+	player.struck = {}
+	player.safe = 0
+	_expect("gas does not end the tick", player._struck(), false)
+	_expect("gas costs health and breath", [health - _stage._health, player._tired], [player._ci(0x2C), 90])
+	police.remove(-9)
+	police.tick(2)
+
+
+func _kind(kind: String) -> void:
+	# the other kinds that go by the same rules, one after the other at the same place
+	var police: Police = _stage._police
+	var data: Dictionary = _stage._placed()["groups"][0][0].duplicate()
+	data["kind"] = int(kind)
+	_stage._skater.reset_motion()
+	_stage._skater.global_position = _spot
+	_stage._skater.pit = {}
+	police.bring(-2 - int(kind), [data])
+	var held := false
+	for i in LIMIT:
+		_stage._skater.animate()
+		police.tick(2)
+		held = held or _stage._skater.holders > 0
+	_expect("%s gets hold of him" % Assets.json("enemies")[kind]["name"], held, true)
+	police.remove(-2 - int(kind))
+	police.tick(2)
+	_expect("%s is taken away" % kind, police.squads.size() + _stage._skater.holders, 0)
+
+
+func _hunt() -> void:
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var groups: Array = _stage._placed()["groups"]
+	var data: Dictionary = groups[0][0]
+	var near: Array = data["near"]
+	police.bring(-1, [data])
+	_expect("squads", police.squads.size(), 1)
+	var squad: Squad = police.squads[0]
+	_stage._camera.global_position = squad.at + Vector3(40.0, 20.0, 0.0)
+	_stage._camera.look_at(squad.at)
+	police.tick(2)
+	_expect("in view it is not there", squad.hidden, true)
+	_stage._camera.global_position = Vector3(near[0], 900.0, near[1])
+	_stage._camera.look_at(Vector3(near[0], 2000.0, near[1] + 1.0))
+	police.tick(2)
+	_expect("out of view it is there", squad.hidden, false)
+	_expect("and sleeps", squad.state, Squad.ASLEEP)
+	var middle := Vector3((near[0] + near[6]) * 0.5, 0.0, (near[1] + near[7]) * 0.5)
+	var floor_at := player.probe.ground(middle + Vector3.UP * 60.0, middle + Vector3.DOWN * 60.0)
+	_expect("ground in its area", floor_at.is_empty(), false)
+	_spot = floor_at.get("position", middle)
+	player.global_position = _spot
+	player.speed = 0.0
+	player.flat = Vector3.ZERO
+	var health: int = _stage._health
+	var from := squad.at.distance_to(player.global_position)
+	var was := -1
+	var held_at := -1
+	var leapt := -1
+	for i in LIMIT:
+		player.animate()
+		player._held_tick()
+		police.tick(2)
+		if _trace and (squad.state != was or i % 60 == 0):
+			var one := squad.members[0]
+			print("trace ", i, " ", NAMES[squad.state], " at ", squad.at.snapped(Vector3.ONE), " far ", snappedf(squad.at.distance_to(player.global_position), 0.1), " speed ", snappedf(squad.speed, 0.01),
+					" member ", one.state, " motion ", one._motion, " at ", one.at.snapped(Vector3.ONE), " held ", player.holders)
+		was = squad.state
+		leapt = i if leapt < 0 and squad.members[0].state == Officer.LEAP else leapt
+		held_at = i if held_at < 0 and player.holders > 0 else held_at
+		await physics_frame
+		if held_at >= 0 and i > held_at + 30:
+			break
+	_expect("woken", squad.state != Squad.ASLEEP, true)
+	print("from ", snappedf(from, 0.1), ", leapt at ", leapt, ", held at ", held_at)
+	_expect("it leaps", leapt >= 0, true)
+	_expect("it gets hold of him", held_at >= 0, true)
+	if held_at >= 0:
+		var one: Officer = squad.members[0]
+		_expect("it hangs on to him", one.at.distance_to(player.global_position) < 20.0, true)
+		player.safe = 1
+		for i in 70:
+			player._held_tick()
+		_expect("it costs health", _stage._health, health - player._ci(0x24))
+	squad.dismiss()
+	for i in 30:
+		player.animate()
+		police.tick(2)
+	_expect("sent off it lets go", player.holders, 0)
+	_expect("and is gone", police.squads.is_empty(), true)

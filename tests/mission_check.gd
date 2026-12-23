@@ -43,7 +43,7 @@ func _play(member: int, block: int, spots: Dictionary, ends: Dictionary) -> void
 				_report(member, block, "has no spot %d of district %d" % [number, district])
 			tags[district] += 1
 			for i in Mission.ROUND:
-				mission.tick(Vector3.ZERO, tags, never)
+				mission.tick(Vector3.ZERO, tags, 0, never)
 	var wanted: bool = rules["tags"].any(func(row: Array) -> bool:
 		var there: int = mission.total() if int(row[1]) == Mission.ALL else rules["counted"][int(row[1])].size()
 		return int(row[0]) <= there and row[2].any(func(e: float) -> bool: return int(mission._events[int(e)][0]) == Mission.WIN))

@@ -23,10 +23,10 @@ func _run() -> void:
 	root.add_child(_stage)
 	while not _stage._started:
 		await physics_frame
-	_stage._cans_left = 20
+	_stage._tagger.cans = 20
 	for level in [1, 2, 3]:
-		var index: int = range(_stage._spots.size()).filter(func(i: int) -> bool:
-			var sp: Dictionary = _stage._spots[i]
+		var index: int = range(_stage._spots.list.size()).filter(func(i: int) -> bool:
+			var sp: Dictionary = _stage._spots.list[i]
 			return sp["counts"] and int(sp["data"]["level"]) == level).front()
 		await _spray(index, level)
 	var tags: Array = _stage._mission._tags_seen
@@ -36,9 +36,9 @@ func _run() -> void:
 
 
 func _spray(index: int, level: int) -> void:
-	var sp: Dictionary = _stage._spots[index]
-	var cans: int = _stage._cans_left
-	var score: int = _stage._score
+	var sp: Dictionary = _stage._spots.list[index]
+	var cans: int = _stage._tagger.cans
+	var score: int = _stage._tagger.score
 	var wanted := 0
 	var used := 1
 	var inside := Vector3.ZERO
@@ -46,45 +46,45 @@ func _spray(index: int, level: int) -> void:
 		inside += Vector3(v[0], v[1], v[2]) / 6.0
 	_stage._place(inside, 0.0)
 	_stage._skater.mode = Skater.MODE_GROUND
-	_expect("the spot found at class %d" % level, _stage._spot_near(), index)
-	_stage._start_tag(index)
+	_expect("the spot found at class %d" % level, _stage._spots.near(_stage._skater.global_position), index)
+	_stage._tagger.start(index)
 	if level == 1:
-		wanted = _stage.SMALL_SCORE
+		wanted = Tagger.SMALL_SCORE
 	else:
 		var table: Dictionary = Assets.json("gestures")
 		var points: int = sp["data"]["points"].size()
 		used = points + 1
 		await _miss(table)
 		for step in points:
-			var seq: Dictionary = table["sequences"][_stage._tag["size"]][step]
+			var seq: Dictionary = table["sequences"][_stage._tagger.tag["size"]][step]
 			await _stick(0, 0.0)
 			for i in int(seq["count"]):
 				wanted += int(table["gestures"][int(seq["list"][i])][5])
 				await _gesture(table["gestures"][int(seq["list"][i])])
-			wanted += _stage.FAST_SCORE
+			wanted += Tagger.FAST_SCORE
 			await _stick(0, 0.0)
-			while int(_stage._tag.get("pause", 0)) > 0:
+			while int(_stage._tagger.tag.get("pause", 0)) > 0:
 				await physics_frame
 	await _stick(0, 0.0)
 	for i in 45:
 		await physics_frame
 	_expect("class %d done" % level, sp["tagged"], true)
-	_expect("cans of class %d" % level, cans - _stage._cans_left, used)
-	_expect("points of class %d" % level, _stage._score - score, wanted)
+	_expect("cans of class %d" % level, cans - _stage._tagger.cans, used)
+	_expect("points of class %d" % level, _stage._tagger.score - score, wanted)
 
 
 func _miss(table: Dictionary) -> void:
 	# the first gesture of the chain begun and let go; one that is a single throw cannot be missed, so a turning one is put in its place
-	var tag: Dictionary = _stage._tag
+	var tag: Dictionary = _stage._tagger.tag
 	tag["chain"] = range(7).filter(func(i: int) -> bool: return int(table["gestures"][int(table["sequences"][tag["size"]][i]["list"][0])][6]) != 0).front()
 	var g: Array = table["gestures"][int(table["sequences"][tag["size"]][tag["chain"]]["list"][0])]
 	await _stick(int(g[2]) - _way(g) * 600, 1.0)
 	await _stick(int(g[2]) + _way(g) * 1200, 1.0)
 	await _stick(0, 0.0)
-	_expect("a missed gesture stands still", _stage._tag.get("pause", 0) > 0, true)
-	for i in _stage.MISSED_TICKS:
+	_expect("a missed gesture stands still", _stage._tagger.tag.get("pause", 0) > 0, true)
+	for i in Tagger.MISSED_TICKS:
 		await physics_frame
-	_expect("the chain starts again", [_stage._tag.get("chain", -1), _stage._tag.get("step", -1)], [0, 0])
+	_expect("the chain starts again", [_stage._tagger.tag.get("chain", -1), _stage._tagger.tag.get("step", -1)], [0, 0])
 
 
 func _way(g: Array) -> int:

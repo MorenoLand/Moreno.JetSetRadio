@@ -39,6 +39,8 @@ python tools/skaters.py
 python tools/items.py
 python tools/graffiti.py                      # the pictures that can be sprayed
 python tools/missions.py                      # the rules and placements of the missions
+python tools/enemies.py                       # the enemies and what they go by
+python tools/pits.py                          # where a falling skater is lost
 python tools/gestures.py "path/to/PC release"   # the spraying gestures (optional)
 python tools/physics.py "path/to/PC release"    # the movement parameters of the skaters
 python tools/collision.py                       # what the skater is tested against in each stage
