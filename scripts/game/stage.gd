@@ -21,13 +21,6 @@ const BODY_HEIGHT := 10.0
 const BODY_RADIUS := 2.2
 const BODY_TALL := 14.0
 const STEP := 2.2
-const CAM_NEAR := 30.0                 # the camera is kept at least this far from the skater (DAT_00618DF8)
-const CAM_FAR := 43.0                  # and at most this far (DAT_0061D0E0), which is also how far ahead of it the point looked at is
-const CAM_HEIGHT := 18.0               # the eye is this far above the ground the skater last stood on (DAT_0061A280)
-const CAM_LOOK := 14.0                 # and the point looked at this far above it (DAT_0061D0CC)
-const CAM_CHEST := 10.0                # the point the camera keeps in view from (DAT_00619524, +0x854 of the player)
-const CAM_CLEAR := 4.0                 # the distance the camera stands off a wall that is in the way (DAT_006194F0)
-const CAM_SMOOTH := 0.3                # the picture moves this much of the way to the wanted view a tick (DAT_006196D4)
 const CAM_FOV := 59.7                  # 0x3555 of 65536 is 75 degrees: taken as the width of a 4:3 picture, a height of 59.7
 const SPRAY_OUT := 30.0
 const SPRAY_FOV := 73.7                # 0x4000, 90 degrees across
@@ -43,14 +36,7 @@ var _stage_nodes: Array = []
 var _sky: Array = []
 var _zone_nodes: Array = []
 var _camera: Camera3D
-var _camera_yaw := 0.0
-var _cam_eye := Vector3.ZERO            # +0x88: where the camera wants its eye
-var _cam_look := Vector3.ZERO           # +0xA0: the point it wants to look at
-var _cam_eye_shown := Vector3.ZERO      # +0x7C: where they are on the screen
-var _cam_look_shown := Vector3.ZERO     # +0x94
-var _sprayed := {}                     # the small spot whose motion is playing: its place and the way it faces
-var _cam_lift := 0.0                    # +0xD0
-var _cam_roll := 0                      # +0xC8: the camera turned about the way it looks, 1/65536 of a turn
+var _chase: ChaseCamera
 var _typed := false                 # the stage is solid by the game's own collision data (assets/collision)
 var _collision_views: Array = []    # what F1 draws of it
 var _hud: Label
@@ -74,15 +60,18 @@ var _people_clock := 0.0
 var _people_tick := 0
 var _people_motions: Array = []    # the walk cycles of the variants (assets/people.json)
 var _people_speeds: Array = []
-var _spots: Array = []             # graffiti spots: {data, node, decal, tagged, centre, yaw}
-var _tag: Dictionary = {}          # the spot being sprayed
-var _cans_left := 0                # spray cans carried (the game starts a mission with none unless a flag is set)
+var _spots: Spots
+var _tagger: Tagger
+var _rivals_go := false
+var _police := Police.new()
+var _pits: Pits
+var _black := ColorRect.new()          # over the picture while a pit has the skater
+var _rivals := {}                  # slot -> the skater there that is not the player's
 var _tag_hint: BitmapText
 var _props: StageProps              # what stands in the streets and answers to the skater
 var _prop_templates := {}         # prop type -> the node tree of the stage file
 var _hull: Array = []              # the spheres on the bones of the skater (assets/skaters.json)
 var _clock_left := TIME_LIMIT
-var _score := 0
 var _mission: Mission
 var _health := 110
 var _souls := 0                         # pieces of graffiti taken in this mission
@@ -139,6 +128,7 @@ func _ready() -> void:
 	add_child(_skater)
 	_skater.silent = _background
 	_skater.setup(int(data.get("figure", data.get("character", 0))), data.get("skater") as Node3D, _typed)
+	_chase = ChaseCamera.new(_skater, _cast.bind(WorldProbe.RAY_CAMERA if _typed else 0xFFFFFFFF))
 
 	_camera = Camera3D.new()
 	_camera.near = 0.5
@@ -173,6 +163,10 @@ func _ready() -> void:
 		_hud_view.health_low = int(values[id][4])
 		_hud_view.cans_full = int(values[id][3])
 	_hud_view.spoken.connect(Sound.radio)
+	_black.color = Color(0.0, 0.0, 0.0, 0.0)
+	_black.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_black)
 	layer.add_child(_hud_view)
 	_tag_hint = BitmapText.new()
 	_tag_hint.font = "mainmenu"
@@ -190,7 +184,11 @@ func _ready() -> void:
 	_load_cars()
 	_load_cans()
 	_load_points()
-	_load_spots()
+	_spots = Spots.new(Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("spots", []), _mission)
+	add_child(_spots)
+	_police.spots = _spots
+	_tagger = Tagger.new(_skater, _spots)
+	_tagger.heard.connect(_sfx)
 	_load_people()
 	_load_props()
 	await get_tree().physics_frame
@@ -268,7 +266,7 @@ func _load_collision() -> bool:
 		body.set_meta("what", "collision mask %d type %d" % [mask, kind])
 		body.set_meta("mask", mask)
 		body.set_meta("type", kind)
-		if mask == 4:
+		if mask in [4, 0x10]:
 			body.set_meta("faces", faces)
 		holder.add_child(body)
 		var shape := CollisionShape3D.new()
@@ -440,6 +438,7 @@ func _make_sky(node: MeshInstance3D) -> void:
 
 func _cast(from: Vector3, to: Vector3, mask: int = 0xFFFFFFFF) -> Dictionary:
 	var query := PhysicsRayQueryParameters3D.create(from, to, mask)
+	query.hit_back_faces = not _typed
 	return _skater.get_world_3d().direct_space_state.intersect_ray(query)
 
 
@@ -573,11 +572,16 @@ func _load_mission() -> void:
 	data["block"] = part[1]
 	data["places"] = part[2]
 	_mission = Mission.new(member, int(data["block"]))
+	Graffiti.rivals = int(_mission.rules["load"]) if int(_mission.rules["load"]) > 0 else Graffiti.rivals
 	_demo = Mission.shown(part)
 	if not _demo.is_empty():
 		_skater.pad = Recording.new(_demo["records"])
 	elif int(_mission.rules["type"]) == Mission.LESSON:
 		_skater.goals = Goals.new(_placed()["goals"])
+	add_child(_police)
+	_police.stage = str(data.get("stage_id", "1"))
+	_police.setup(_placed(), _skater, _camera, Assets.json("skaters")["skaters"][int(data.get("character", 0))])
+	_skater.hurt.connect(_hurt)
 	_mission.event.connect(_mission_event)
 	_mission.ended.connect(_mission_ended)
 	_hud_view.left_out = int(_mission.rules["flags"])
@@ -599,25 +603,69 @@ func _start_music() -> void:
 		Sound.tune(_tune)
 
 
-func _mission_event(kind: int, values: Array) -> void:
+func _mission_event(kind: int, values: Array, number: int) -> void:
 	if kind == Mission.MESSAGE and int(values[2]) == Mission.ENGLISH:
 		_hud_view.say(int(values[0]), values[1])
 	elif kind == Mission.TRAFFIC:
 		_drive(values)
+	elif kind == Mission.RIVAL:
+		_bring_rival(int(values[0]), int(values[1]))
+	elif kind == Mission.RIVALS_GO:
+		_rivals_go = true
+	elif kind in [Mission.GROUP, Mission.GROUP_ITEM]:
+		var marks: Array = _placed().get("marks", []) if kind == Mission.GROUP_ITEM else []
+		_police.bring(number, _placed()["groups"][int(values[0])], marks[int(values[1])] if int(values[1]) < marks.size() else {})
+	elif kind in [Mission.DISMISS, Mission.DISMISS_TOO]:
+		_police.dismiss(int(values[0]))
+	elif kind == Mission.REMOVE:
+		_police.remove(int(values[0]))
+	elif kind == Mission.DISMISS_ALL:
+		_police.dismiss_all()
 	if Skater.trace:
 		print("mission event ", kind, " ", values)
+
+
+func _bring_rival(slot: int, recording: int) -> void:
+	# FUN_00439E20
+	var parts: Array = _placed()["recordings"][recording]
+	if parts.is_empty() or slot in _rivals and _rivals[slot].result != Rival.GONE:
+		return
+	var rival := Rival.new()
+	add_child(rival)
+	rival.setup(parts, int(_mission.rules["type"]), _spots, _skater, _cast.bind(WorldProbe.RAY_CAMERA if _typed else 0xFFFFFFFF))
+	rival.won.connect(_mission.finish.bind(false))
+	_rivals[slot] = rival
+	_tagger.rivals = _rivals.values()
+
+
+func _update_rivals() -> void:
+	for slot in _rivals.keys():
+		var rival: Rival = _rivals[slot]
+		rival.tick(_skater.global_position, _rivals_go)
+		if rival.result == Rival.GONE:
+			_rivals.erase(slot)
+			_tagger.rivals = _rivals.values()
+			rival.queue_free()
+
+
+func _hurt(amount: int) -> void:
+	# FUN_004DC5A0: flag 2 of the mission spares the health
+	if int(_mission.rules["flags"]) & 2 == 0:
+		_health = maxi(_health - amount, 0)
+	if _health == 0:
+		_mission.finish(false)
 
 
 func _mission_ended(won: bool) -> void:
 	_skater.ending = 1 if won else -1
 	_late = _mission.ticks_left == 0
-	print("mission ", "won" if won else "lost", " score ", _score)
+	print("mission ", "won" if won else "lost", " score ", _tagger.score)
 
 
 func _begin_end() -> void:
 	# FUN_004D36A0: a won mission ends in the pose of the skater at a place of the district; FUN_004E3790: a lost one where the
 	# skater stands. Each has the camera motion of the character
-	_tag = {}
+	_tagger.tag = {}
 	_tag_hint.visible = false
 	if _skater.ending > 0:
 		var places: Array = _mission.rules["ends"]
@@ -642,7 +690,7 @@ func _begin_end() -> void:
 	if _skater.ending > 0:
 		var skaters: Array = Assets.json("skaters").get("skaters", [])
 		var joined := Progress.joins(int(_mission.rules["chapter"]), int(_mission.rules["scene"]))
-		_end_view.win(_mission.rules, character, _score, _souls, str(skaters[joined]["label"]) if joined > 0 else "")
+		_end_view.win(_mission.rules, character, _tagger.score, _souls, str(skaters[joined]["label"]) if joined > 0 else "")
 	else:
 		_end_view.lose(_mission.rules, _late, MissionEnd.SPOKEN_WON if _late and MissionMusic.area_of(int(data["mission"])).y == 8 else MissionEnd.SPOKEN_LOST)
 
@@ -702,12 +750,12 @@ func _update_mission() -> void:
 	var tags: Array = []
 	tags.resize(Mission.DISTRICTS)
 	tags.fill(0)
-	for sp in _spots:
+	for sp in _spots.list:
 		if sp["tagged"] and sp["counts"]:
 			tags[int(sp["data"]["district"])] += 1
-	_mission.score = _score
-	_mission.tick(_skater.global_position, tags, func(district: int, number: int) -> bool:
-		return not _tag.is_empty() and int(_spots[_tag["spot"]]["data"]["district"]) == district and int(_spots[_tag["spot"]]["data"]["number"]) == number)
+	_mission.score = _tagger.score
+	_mission.tick(_skater.global_position, tags, _rivals.values().filter(func(r: Rival) -> bool: return r.result == Rival.TAGGED).size(), func(district: int, number: int) -> bool:
+		return not _tagger.tag.is_empty() and int(_spots.list[_tagger.tag["spot"]]["data"]["district"]) == district and int(_spots.list[_tagger.tag["spot"]]["data"]["number"]) == number, _police.came_to)
 	_clock_left = _mission.ticks_left / 30.0
 
 
@@ -1176,331 +1224,6 @@ func _pose_person(person: Dictionary) -> void:
 			bone.scale = Vector3(s[0], s[1], s[2])
 
 
-# Spraying. Read from the x86 code (`FUN_004E4440`, the tagging state of the player; `FUN_004E4000`, one gesture of the
-# tables in assets/gestures.json): the skater is put on the first standing point of the spot, faces the wall, and has to
-# perform the gestures of the step with the stick; a step done moves him to the next point; after a missed gesture he tries
-# the same point again, with the first gestures of the chain. A small spot is sprayed in passing. The stick angle is the game's: 0 up, 65536 a turn, growing towards the left, kept in
-# the top byte; the length is a byte over 255. Not ported: the paint strokes drawn while spraying (the picture appears
-# when the last step is done), the camera of the tagging.
-const SMALL_TICKS := 32                # +9 a tick until 288
-const SMALL_SCORE := 500
-const FAST_SCORE := 50                 # the first gesture of a point thrown from a stick at rest (+0x37C)
-const MISSED_TICKS := 7
-const DONE_TICKS := 21                 # the points of a step are shown for 20 ticks (FUN_004E56D0), the display of the gestures goes a tick later
-const STICK_DEAD := 0.1
-const STICK_FLICK := 0.8
-
-
-func _load_spots() -> void:
-	var entry: Dictionary = Assets.json("stages").get(str(data.get("stage_id", "1")), {})
-	for sd in entry.get("spots", []):
-		var quad: Array = sd.get("quad", [])
-		if quad.is_empty() or (_mission and _mission.leaves_out(int(sd["district"]), int(sd["number"]))):
-			continue
-		var holder := Node3D.new()
-		add_child(holder)
-		# the quad the picture is drawn on: two triangles with their texture coordinates
-		var verts := PackedVector3Array()
-		var uvs := PackedVector2Array()
-		for q in quad:
-			verts.append(Vector3(q[0], q[1], q[2]))
-			uvs.append(Vector2(q[3], q[4]))
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = verts
-		arrays[Mesh.ARRAY_TEX_UV] = uvs
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		var decal := MeshInstance3D.new()
-		decal.mesh = mesh
-		decal.visible = false
-		decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		holder.add_child(decal)
-		var front: Array = sd.get("front", [0.0, 0.0, 1.0])
-		var yaw := atan2(float(front[0]), float(front[2]))
-		# the volume the skater tags from: a point and the outward normal of each side
-		var sides: Array = sd["volume"].map(func(v: Array) -> Plane: return Plane(Vector3(v[3], v[4], v[5]), Vector3(v[0], v[1], v[2])))
-		var where: Array = sd["pos"] if sd["points"].is_empty() else sd["points"][0]
-		var first := Vector3(where[0], where[1], where[2])
-		var icon := Sprite3D.new()
-		icon.texture = Assets.texture("images/sprayy.png")
-		icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		icon.pixel_size = 0.12
-		icon.shaded = false
-		icon.position = first + Vector3.UP * 14.0
-		holder.add_child(icon)
-		_spots.append({"data": sd, "node": holder, "decal": decal, "icon": icon, "tagged": false, "next": 0,
-				"face": yaw + PI, "sides": sides, "size": int(sd["level"]) - 1, "count": 0,
-				"counts": _mission != null and _mission.counts(int(sd["district"]), int(sd["number"])),
-				"first": first})
-
-
-func _spot_near() -> int:
-	# FUN_004A6B50: behind all six sides of a spot that is not done; where two overlap the later one is taken
-	var near := -1
-	for i in _spots.size():
-		var sp: Dictionary = _spots[i]
-		if not sp["tagged"] and int(sp["count"]) == 0 and sp["sides"].all(func(side: Plane) -> bool: return side.distance_to(_skater.global_position) <= 0.0):
-			near = i
-	return near
-
-
-func _update_spots(_delta: float) -> void:
-	for i in _spots.size():
-		var sp: Dictionary = _spots[i]
-		var icon: Sprite3D = sp["icon"]
-		if int(sp["count"]) > 0:
-			sp["count"] = int(sp["count"]) - 1
-			if int(sp["count"]) == 0:
-				_finish_tag(sp)
-				if _skater.goals:
-					_skater.goals.sprayed()
-		icon.visible = not sp["tagged"]
-		if not sp["tagged"]:
-			icon.position = (sp["first"] as Vector3) + Vector3.UP * (14.0 + sin(Time.get_ticks_msec() * 0.004 + i) * 1.5)
-	var near := _spot_near()
-	if _tag_hint:
-		_tag_hint.visible = near >= 0 and _tag.is_empty() and not _background and _cans_left > 0
-
-
-func _angle_diff(a: float, b: float) -> int:
-	# FUN_00486870: b - a taken into -32768 .. 32767
-	var d := (int(b) & 0xFFFF) - (int(a) & 0xFFFF)
-	if d > 0x7FFF:
-		d -= 0x10000
-	if d < -0x8000:
-		d += 0x10000
-	return d
-
-
-func _tag_class() -> int:
-	var characters: Array = Assets.json("gestures").get("characters", [])
-	var id := _skater.character
-	if id >= 0 and id < characters.size():
-		return clampi(int(characters[id][2]), 0, 2)
-	return 0
-
-
-func _max_cans() -> int:
-	var characters: Array = Assets.json("gestures").get("characters", [])
-	var id := _skater.character
-	if id >= 0 and id < characters.size():
-		return int(characters[id][3])
-	return 20
-
-
-func _spray() -> void:
-	# FUN_004CEFE0, asked in every state of the skater: a small spot is sprayed in passing, on a rail or in the air as well, a large one
-	# only from the ground
-	if _background or not _skater.pad.spray_pressed() or not _skater.mode in [Skater.MODE_GROUND, Skater.MODE_GRIND, Skater.MODE_AIR, Skater.MODE_WALL]:
-		return
-	var near := _spot_near()
-	if near >= 0 and (_skater.mode == Skater.MODE_GROUND or (_spots[near]["data"]["points"] as Array).is_empty()):
-		_start_tag(near)
-
-
-func _start_tag(index: int) -> void:
-	var sp: Dictionary = _spots[index]
-	if Assets.json("gestures").is_empty():
-		return
-	# FUN_004CEFE0: with no spray can left the spot cannot be started
-	if _cans_left < 1:
-		_sfx(Sound.TAG_EMPTY)
-		return
-	if (sp["data"]["points"] as Array).is_empty():
-		# a small spot is sprayed in passing: one can, and it is done SMALL_TICKS later (FUN_004E3920)
-		_cans_left -= 1
-		_score += SMALL_SCORE
-		_sfx(Sound.TAG_SMALL)
-		sp["count"] = SMALL_TICKS
-		_skater.anim.spray(_skater.spray_motion(sp["first"]))
-		var front: Array = sp["data"]["front"]
-		_sprayed = {"at": sp["first"], "front": Vector3(front[0], front[1], front[2])}
-		if _skater.goals:
-			_skater.goals.spray(_skater.global_position)
-		return
-	var st := _skater.pad.stick()
-	_tag = {"spot": index, "step": int(sp["next"]), "k": 0, "state": 0, "prev_angle": st.x, "prev_mag": st.y,
-			"pause": 0, "size": _tag_class(), "chain": 0, "fast": 0}
-	_skater.flat = Vector3.ZERO
-	_skater.speed = 0.0
-	_skater.velocity = Vector3.ZERO
-	_place_at_point()
-
-
-func _place_at_point() -> void:
-	# FUN_004E4440 case 0: the skater stands on the point of the step, turned to the wall
-	var sp: Dictionary = _spots[_tag["spot"]]
-	var pts: Array = sp["data"]["points"]
-	var step: int = _tag["step"]
-	_skater.global_position = Vector3(pts[step][0], pts[step][1], pts[step][2])
-	_skater.heading = float(sp["face"])
-	_skater.rotation.y = _skater.heading
-	_tag["state"] = 0
-	_tag["k"] = 0
-	_tag["fast"] = 0
-	var start: Array = Assets.json("gestures").get("start", [128])
-	_skater.motion_goal = int(start[randi() % start.size()])
-
-
-func _gesture_motion(g: int) -> int:
-	# FUN_004E3A30: one of the motions the mask of the gesture allows (the list of the second set is for three
-	# entries of the pointer table that are not used here)
-	var table: Dictionary = Assets.json("gestures")
-	var mask := int((table.get("masks", []) as Array)[g])
-	var bits: Array = []
-	for b in 32:
-		if (mask >> b) & 1:
-			bits.append(b)
-	if bits.is_empty():
-		return Skater.MOTION_IDLE
-	var list: Array = table["motions_a"]
-	return int(list[mini(int(bits[randi() % bits.size()]), list.size() - 1)])
-
-
-func _gesture() -> int:
-	# FUN_004E4000: 0 nothing yet, 1 going on, 2 the step is done, 3 failed
-	var table: Dictionary = Assets.json("gestures")
-	var seq: Dictionary = table["sequences"][_tag["size"]][_tag["chain"]]
-	var count: int = seq["count"]
-	var gid: int = int(seq["list"][mini(int(_tag["k"]), 2)])
-	var g: Array = table["gestures"][gid]
-	var a: int = g[0]
-	var b: int = g[1]
-	var c: int = g[2]
-	var e: int = g[4]
-	var kind: int = g[6]
-	var st := _skater.pad.stick()
-	var cur: float = st.x
-	var mag: float = st.y
-	var prev: float = _tag["prev_angle"]
-	var prev_mag: float = _tag["prev_mag"]
-	var fail := false
-	if kind == 1 and _angle_diff(prev, cur) < 0:
-		fail = true
-	elif kind == 2 and _angle_diff(prev, cur) > 0:
-		fail = true
-	if mag <= STICK_DEAD:
-		fail = true
-	if int(_tag["state"]) == 0:
-		if int(_tag["k"]) == 0 and prev_mag <= STICK_DEAD and mag > STICK_DEAD and _angle_diff(a, cur) > 0 and _angle_diff(b, cur) < 0:
-			_tag["fast"] = FAST_SCORE
-		if kind == 0:
-			if mag <= STICK_FLICK or prev_mag > STICK_FLICK:
-				return 1
-			if _angle_diff(a, cur) <= 0 or _angle_diff(b, cur) >= 0:
-				return 1
-			_skater.motion_goal = _gesture_motion(gid)
-			_tag["k"] = int(_tag["k"]) + 1
-			if int(_tag["k"]) < count:
-				return 1
-			return 2
-		if _angle_diff(a, prev) <= 0 or _angle_diff(b, prev) >= 0 or mag <= STICK_DEAD:
-			return 0
-		if kind == 1:
-			if _angle_diff(c, prev) > 0 or _angle_diff(c, cur) < 0:
-				return 0
-		else:
-			if _angle_diff(c, prev) < 0 or _angle_diff(c, cur) > 0:
-				return 0
-		_skater.motion_goal = _gesture_motion(gid)
-		_tag["state"] = 1
-	elif int(_tag["state"]) != 1:
-		return 1
-	if fail:
-		return 3
-	if kind == 1:
-		if _angle_diff(e, prev) <= 0 and _angle_diff(e, cur) >= 0:
-			_tag["k"] = int(_tag["k"]) + 1
-			_tag["state"] = 0
-			if count <= int(_tag["k"]):
-				return 2
-	elif kind == 2:
-		if _angle_diff(e, prev) >= 0 and _angle_diff(e, cur) <= 0:
-			_tag["k"] = int(_tag["k"]) + 1
-			_tag["state"] = 0
-			if count <= int(_tag["k"]):
-				return 2
-	return 1
-
-
-func _update_tag(delta: float) -> void:
-	var sp: Dictionary = _spots[_tag["spot"]]
-	_skater.velocity = Vector3.ZERO
-	_skater.flat = Vector3.ZERO
-	_skater.speed = 0.0
-	if _skater.pad.spray_pressed():
-		_tag = {}
-		return
-	if _skater.pad.jump_pressed():
-		_tag = {}
-		_skater.start_jump()
-		return
-	if _skater.anim.ended:
-		# FUN_004E3B80: a motion that has ended gives way to one of waiting
-		var idle: Array = Assets.json("gestures")["idle"]
-		_skater.motion_goal = int(idle[randi() % idle.size()])
-	if int(_tag["pause"]) > 0:
-		# the state after a gesture: the skater stands until the display of the gestures is gone, then goes on at the next point, or at
-		# the same one after a miss (FUN_004E3BE0 plays pose 0x85 / 0x84)
-		_tag["pause"] = int(_tag["pause"]) - 1
-		if int(_tag["pause"]) == 0:
-			_next_step(sp)
-		return
-	var result := _gesture()
-	if result == 2 or result == 3:
-		_cans_left = maxi(_cans_left - 1, 0)       # FUN_004E3C40 and FUN_004E3BE0 take one can
-	if result == 2:
-		# FUN_004E3C40: the next point; after the last one the spot is done. FUN_004E5EB0 counts the points of the gestures
-		var table: Dictionary = Assets.json("gestures")
-		var seq: Dictionary = table["sequences"][_tag["size"]][_tag["chain"]]
-		for i in int(seq["count"]):
-			_score += int(table["gestures"][int(seq["list"][i])][5])
-		_score += int(_tag["fast"])
-		sp["next"] = int(_tag["step"]) + 1
-		_sfx(Sound.TAG_DONE if int(sp["next"]) >= (sp["data"]["points"] as Array).size() else Sound.TAG_STEPS[mini(int(_tag["chain"]), Sound.TAG_STEPS.size() - 1)])
-		_tag["pause"] = DONE_TICKS
-		_tag["chain"] = int(_tag["chain"]) + 1
-		_tag["step"] = int(sp["next"])
-	elif result == 3:
-		_sfx(Sound.TAG_MISSED)
-		_tag["pause"] = MISSED_TICKS
-		_tag["chain"] = 0
-		_skater.motion_goal = 133
-	if not _tag.is_empty():
-		var st := _skater.pad.stick()
-		_tag["prev_angle"] = st.x
-		_tag["prev_mag"] = st.y
-
-
-func _next_step(sp: Dictionary) -> void:
-	# FUN_004E4440 case 0: the spot is done, there is no can for the next point, or the skater goes to it
-	if int(sp["next"]) >= (sp["data"]["points"] as Array).size():
-		_finish_tag(sp)
-		if _skater.goals:
-			_skater.goals.done(Goals.TAG, _skater.global_position)
-		_tag = {}
-	elif _cans_left < 1:
-		_sfx(Sound.TAG_EMPTY)
-		_tag = {}
-	else:
-		_place_at_point()
-
-
-func _finish_tag(sp: Dictionary) -> void:
-	sp["tagged"] = true
-	var texture := Graffiti.picture(sp["size"])
-	if texture:
-		var material := StandardMaterial3D.new()
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.albedo_texture = texture
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		material.alpha_scissor_threshold = 0.3
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		(sp["decal"] as MeshInstance3D).material_override = material
-		(sp["decal"] as MeshInstance3D).visible = true
-
-
 const BAMS := TAU / 65536.0
 
 
@@ -1512,6 +1235,9 @@ func _load_props() -> void:
 	_props.setup(str(data.get("stage_id", "1")), _prop_templates,
 			int(Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("block", -1)))
 	_props.ground = _skater.probe.touching
+	_pits = Pits.new(str(data.get("stage_id", "1")))
+	_skater.sank.connect(func(back: Dictionary) -> void: _place(Vector3(back["place"][0], back["place"][1], back["place"][2]), Skater.facing(int(back["turn"]))))
+	_skater.doorways = Doorways.new(str(data.get("stage_id", "1")))
 	_props.sound = _group_sound
 	var skaters: Array = Assets.json("skaters").get("skaters", [])
 	var id := _skater.character
@@ -1563,7 +1289,7 @@ func _update_cans(delta: float) -> void:
 				_can_count += 1
 				# the pickup types 0x14 and 0x15 of the player code add 1 and 5 cans; taken to be the small and
 				# the large can in that order
-				_cans_left = mini(_cans_left + (1 if can["kind"] == 0 else 5), _max_cans())
+				_tagger.cans = mini(_tagger.cans + (1 if can["kind"] == 0 else 5), _tagger.max_cans())
 			_can_label.text = "CANS %d   ITEMS %d" % [_can_count, _item_count]
 			_can_label.visible = Screen.debug
 			node.visible = false
@@ -1611,26 +1337,34 @@ func _physics_process(delta: float) -> void:
 		_end_view.tick()
 	else:
 		_hud_view.ticks_left = roundi(_clock_left * Skater.TICK)
-		_hud_view.cans = _cans_left
-		_hud_view.score = _score
+		_hud_view.cans = _tagger.cans
+		_hud_view.score = _tagger.score
 		_hud_view.health = _health
 	_hud_view.tick()
-	if _skater.ending != 0 and _skater.mode != Skater.MODE_END and ((_tag.is_empty() and _skater.mode == Skater.MODE_GROUND) or (_skater.ending < 0 and not _tag.is_empty())):
+	if _skater.ending != 0 and _skater.mode != Skater.MODE_END and ((_tagger.tag.is_empty() and _skater.mode == Skater.MODE_GROUND) or (_skater.ending < 0 and not _tagger.tag.is_empty())):
 		_begin_end()
 	_update_cans(delta)
 	_update_props()
-	_update_spots(delta)
+	_spots.tick()
+	_update_rivals()
+	if _mission:
+		_police.tick(_props.district())
+	if _tag_hint:
+		_tag_hint.visible = _spots.near(_skater.global_position) >= 0 and _tagger.tag.is_empty() and not _background and _tagger.cans > 0
 	_update_people(delta)
-	if not _tag.is_empty():
-		_update_tag(delta)
+	if not _tagger.tag.is_empty():
+		_tagger.tick()
 		_update_traffic()
 		_skater.animate()
 		_skater.show_orientation()
 		_update_camera(delta)
 		return
-	_skater.tick(_camera_yaw)
+	_skater.tick(_chase.yaw)
+	_skater.pit = _pits.at(_skater.global_position, _props.district()) if _skater.mode != Skater.MODE_PIT else _skater.pit
+	_black.color.a = move_toward(_black.color.a, 1.0 if _skater.mode == Skater.MODE_PIT and not _skater.pit.is_empty() else 0.0, 1.0 / Skater.PIT_TICKS)
 	_update_traffic()
-	_spray()
+	if not _background:
+		_tagger.spray()
 	_skater.waiting = _skater.waiting and not _path.is_empty()
 	if _skater.global_position.y < _skater.bounds.position.y - 200.0:
 		_skater.global_position = _start
@@ -1638,12 +1372,12 @@ func _physics_process(delta: float) -> void:
 	_skater.animate()
 	_skater.show_orientation()
 	if _skater.pad.spray_pressed() and _path.is_empty():
-		_snap_camera()
+		_chase.snap()
 	_update_camera(delta)
 	if Skater.trace and (_trace_ticks or Engine.get_physics_frames() % 15 == 0):
 		print("trace ", _skater.global_position, " mode ", _skater.mode, " speed ", snappedf(_skater.speed / Skater.TICK, 0.001),
 				" vy ", snappedf(_skater.vy, 0.001), " slope ", _skater.slope, " heading ", snappedf(rad_to_deg(_skater.heading), 1.0),
-				" camera ", snappedf(rad_to_deg(_camera_yaw), 1.0), " stick ", _skater.stick_angle, " target ", _skater.stick_target,
+				" camera ", snappedf(rad_to_deg(_chase.yaw), 1.0), " stick ", _skater.stick_angle, " target ", _skater.stick_target,
 				" motion ", _skater.anim.motion, " clip ", _skater.anim.slot, " frame ", snappedf(_skater.anim.frame, 0.1), " lean ", snappedf(_skater.lean, 0.01), " wall ", _skater.wall_ahead,
 				" blocked by ", _skater.blocker)
 	if _hud.visible:
@@ -1654,86 +1388,11 @@ func _physics_process(delta: float) -> void:
 
 func _reset_camera() -> void:
 	_skater.ground_y = _skater.global_position.y
-	_snap_camera()
+	_chase.snap()
 	_update_camera(1.0 / Skater.TICK)
 
 
-func _snap_camera() -> void:
-	# FUN_004D01F0: the camera put 30 behind the skater and 18 up, looking at the point 14 above it. The spray button asks for it
-	# at any time (FUN_004CE390, +0x84)
-	var p := _skater.global_position
-	var ahead := Vector3(sin(_skater.heading), 0.0, cos(_skater.heading))
-	_cam_eye = p - ahead * CAM_NEAR + Vector3.UP * CAM_HEIGHT
-	_cam_look = p + Vector3.UP * CAM_LOOK
-	_cam_eye_shown = _cam_eye
-	_cam_look_shown = _cam_look
-	_camera_yaw = _skater.heading
-
-
-func _camera_mode() -> int:
-	# +0x80 of the player code picks the camera: 0 the leash, 4 on a rail (3 on a wall, 5 and 6 after the launches)
-	match _skater.mode:
-		Skater.MODE_GRIND:
-			return 4
-		Skater.MODE_WALL:
-			return 3
-	if _skater.launch_camera > 0:
-		return _skater.launch_camera
-	return 0
-
-
-func _orbit_camera(mode: int) -> int:
-	# FUN_004D02F0, FUN_004D05C0, FUN_004D0850 and FUN_004D0B00: the camera of a skater on a rail or a wall, or in the air after
-	# a launch. A point is worked out on the player's frame (30 behind and 20 or 25 up on a wall or the way the skater is
-	# going, 10 and 30 about the ground under the skater after a quarter pipe), the eye goes round the point looked at
-	# by 60 of 65536 a tick towards the angle it is at, its distance changes by 0.463 and its height by 1.85. Returns what
-	# the picture is turned to (a wall turns it a quarter)
-	var p := _skater.global_position
-	var up := 25.0
-	var back := 25.0
-	var around := _skater.heading
-	var look := p + _skater.tilt * Vector3(0.0, CAM_LOOK, 0.0)
-	var wanted: Vector3
-	var roll_to := 0
-	match mode:
-		3:
-			up = 20.0
-			wanted = p + _skater.tilt * (-Vector3(sin(around), 0.0, cos(around)) * back + Vector3.UP * up)
-			roll_to = 0x4000 if _skater.wall_side else -0x4000
-		5:
-			up = 10.0
-			back = 30.0
-			look = p + Vector3.UP * CAM_CHEST
-			var base := Vector3(p.x, _skater.ground_y, p.z)
-			wanted = base + (-Vector3(sin(Skater.bams_rad(_skater.cam_angle)), 0.0, cos(Skater.bams_rad(_skater.cam_angle))) * back + Vector3.UP * up)
-		_:
-			wanted = p + _skater.tilt * (-Vector3(sin(around), 0.0, cos(around)) * back + Vector3.UP * up)
-	var here := Vector2(_cam_eye.x - look.x, _cam_eye.z - look.z)
-	var there := Vector2(wanted.x - look.x, wanted.z - look.z)
-	var angle := Skater.rotate_bams(Skater.angle_bams(atan2(here.x, here.y)), Skater.angle_bams(atan2(there.x, there.y)), 60)
-	var radius := move_toward(here.length(), there.length(), 0.462963)
-	_cam_look = look
-	_cam_eye.x = look.x + sin(Skater.bams_rad(angle)) * radius
-	_cam_eye.z = look.z + cos(Skater.bams_rad(angle)) * radius
-	_cam_eye.y = move_toward(_cam_eye.y, wanted.y, 1.85185)
-	_camera_yaw = atan2(-(_cam_eye.x - look.x), -(_cam_eye.z - look.z))
-	return roll_to
-
-
-func _turn_view(angle: float) -> void:
-	# the port's own: the eye is swung round the skater by the look keys
-	var p := _skater.global_position
-	var arm := Vector3(_cam_eye.x - p.x, 0.0, _cam_eye.z - p.z).rotated(Vector3.UP, angle)
-	_cam_eye.x = p.x + arm.x
-	_cam_eye.z = p.z + arm.z
-
-
 func _update_camera(delta: float) -> void:
-	# FUN_004D1680 and FUN_004CFDF0 (the camera of free skating): one tick. The picture is the eye and the point looked
-	# at, each a third of the way a tick to where the camera wants them. The camera wants the eye on the line it already
-	# has to the skater, not nearer than 30 nor further than 43, 18 above the ground the skater last stood on (it does not
-	# follow a jump up), and the point looked at 43 along that line from it, 14 above the ground, or at the skater when
-	# that is higher
 	if not _path.is_empty():
 		_path_camera()
 		return
@@ -1747,45 +1406,15 @@ func _update_camera(delta: float) -> void:
 		for sky in _sky:
 			sky.global_position = _camera.global_position
 		return
-	var p := _skater.global_position
-	var look := Input.get_vector("look_left", "look_right", "look_down", "look_up")
-	if absf(look.x) > 0.01:
-		_turn_view(-look.x * 2.2 * delta)
-	_cam_look_shown += (_cam_look - _cam_look_shown) * CAM_SMOOTH
-	_cam_eye_shown += (_cam_eye - _cam_eye_shown) * CAM_SMOOTH
-	var chest := p + Vector3.UP * CAM_CHEST
-	var blocked := _cast(chest, _cam_eye, WorldProbe.RAY_CAMERA if _typed else 0xFFFFFFFF)
-	if not blocked.is_empty():
-		# FUN_004CF910 and FUN_004D0DF0: something between the skater and the camera, which stands in front of it
-		_cam_eye_shown = (blocked["position"] as Vector3) + (blocked["normal"] as Vector3) * CAM_CLEAR
-		_cam_look_shown = chest
-	var mode := _camera_mode()
-	var roll_to := 0
-	if mode == 0:
-		var base := minf(_skater.ground_y, p.y)
-		var flat := Vector2(_cam_eye.x - p.x, _cam_eye.z - p.z)
-		var length := flat.length()
-		var dir := flat / length if length > 0.001 else Vector2(-sin(_camera_yaw), -cos(_camera_yaw))
-		var dist := clampf(length, CAM_NEAR, CAM_FAR)
-		var lean := _skater.normal.y if _skater.mode != Skater.MODE_AIR else 1.0
-		_cam_eye.x = p.x + dir.x * dist
-		_cam_eye.z = p.z + dir.y * dist
-		_cam_eye.y = base + CAM_HEIGHT * lean + _cam_lift
-		_cam_look.x = p.x + dir.x * (dist - CAM_FAR)
-		_cam_look.z = p.z + dir.y * (dist - CAM_FAR)
-		_cam_look.y = base + maxf(CAM_LOOK, p.y - _skater.ground_y) * lean
-		_camera_yaw = atan2(-dir.x, -dir.y)
-	else:
-		roll_to = _orbit_camera(mode)
-	_cam_roll = Skater.rotate_bams(_cam_roll, roll_to, 0xB6)
-	_camera.position = _cam_eye_shown
-	var view := _cam_look_shown - _cam_eye_shown
-	if view.length() > 0.001:
-		_camera.look_at(_cam_look_shown)
-		if _cam_roll != 0:
-			_camera.rotate_object_local(Vector3(0.0, 0.0, 1.0), Skater.bams_rad(_cam_roll))
+	var swing := Input.get_vector("look_left", "look_right", "look_down", "look_up").x
+	_chase.tick(-swing * 2.2 * delta if absf(swing) > 0.01 else 0.0)
+	_camera.position = _chase.eye_shown
+	if _chase.look_shown.distance_to(_chase.eye_shown) > 0.001:
+		_camera.look_at(_chase.look_shown)
+		if _chase.roll != 0:
+			_camera.rotate_object_local(Vector3(0.0, 0.0, 1.0), Skater.bams_rad(_chase.roll))
 	_camera.fov = CAM_FOV
-	if not _sprayed.is_empty():
+	if not _tagger.sprayed.is_empty():
 		_spray_camera()
 	for sky in _sky:
 		sky.global_position = _camera.global_position
@@ -1795,11 +1424,11 @@ func _spray_camera() -> void:
 	# the end of FUN_004D1680: while the motion of a small spot plays the picture is taken from 30 out of the wall, at the middle between
 	# the spot and the chest. Not in a lesson that is shown (FUN_004CC230)
 	if not _skater.anim.spraying():
-		_sprayed = {}
+		_tagger.sprayed = {}
 	elif not _skater.pad is Recording:
-		var chest := _skater.global_position + Vector3.UP * CAM_CHEST
-		_camera.position = chest + _sprayed["front"] * SPRAY_OUT
-		var look: Vector3 = (chest + _sprayed["at"]) * 0.5
+		var chest := _skater.global_position + _skater.basis.y * ChaseCamera.CHEST
+		_camera.position = chest + _tagger.sprayed["front"] * SPRAY_OUT
+		var look: Vector3 = (chest + _tagger.sprayed["at"]) * 0.5
 		var upright := absf((look - _camera.position).normalized().y) < 0.999
 		_camera.look_at(look, Vector3.UP if upright else Vector3(sin(_skater.heading), 0.0, cos(_skater.heading)))
 		_camera.fov = SPRAY_FOV
@@ -1818,10 +1447,7 @@ func _path_camera() -> void:
 	_camera.fov = Assets.vertical_fov(_path_vector("fov").x)
 	for sky in _sky:
 		sky.global_position = _camera.global_position
-	_cam_eye = eye
-	_cam_eye_shown = eye
-	_cam_look = _skater.global_position + Vector3.UP * CAM_LOOK
-	_cam_look_shown = _cam_look
+	_chase.hand_over(eye)
 	_path_frame += 1
 	if _path_frame >= int(_path["frames"]):
 		_path_frame = int(_path["frames"]) - 1
@@ -1880,4 +1506,4 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_SLASH and _effect_index >= 0:
 			_sfx(_effects[_effect_index])
 	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-		_turn_view(-event.relative.x * 0.005)
+		_chase.turn(-event.relative.x * 0.005)

@@ -1,5 +1,5 @@
 class_name SkaterAnimator
-extends RefCounted
+extends Figure
 # Poses the skater from the motion table of the game (assets/motions.json), one step a tick.
 
 const RATE_MAX := 2.0
@@ -43,9 +43,6 @@ var progress := 0.0
 var _table: Array = []
 var _slots: Array = []
 var _anims: Array = []
-var _player: AnimationPlayer
-var _skel: Skeleton3D
-var _cache: Dictionary = {}
 var _shown: Dictionary = {}
 var _from: Dictionary = {}
 var _fade := 1.0
@@ -69,10 +66,7 @@ func setup(model: Node3D) -> void:
 	_table = data.get("motions", [])
 	_slots = data.get("slots", [])
 	_anims = data.get("anims", [])
-	_player = Assets.player_of(model)
-	_skel = _skeleton_in(model)
-	if _player:
-		_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	bind(model)
 
 
 func definition(id: int) -> Dictionary:
@@ -398,77 +392,6 @@ func _take_turn(kept: float) -> void:
 
 func _frames(at: int) -> int:
 	return int(_slots[at].get("frames", 0)) if at >= 0 and at < _slots.size() else 0
-
-
-func _pose(at: int, when: float) -> Dictionary:
-	# a clip at a frame: whole frames are taken as they are, between two the pose is between them
-	var poses := _sampled(at)
-	if poses.is_empty():
-		return {}
-	var first := clampi(int(when), 0, poses.size() - 1)
-	var part := when - floorf(when)
-	return poses[first] if part < 0.0001 else _mix(poses[first], poses[(first + 1) % poses.size()], part)
-
-
-func _sampled(at: int) -> Array:
-	if _cache.has(at):
-		return _cache[at]
-	var name := "m%03d" % at
-	var poses: Array = []
-	if _player and _skel and _player.has_animation(name) and _frames(at) > 0:
-		var clip := _player.get_animation(name)
-		clip.loop_mode = Animation.LOOP_NONE
-		_skel.reset_bone_poses()
-		_player.play(name, 0.0)
-		for i in _frames(at):
-			_player.seek(float(i) / 30.0, true)
-			poses.append(_read())
-		_player.stop()
-	_cache[at] = poses
-	return poses
-
-
-func _read() -> Dictionary:
-	var pos := PackedVector3Array()
-	var rot: Array[Quaternion] = []
-	var scl := PackedVector3Array()
-	for i in _skel.get_bone_count():
-		pos.append(_skel.get_bone_pose_position(i))
-		rot.append(_skel.get_bone_pose_rotation(i))
-		scl.append(_skel.get_bone_pose_scale(i))
-	return {"pos": pos, "rot": rot, "scl": scl}
-
-
-func _apply(pose: Dictionary) -> void:
-	for i in mini(_skel.get_bone_count(), pose["pos"].size()):
-		_skel.set_bone_pose_position(i, pose["pos"][i])
-		_skel.set_bone_pose_rotation(i, pose["rot"][i])
-		_skel.set_bone_pose_scale(i, pose["scl"][i])
-
-
-func _mix(a: Dictionary, b: Dictionary, weight: float) -> Dictionary:
-	if a.is_empty() or weight >= 1.0:
-		return b
-	if b.is_empty() or weight <= 0.0:
-		return a
-	var pos := PackedVector3Array()
-	var rot: Array[Quaternion] = []
-	var scl := PackedVector3Array()
-	for i in mini(a["pos"].size(), b["pos"].size()):
-		pos.append((a["pos"][i] as Vector3).lerp(b["pos"][i], weight))
-		rot.append((a["rot"][i] as Quaternion).slerp(b["rot"][i], weight))
-		scl.append((a["scl"][i] as Vector3).lerp(b["scl"][i], weight))
-	return {"pos": pos, "rot": rot, "scl": scl}
-
-
-func _skeleton_in(node: Node) -> Skeleton3D:
-	if node is Skeleton3D:
-		return node
-	for child in node.get_children():
-		var found := _skeleton_in(child)
-		if found:
-			return found
-	return null
 
 
 func balls(hull: Array) -> Array:

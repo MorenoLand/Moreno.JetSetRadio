@@ -30,6 +30,11 @@ func step() -> void:
 	_now = int(_records[_at][1]) if _at > 0 else 0
 
 
+## A tick in which nothing is read: what is held stays held.
+func hold() -> void:
+	_before = _now
+
+
 func stick() -> Vector2:
 	return made(int(_records[_at][2]), int(_records[_at][3])) if _at > 0 else Vector2.ZERO
 

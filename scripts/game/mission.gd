@@ -3,7 +3,7 @@ extends RefCounted
 # The rules of a mission (assets/missions.json, exported by tools/missions.py). Eight tables of triggers start lists of events; the
 # game looks at one table a tick in a round of nine (FUN_00437CA0). Events other tasks answer to (enemies, demonstrations ...) are
 # handed on with `event`; the ones that change the rules themselves are done here (FUN_00437E10).
-signal event(kind: int, values: Array)
+signal event(kind: int, values: Array, number: int)
 signal ended(won: bool)
 
 const ROUND := 9
@@ -17,8 +17,15 @@ const AGAINST := 0x20000
 const SURVIVE := 2                     # the type of mission that is won when the time is over
 
 # kinds of events
+const DISMISS := 1                    # the group another event brought goes away,
+const GROUP := 2                      # a group of enemies comes,
+const GROUP_ITEM := 3                 # a group that has something to take from it comes
+const REMOVE := 4                     # one is gone at once
+const DISMISS_TOO := 5
+const DISMISS_ALL := 0x13
 const TRAFFIC := 9
-const PLACE_ITEM := 0xC
+const RIVAL := 0xC                     # slot, recording
+const RIVALS_GO := 0x2C                # those that wait for the player do not any more
 const MESSAGE := 0x10                  # voice, text, language
 const ENGLISH := 1
 const WIN := 0x11
@@ -128,7 +135,7 @@ func run(list: Array) -> void:
 			LINE_MASK:
 				_lines[int(values[1])]["mask"] = int(values[2])
 			_:
-				event.emit(kind, values.slice(1))
+				event.emit(kind, values.slice(1), int(number))
 
 
 func finish(won: bool) -> void:
@@ -138,8 +145,8 @@ func finish(won: bool) -> void:
 	ended.emit(won)
 
 
-## One tick. `tags` holds the counted spots that are done, for each district; `near` answers whether spot (district, number) is being sprayed.
-func tick(at: Vector3, tags: Array, near: Callable) -> void:
+## One tick. `tags` holds the counted spots that are done, for each district, `rivals` the skaters whose back is; `near` answers whether spot (district, number) is being sprayed.
+func tick(at: Vector3, tags: Array, rivals: int, near: Callable, came_to := Callable()) -> void:
 	if over:
 		return
 	match _ticks % ROUND:
@@ -150,12 +157,16 @@ func tick(at: Vector3, tags: Array, near: Callable) -> void:
 				var row: Array = rules["near"][i]
 				_change(["near", i], int(row[0]) == 1 and near.call(int(row[2]), int(row[1])), row[5])
 		8:
-			var now: Array = tags + [tags.reduce(func(a: int, b: int) -> int: return a + b, 0)]
+			var now: Array = tags + [tags.reduce(func(a: int, b: int) -> int: return a + b, rivals)]
 			for row in rules["tags"]:
 				var group := int(row[1])
 				if (group < DISTRICTS - 1 or group == ALL) and _tags_seen[group] < int(row[0]) and int(row[0]) <= now[group]:
 					run(row[2])
 			_tags_seen.assign(now)
+		4:
+			_groups("first", 1, came_to)
+		3:
+			_groups("second", 2, came_to)
 		5:
 			for row in rules["scores"]:
 				if _score_seen < int(row[0]) and int(row[0]) <= score:
@@ -166,6 +177,14 @@ func tick(at: Vector3, tags: Array, near: Callable) -> void:
 		ticks_left -= 1
 		if ticks_left == 0:
 			finish(int(rules["type"]) == SURVIVE)
+
+
+func _groups(name: String, bit: int, came_to: Callable) -> void:
+	# FUN_00438710 and FUN_00438590: the group of an event woke, or is done; it counts again when the group is gone
+	for i in rules[name].size():
+		var row: Array = rules[name][i]
+		if came_to.is_valid() and int(row[0]) >= 0:
+			_change([name, i], came_to.call(int(row[0]), bit) == 1, row[3])
 
 
 func _change(key: Array, now: bool, list: Array) -> void:

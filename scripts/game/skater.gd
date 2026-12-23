@@ -9,6 +9,9 @@ extends CharacterBody3D
 # frame, times TICK. The animations come from the game's own motion tables (FUN_004EC7A0, assets/motions.json,
 # tools/motions.py): a motion number picks a slot of the character file, and the slot is what the clip files hold.
 # It has no shape of its own: the movement tests the stage with rays and spheres (WorldProbe), as the game's player code does.
+signal hurt(amount: int)
+signal sank(back: Dictionary)          # a pit has taken the skater, who comes back there
+
 const TICK := 30.0                     # the PC main loop ticks 30 times a second (32 ms frame limiter)
 const MAX_SPEED := 1.85185 * TICK      # top speed of free skating (+0x48 of the movement block)
 const BOOST_SPEED := 2.5 * TICK        # with the boost held (+0x4C)
@@ -51,6 +54,12 @@ const MOTION_SKATE := 6
 const MOTION_BOOST := 7
 const STAIR_TYPES := [5, 31, 61]                      # ground the heading follows and the speed is limited on (DAT_008FFED8)
 const RAMP_TYPES := [14, 46, 47, 48, 49, 50, 51, 52, 32, 30, 33, 34, 35, 36, 37, 38, 57, 58, 59, 60]   # ground a jump leaves along the slope going down, not up (DAT_009003E0)
+const DROP_TYPES := [0, 16, 23, 25, 14, 47, 49, 51, 13, 40, 42, 44, 32, 33, 35, 37, 53]   # ground whose edge is a drop (DAT_008FFE90)
+const GROUND_WALLS := [1, 2, 4, 18, 27, 55, 56]       # what the upper spheres meet on the ground (DAT_009002E4), the lowest one (DAT_00900304)
+const LOW_WALLS := [1, 4, 18, 55, 56]
+const AIR_WALLS := [1, 2, 4, 11, 18, 27, 10, 55, 56]  # and all of them in the air (DAT_00900324)
+const RIDE_WALLS := [4]                               # a wall that can be ridden (DAT_0090034C) and the others beside it (DAT_00900354)
+const OTHER_WALLS := [1, 2, 11, 18, 27, 55, 56]
 const PIPE_TYPES := [10, 9]                           # the curved ramps (DAT_009001D4): a different pull of the slope, motion 8
 const RAIL_TYPES := [3, 15, 19, 20, 57, 58, 59, 60]   # the surfaces of mask 4 that are ground to a skater in the air (DAT_009001EC)
 const CORNER_RAIL_TYPES := [15, 20, 22, 58, 60]
@@ -68,6 +77,9 @@ const MODE_GROUND := 0                        # the state of the player code: FU
 const MODE_AIR := 1                           # FUN_004E6770, from a take-off or the end of the ground
 const MODE_CRASH := 2                         # FUN_004DACC0, thrown back by a wall
 const MODE_GRIND := 3                         # FUN_004E6130, riding a rail
+const MODE_SHAKE := 6                         # FUN_004DD7E0, brought down by three
+const MODE_PIT := 7                           # FUN_004DB990, in a pit
+const PIT_TICKS := 30
 const MODE_END := 5                          # FUN_004D36A0 and FUN_004E3790, the pose at the end of a mission
 const MODE_WALL := 4                          # FUN_004F1220, riding a wall
 const JUMP_NORMAL := 0                        # the kinds of take-off, DAT_009016E8: 0x4C71
@@ -120,6 +132,17 @@ var _step_way := 0.0                # the step of a tick is made ready at the en
 var _step_pace := 0.0
 var _head := Vector3.ZERO           # +0x40C: where the top of the ray of the air was a tick ago
 var _launch := 0                    # +0x208: the slope left, which the first part of the flight follows
+var holders := 0                    # how many hang on to the skater
+var safe := 0                       # +0x880: ticks no health is lost
+var _drain := 0                     # +0x888: ticks until the next loss while held
+var _shake := 0
+var shot := false                   # a bullet has hit the skater, and where
+var shot_from: Vector3
+var gassed := false                 # a cloud of gas has touched the skater since the last tick
+var struck: Dictionary = {}         # what has touched the skater since the last tick: {own, own_was, was, moved, pace, part}
+var pit: Dictionary = {}            # +0x514: the pit the skater is in, looked up after every tick
+var _pit_ticks := 0                 # +0x53C
+var _struggle := 0.0                # +0x88C
 var _long_jump := false             # +0x160: a jump with a motion of its own that the button does not cut short
 var _special_air := false           # +0x234: the flight after a quarter pipe, turned to face along it
 var _air_turn_target := 0           # +0x258
@@ -133,6 +156,11 @@ var _ride_normal := Vector3.ZERO    # the wall that is ridden, facing out
 var _air_motion := 0                # +0x200
 var _tired := 0                     # +0x5D4: ticks the skater is slowed for after a hit
 var _crash_motion := 0
+var _rail_side := false              # +0x1E0: which side of its heading the rail was when the skater came onto it
+var _shove := 0.0                    # +0x844: a push sideways for one step
+var _crash_air := false              # thrown out of the air: it falls first
+var _balls := PackedVector3Array()   # +0x4A8, +0x4B4, +0x4C0: where the spheres of the body were a tick ago
+var _met: Array = [[], []]           # +0x4D8, +0x4DC: what the first two and the last of them met
 var blocker := ""                  # what the skater last ran into (shown with F1)
 var se_jump := ""                   # the character's sounds, picked as the player code does (see _bank_sound)
 var se_land := ""
@@ -147,6 +175,9 @@ var _slide_loss := 0.0                # +0x120
 var _behind := false                  # behind a car, but too far off to hang on: the stick asks for twice the speed
 var _let_go := false                  # +0x4E8: let go of a car, which holds again once the probe has left it
 var _hold_at := Vector3.ZERO          # +0x4F4
+var doorways: Doorways
+var moved_on := Vector3.ZERO          # +0x820: how far a doorway passed in the last tick has moved the skater
+var _move_on := Vector3.ZERO          # and one passed in this tick will
 var _hold_heading := 0.0              # +0x4F0
 var _off_climb := false               # +0x1F8: the jump left a rail going up, which costs speed on the next one that goes up
 var _grind_left := 6                 # +0x1E8: ticks of standing still the rail allows
@@ -211,10 +242,13 @@ func place(at: Vector3, yaw: float) -> void:
 func tick(view: float) -> void:
 	if goals:
 		goals.enter(global_position)
+	var was := global_position
+	moved_on = _move_on
 	if mode != MODE_GROUND:
 		_ground_ticks = 0
 	if _tired > 0:
 		_tired -= 1
+	_held_tick()
 	_angle_hist.push_front(stick_target)
 	_mag_hist.push_front(_stick_mag)
 	_angle_hist.resize(HISTORY)
@@ -232,18 +266,38 @@ func tick(view: float) -> void:
 			_air_tick()
 		MODE_CRASH:
 			_crash_tick()
+		MODE_SHAKE:
+			_shake_tick(press)
+		MODE_PIT:
+			_pit_tick()
 		MODE_GRIND:
 			_grind_tick(press)
 		MODE_WALL:
 			_wall_ride_tick(press)
 	seen = not waiting
+	if moved_on != Vector3.ZERO:
+		_shift()
+	_move_on = doorways.through(was + moved_on, global_position) if doorways else Vector3.ZERO
 	_make_ready()
 	flat = Vector3(sin(heading), 0.0, cos(heading)) * speed
 	_keep_inside()
 
 
+func _shift() -> void:
+	# FUN_004CCC10: with the skater goes everything that is kept of where it was
+	global_position += moved_on
+	ground_y += moved_on.y
+	peak += moved_on.y
+	_air_start_y += moved_on.y
+	_head += moved_on
+	_anchor_pos += moved_on
+	for i in _balls.size():
+		_balls[i] += moved_on
+
+
 func _make_ready() -> void:
-	_step_way = heading
+	# FUN_004D7D20: off a curved ramp the way is along its edge, whatever the skater faces
+	_step_way = bams_rad(cam_angle) if _special_air and mode == MODE_AIR else heading
 	_step_pace = speed / TICK
 
 
@@ -318,7 +372,7 @@ func _rail_type(hit: Dictionary) -> int:
 	return kind if RAIL_TYPES.has(kind) else -1
 
 
-func _rail_line(hit: Dictionary) -> Array[Vector3]:
+func _rail_line(hit: Dictionary, along := Vector3(sin(heading), 0.0, cos(heading)) * (1.0 if speed >= 0.0 else -1.0)) -> Array[Vector3]:
 	# FUN_004D5270: a point of the middle line of a rail and the way it runs, from the triangle the ray found: from the middle of its
 	# shortest edge to the middle of its longest, which for the thin triangles of a rail is along it, or for the types of DAT_008FFEE8
 	# between the middles of the two edges of the right angle. The sign follows the way the skater goes
@@ -326,7 +380,6 @@ func _rail_line(hit: Dictionary) -> Array[Vector3]:
 	var body := hit["collider"] as Node
 	var faces: PackedVector3Array = body.get_meta("faces")
 	var face := int(hit.get("face_index", -1))
-	var along := Vector3(sin(heading), 0.0, cos(heading)) * (1.0 if speed >= 0.0 else -1.0)
 	if face < 0 or face * 3 + 2 >= faces.size():
 		return [spot, along]
 	var v := [faces[face * 3], faces[face * 3 + 1], faces[face * 3 + 2]]
@@ -361,33 +414,123 @@ func _rail_line(hit: Dictionary) -> Array[Vector3]:
 
 # ---- on a wall
 
-func _try_wall_ride(pressed: Vector3, at: Vector3, from: Vector3) -> void:
-	# FUN_004D88A0 (the type 4 of the wall lists) and FUN_004D59F0: a skater above where it took off that meets a wall
-	# meant for riding, within 80 degrees of running along it, rides it. A wall that was jumped off cannot be taken from the
-	# side the jump left it
-	var n := probe.contact(pressed, _air_heights(), _cf(0x11C), WorldProbe.LAYER_RIDE)
-	if n == Vector3.ZERO or at.y <= _air_start_y:
-		return
-	if _anchor_set:
-		var gap := Vector3(_anchor_pos.x - at.x, 0.0, _anchor_pos.z - at.z)
-		if gap.dot(_anchor_normal) >= 0.0:
-			return
-	var dir := Vector3(at.x - from.x, 0.0, at.z - from.z)
-	if dir.length() < 0.001:
-		dir = Vector3(sin(heading), 0.0, cos(heading)) * (1.0 if speed >= 0.0 else -1.0)
-	dir = dir.normalized()
-	var across := absf(dir.dot(n))
-	if asin(clampf(across, 0.0, 1.0)) >= bams_rad(_si(0xDC)):
-		return
-	var tangent := dir - n * dir.dot(n)
-	if tangent.length() < 0.001:
-		return
-	var along := atan2(tangent.x, tangent.z)
+func _can_ride(at: Vector3) -> bool:
+	# FUN_004D59F0: a skater above where it took off; a wall that was jumped off cannot be taken from the side the jump left it
+	if _anchor_set and Vector3(_anchor_pos.x - at.x, 0.0, _anchor_pos.z - at.z).dot(_anchor_normal) >= 0.0:
+		return false
+	return at.y > _air_start_y
+
+
+func _way_along(touch: Dictionary, moved: Vector3) -> float:
+	# FUN_004D5920: the heading of the part of the last step that runs along the wall
+	var n: Vector3 = touch["normal"]
+	var part := moved - n * moved.dot(n)
+	return atan2(part.x, part.z) if part.x != 0.0 or part.z != 0.0 else heading
+
+
+func _air_walls(met: Array, moved: Vector3) -> int:
+	# FUN_004D88A0: what the walls do to a skater in the air. 0 nothing met, 1 pushed out, 2 and 3 a glancing hit on either side,
+	# 4 and 5 (fast) turned to the wall and away from it, 6 and 7 (fast) going on, 18 on a wall that can be ridden (type 4, met
+	# within 80 degrees of running along it)
+	var touch := WorldProbe.first_of(met, AIR_WALLS, AIR_WALLS)
+	if touch.is_empty():
+		return 0
+	if _drift != Vector3.ZERO:
+		# FUN_004D5C60: the drift goes into the speed
+		var ahead := Vector3(sin(heading), 0.0, cos(heading))
+		var both := ahead * (speed / TICK) + _drift
+		speed = clampf(both.length() * (1.0 if both.dot(ahead) >= 0.0 else -1.0), -_cf(0x68), _cf(0x68)) * TICK
+		_drift = Vector3.ZERO
+	var along := _way_along(touch, moved)
 	var side := wrap_bams(angle_bams(along) - angle_bams(heading))
-	wall_side = (side > 0) if speed >= 0.0 else (side < 1)
-	heading = along if speed >= 0.0 else along + PI
-	_ride_normal = n
-	_start_wall_ride()
+	var n: Vector3 = touch["normal"]
+	var ride: bool = touch["type"] == 4 and _can_ride(global_position) and absi(side) < _si(0xDC)
+	var count := _press_out(met, AIR_WALLS, AIR_WALLS)
+	if ride:
+		heading = along
+		var off := wrap_bams(angle_bams(atan2(n.x, n.z)) - angle_bams(heading) - 0x8000)
+		wall_side = off > 0 if speed >= 0.0 else off < 1
+		_ride_normal = n
+		return 18
+	var pace := absf(speed) / TICK
+	if absi(side) < _si(0xC0):
+		if count == 1:
+			heading = along
+		return 1
+	if pace < _sf(0xBC):
+		return 1
+	if absi(side) < _si(0xC4):
+		heading = along
+		return (2 if side < 1 else 3) if speed < 0.0 else (3 if side > 0 else 2)
+	var away := atan2(n.x, n.z)
+	if absi(wrap_bams(angle_bams(heading) - angle_bams(away))) < 0x4000:
+		heading = away
+		return 6 if pace < _sf(0xD0) else 7
+	heading = wrapf(away + PI, -PI, PI)
+	return 5 if pace >= _sf(0xD0) else 4
+
+
+func _air_hit(code: int) -> void:
+	# the reactions of FUN_004E6770 (table 00901738)
+	_end_pipe()
+	_sfx(se_fall)
+	match code:
+		2, 3:
+			speed *= _sf(0xC8)
+			_tired = anim.frames_of(93 if code == 2 else 94)
+			motion_goal = 93 if code == 2 else 94
+			_skid_latch = true
+		4, 6:
+			speed *= -_sf(0xCC) if code == 4 else _sf(0xCC)
+			motion_goal = 92
+			_air_motion = 92
+			_skid_latch = true
+			vy = 0.0
+			_phase = 2
+			_phase_ticks = 0
+		5, 7:
+			# FUN_004DBBD0 and FUN_004DBCE0: thrown out of the air
+			speed *= -0.3 if code == 5 or speed < 0.0 else 0.3
+			vy = 0.0
+			_fall = _cf(0xC0) / _jump_frames(_ci(0xF8) >> 1)
+			_launch = 0
+			tilt = Basis.IDENTITY
+			mode = MODE_CRASH
+			_crash_air = true
+			_braking = false
+			_skid_latch = false
+			launch_camera = 0
+			motion_goal = 84 if code == 5 else 87
+			_lose(0x40)
+
+
+func _crash_air_tick() -> void:
+	# FUN_004DBA90: falling after a wall in the air, until the ground
+	var from := global_position
+	var hit := _air_step()
+	if not pit.is_empty():
+		_sink()
+		return
+	var moved := Vector3(global_position.x - from.x, 0.0, global_position.z - from.z)
+	if not hit.is_empty():
+		# FUN_004DAFD0
+		_press_out(_met, GROUND_WALLS, LOW_WALLS)
+		_crash_air = false
+		_floor_moves(hit)
+		_set_ground(hit["normal"], _hit_type(hit))
+		_surface = _hit_type(hit)
+		ground_y = (hit["position"] as Vector3).y
+		vy = 0.0
+		_brake_accel = -speed / _sf(0xD4)
+		motion_goal = 86 if motion_goal == 87 else 89
+		_sfx(se_land)
+		return
+	var code := _air_walls(_met, moved)
+	if code >= 4 and code <= 7:
+		speed = -speed
+		motion_goal = 87 if motion_goal == 87 else 84
+		return
+	vy = maxf(vy - _fall, -_cf(0xE4))
 
 
 func _start_wall_ride() -> void:
@@ -414,31 +557,46 @@ func _wall_ride_tick(press: bool) -> void:
 	if press:
 		start_jump(JUMP_WALL)
 		return
+	if _struck_off():
+		_drop_off(false, true)
+		return
 	_ride_left -= 1
 	if _ride_left < 0:
-		ledge_fall(global_position)
+		_drop_off(false, false)
 		return
 	if goals:
 		goals.along(Goals.WALL, global_position, speed / TICK)
 
 
 func _wall_ride_move() -> void:
+	# FUN_004D7930 and FUN_004D8F30
 	var from := global_position
 	var ahead := Vector3(sin(_step_way), 0.0, cos(_step_way))
 	var to := from + ahead * _step_pace
 	var hit := probe.ground(to + Vector3.UP * _cf(0x12C), to, 0x81)
-	var pushed := probe.push_out(to, [_cf(0x254), _cf(0x260)], _cf(0x120), Vector3.UP, true)
-	var low := probe.push_out(pushed["pos"], [_cf(0x26C)], _cf(0x11C), Vector3.UP, true)
-	var on: Vector3 = low["pos"]
-	global_position = on
+	var met := _meet(0x238, to, Basis.IDENTITY, [_cf(0x120), _cf(0x120), _cf(0x11C)], 3)
+	_head = _balls[2]
+	global_position = to
+	var moved := to - from
 	if not hit.is_empty():
-		_land(hit, [], Vector3(on.x - from.x, 0.0, on.z - from.z))
+		global_position = hit["position"]
+		_press_out(met, GROUND_WALLS, LOW_WALLS)
+		_land(hit, [[], []], moved)
 		return
-	var n := probe.contact(on, [_cf(0x254), _cf(0x260)], _cf(0x120) + 0.5, WorldProbe.LAYER_RIDE)
-	if n == Vector3.ZERO:
-		ledge_fall(on)
-		return
-	_ride_normal = n
+	var touch := WorldProbe.first_of(met, AIR_WALLS, AIR_WALLS)
+	if not touch.is_empty() and touch["type"] == 4:
+		var along := _way_along(touch, moved)
+		var side := wrap_bams(angle_bams(along) - angle_bams(heading))
+		if (side > -_si(0xE0) and side <= 0x38E) if wall_side else (side >= -0x38E and side < _si(0xE0)):
+			_press_out(met, RIDE_WALLS, RIDE_WALLS, _cf(0x124) - _cf(0x120))
+			if _press_out(met, OTHER_WALLS, OTHER_WALLS) == 0:
+				heading = along
+				_ride_normal = touch["normal"]
+				return
+			ledge_fall(global_position)
+			return
+	_press_out(met, AIR_WALLS, AIR_WALLS)
+	ledge_fall(global_position)
 
 
 # ---- on a rail
@@ -508,7 +666,9 @@ func _start_grind(hit: Dictionary) -> void:
 	_set_ground(hit["normal"], _hit_type(hit))
 	_surface = _hit_type(hit)
 	ground_y = (hit["position"] as Vector3).y
+	var came := angle_bams(heading)
 	_align_to_rail(hit)
+	_rail_side = wrap_bams(came - angle_bams(heading)) < 0
 	if _off_climb and (slope if speed >= 0.0 else -slope) > _si(0x74):
 		_landing_loss()
 	if speed == 0.0 and slope < 0:
@@ -552,18 +712,14 @@ func _grind_tick(press: bool) -> void:
 		_grind_distance = 0.0
 		_grind_variant = randi() % GRIND_MOTIONS.size()
 		motion_goal = GRIND_MOTIONS[_grind_variant]
-	if ending != 0:
-		slope = 0
-		_rail_free = false
-		ledge_fall(global_position)
+	if ending != 0 or _struck_off():
+		_drop_off(true, true)
 		return
 	_rail_speed()
 	if speed == 0.0:
 		_grind_left -= 1
 		if _grind_left < 0:
-			slope = 0
-			_rail_free = false
-			ledge_fall(global_position)
+			_drop_off(true, true)
 
 
 func _rail_speed() -> void:
@@ -623,18 +779,28 @@ func _grind_move() -> void:
 		_idle_count = 0
 		return
 	_align_to_rail(hit)
-	var pushed := _push_out(global_position)
-	global_position = pushed["pos"]
-	if not (pushed["walls"] as Array).is_empty():
-		# FUN_004E6600: into a wall it falls with no speed
+	var met := _meet(0x1F4, to, tilt * Basis(Vector3.UP, heading), [_cf(0x11C), _cf(0x11C), _cf(0x11C)], 2)
+	_head = _balls[2]
+	if _press_out(met, GROUND_WALLS, LOW_WALLS) > 0:
+		# FUN_004E6600: into a wall it falls with no speed, 5 off to the side it came onto the rail from
 		speed = 0.0
 		_rail_free = false
 		ledge_fall(global_position)
+		_shove = 5.0 if _rail_side else -5.0
+		_phase = 2
+		_phase_ticks = 0
+		motion_goal = 92
+		_air_motion = 74
+		_skid_latch = true
 
 
 func reset_motion() -> void:
 	# the state of a skater put down on the ground (FUN_004EDF00): standing, the ground under it unknown
 	mode = MODE_GROUND
+	_crash_air = false
+	_move_on = Vector3.ZERO
+	_balls = PackedVector3Array()
+	_head = global_position + Vector3.UP * _cf(0x15C)
 	_ground_ticks = 0
 	carried = Vector3.ZERO
 	held = {}
@@ -667,7 +833,7 @@ func show_orientation() -> void:
 	# FUN_004EB830 turns the drawn figure to the ground a fifth of the way a tick and to the heading by ten degrees at most
 	var target_pitch := 0
 	var target_roll := 0
-	if mode != MODE_AIR:
+	if mode != MODE_AIR or _special_air:
 		target_pitch = _tilt_pitch
 		target_roll = _tilt_roll
 	_shown_pitch = wrap_bams(_shown_pitch + wrap_bams(target_pitch - _shown_pitch) / 5)
@@ -685,9 +851,12 @@ func _ground_tick(press: bool) -> void:
 	# On its first tick (+0x90) nothing is ready yet
 	if seen:
 		_ground_move(false)
-	if mode != MODE_GROUND:
+	if mode != MODE_GROUND or _struck():
 		return
 	_ground_ticks += 1
+	if holders > 2:
+		_pinned()
+		return
 	if goals and _ground_ticks == Goals.STAND_TICKS:
 		goals.done(Goals.STAND, global_position)
 	if press:
@@ -778,107 +947,96 @@ func _set_ground(n: Vector3, type: int) -> void:
 	slope = angle_bams(atan(rise))
 
 
-func _ground_heights() -> Array:
-	# the heights of the spheres up the body on the ground (+0x144, +0x150); the lowest one (+0x15C) meets fewer walls
-	var list: Array = []
-	for off in [0x144, 0x150]:
-		var h := _cf(off)
-		if not list.has(h):
-			list.append(h)
-	return list
+func _meet(block: int, at: Vector3, frame: Basis, radii: Array, mask: int) -> Array:
+	# the three spheres of the body put at their places of a block of the character (+0x18, +0x24, +0x30 of it) in the frame of the
+	# skater, and what they meet on the way from where they were
+	var places := PackedVector3Array()
+	for i in 3:
+		places.append(at + frame * Vector3(_cf(block + 0x18 + i * 12), _cf(block + 0x1C + i * 12), _cf(block + 0x20 + i * 12)))
+	if _balls.is_empty():
+		_balls = places
+	_met = probe.sweep(_balls, places, radii, mask)
+	_balls = places
+	return _met
 
 
-func _air_heights() -> Array:
-	var list: Array = []
-	for off in [0x1CC, 0x1D8, 0x1E4]:
-		var h := _cf(off)
-		if not list.has(h):
-			list.append(h)
-	return list
-
-
-func _push_out(at: Vector3) -> Dictionary:
-	var upright := tilt * Vector3.UP
-	var pushed := probe.push_out(at, _ground_heights(), _cf(0x11C), upright)
-	var low := probe.push_out(pushed["pos"], [_cf(0x15C)], _cf(0x11C), upright, false, true)
-	return {"pos": low["pos"], "walls": pushed["walls"] + low["walls"]}
+func _press_out(met: Array, high: Array, low: Array, margin := 0.0) -> int:
+	# the push of what was met goes to the skater, its spheres and the top of its ray. Returns how many walls pushed
+	var way := Vector3(sin(heading), 0.0, cos(heading)) * (1.0 if speed >= 0.0 else -1.0)
+	var push := WorldProbe.press(met, high, low, way, cos(bams_rad(_si(0xA8))), margin)
+	var move: Vector3 = push["move"]
+	global_position += move
+	_head += move
+	for i in _balls.size():
+		_balls[i] += move
+	wall_ahead = wall_ahead or push["ahead"]
+	return push["count"]
 
 
 func _ground_move(crashing: bool) -> void:
-	# FUN_004D68A0 and FUN_004D9960: the skater goes ahead by its speed along the ground it stands on, a ray from
-	# five above to five below finds the ground there and the skater is put on it. Nothing under the feet and it falls
+	# FUN_004D68A0 and FUN_004D9960: the skater goes ahead by its speed along the ground it stands on. A ray from the head where
+	# it was to the head where it is, and one from there to five below find the ground, and the skater is put on it. Nothing under
+	# the feet and it falls; from some surfaces it already does when the ground drops a tenth
 	var from := global_position
 	var ahead := tilt * Vector3(sin(_step_way), 0.0, cos(_step_way))
-	var to := from + _slide + carried + ahead * _step_pace
+	var start := from + _slide + carried
+	var to := start + ahead * _step_pace
 	_slide = _slide.move_toward(Vector3.ZERO, _slide_loss)
-	var up := tilt * Vector3(0.0, _cf(0x12C), 0.0)
-	var hit := probe.ground(to + up, to - up)
-	var on: Vector3 = hit["position"] if not hit.is_empty() else to
-	var moved := Vector3(on.x - from.x, 0.0, on.z - from.z)
-	# the spheres are where the step ends before the ground is known: one that goes down a kerb passes over it
-	var pushed := _push_out(to)
-	on += (pushed["pos"] as Vector3) - to
-	global_position = on
-	var walls: Array = pushed["walls"]
+	var block := 0x16C if DROP_TYPES.has(_surface) else 0x128
+	var up := tilt * Vector3(0.0, _cf(block + 4), 0.0)
+	var hit := probe.ground(start + up, to + up)
+	if hit.is_empty() or not probe.typed:
+		hit = probe.ground(to + up, to + tilt * Vector3(0.0, _cf(block + 16), 0.0))
+	var frame := tilt * Basis(Vector3.UP, heading)
+	var met := _meet(block, to, frame, [_cf(0x11C), _cf(0x11C), _cf(0x11C)], 2)
+	_head = _balls[2]
+	global_position = hit["position"] if not hit.is_empty() else to
+	var moved := to - from
+	wall_ahead = false
 	if hit.is_empty():
-		wall_ahead = false
-		if not crashing:
-			_take_drift()
-			ledge_fall(on)
+		if crashing:
+			_press_out(met, AIR_WALLS, AIR_WALLS)
+			return
+		_take_drift()
+		var code := _air_walls(met, moved)
+		if code == 18:
+			_start_wall_ride()
+			return
+		ledge_fall(global_position)
 		return
 	_floor_moves(hit)
 	_set_ground(hit["normal"], _hit_type(hit))
 	_surface = _hit_type(hit)
-	ground_y = on.y
+	ground_y = global_position.y
 	if crashing:
+		_press_out(met, GROUND_WALLS, LOW_WALLS)
 		return
-	_wall_reaction(walls, moved)
+	_wall_reaction(met, moved)
 
 
-func _wall_reaction(walls: Array, moved: Vector3) -> void:
+func _wall_reaction(met: Array, moved: Vector3) -> void:
 	# FUN_004D8390: what a wall does to the skater. Touching one nearly side on turns the skater along it; only a
 	# fast skater (over 2.3148 a tick) bounces off or goes down
 	wall_ahead = false
-	if walls.is_empty():
+	var touch := WorldProbe.first_of(met, GROUND_WALLS, LOW_WALLS)
+	if touch.is_empty():
 		blocker = ""
 		return
-	var dir := Vector3(moved.x, 0.0, moved.z)
-	if dir.length() < 0.001:
-		dir = Vector3(sin(heading), 0.0, cos(heading)) * (1.0 if speed >= 0.0 else -1.0)
-	dir = dir.normalized()
-	var wall: Vector3 = walls[0]
-	var worst := 1.0
-	for w in walls:
-		var d: float = (w as Vector3).dot(dir)
-		if d < worst:
-			worst = d
-			wall = w
-	blocker = "wall %s" % str(wall.snapped(Vector3.ONE * 0.01))
-	wall_ahead = worst < -cos(bams_rad(_si(0xA8)))
-	var angle := asin(clampf(absf(worst), 0.0, 1.0))
-	var tangent := dir - wall * dir.dot(wall)
+	var n: Vector3 = touch["normal"]
+	blocker = "wall %s" % str(n.snapped(Vector3.ONE * 0.01))
+	var along := _way_along(touch, moved)
+	var count := _press_out(met, GROUND_WALLS, LOW_WALLS)
+	var side := wrap_bams(angle_bams(along) - angle_bams(heading))
 	var pace := absf(speed) / TICK
-	if angle < bams_rad(_si(0xA8)) and (walls.size() == 1 or not wall_ahead):
-		_run_along(tangent)
+	if (absi(side) < _si(0xA8) and (count == 1 or not wall_ahead)) or STAIR_TYPES.has(_surface):
+		heading = along
 	elif pace <= _sf(0xA4):
 		pass
-	elif angle < bams_rad(_si(0xAC)):
-		var side := wrap_bams(angle_bams(atan2(tangent.x, tangent.z)) - angle_bams(heading))
-		if speed < 0.0:
-			side = -side
-		_run_along(tangent)
-		_bump(97 if side > 0 else 96)
+	elif absi(side) < _si(0xAC):
+		heading = along
+		_bump((97 if side > 0 else 96) if speed >= 0.0 else (96 if side < 1 else 97))
 	else:
-		_crash(wall, pace)
-
-
-func _run_along(tangent: Vector3) -> void:
-	# the heading is put along the wall (the code takes it from the sideways part of the last step)
-	if tangent.length() < 0.001:
-		return
-	var h := atan2(tangent.x, tangent.z)
-	heading = wrapf(h if speed >= 0.0 else h + PI, -PI, PI)
-	_set_ground(normal, _surface)
+		_crash(n, pace)
 
 
 func _bump(motion: int) -> void:
@@ -912,12 +1070,19 @@ func _crash(wall: Vector3, pace: float) -> void:
 		_brake_accel = -old / _sf(0xD8)
 		motion_goal = 82
 	_crash_motion = motion_goal
+	if motion_goal != 79:
+		_lose(0x40)
 	_sfx(se_fall)
 
 
 func _crash_tick() -> void:
 	# FUN_004DACC0: the skater slides on, slowing, and gets up when the motion has played
+	if _crash_air:
+		_crash_air_tick()
+		return
 	_ground_move(true)
+	if _struck():
+		return
 	if _clip_done():
 		mode = MODE_GROUND
 		motion_goal = MOTION_IDLE
@@ -950,7 +1115,6 @@ func _set_fall(height: float, up_frames: int, down_frames: int) -> void:
 func _launch_from(left: int) -> void:
 	# +0x208, of FUN_004E7B50: leaving a slope going up carries the way of the slope on into the air for a while; on a ramp it is the
 	# way down that is carried
-	_head = global_position + tilt * (Vector3.UP * _cf(0x15C))
 	tilt = Basis.IDENTITY
 	_tilt_pitch = 0
 	_tilt_roll = 0
@@ -981,7 +1145,8 @@ func start_jump(kind: int = JUMP_NORMAL) -> void:
 	var up_frames := int(float(total) * _cf(0xDC))
 	var down_frames := int(float(total) * (1.0 - _cf(0xDC)))
 	_set_fall(_cf(0xC0), up_frames, down_frames)
-	_launch_from(slope)
+	if kind != JUMP_PIPE:
+		_launch_from(slope)
 	var pace := absf(speed) / TICK
 	_skid_latch = false
 	var hop := _skid_hop()
@@ -999,6 +1164,7 @@ func start_jump(kind: int = JUMP_NORMAL) -> void:
 	elif kind == JUMP_WALL:
 		_air_motion = 74
 		motion_goal = (49 if hop else 48) if wall_side else (54 if hop else 53)
+		_shove = -3.0 if wall_side else 3.0
 	elif GRIND_MOTIONS.has(motion_goal):
 		_air_motion = motion_goal + (2 if hop else 1)
 		motion_goal = _air_motion
@@ -1067,7 +1233,7 @@ func _wall_jump_turn() -> void:
 
 func _pipe_launch() -> void:
 	# FUN_004E7B50 (0x4808): off a curved ramp the skater leaves along the surface: the vertical speed is that of the
-	# surface (at least 2.5 a tick), the horizontal speed what is left, and the flight lasts the 48 frames of its motion;
+	# surface (at least 2.5 a tick), the horizontal speed what of it runs along the ramp, and the flight lasts the 48 frames of its motion;
 	# it turns up to face the ramp and the camera looks from the ramp's side
 	var along := tilt * Vector3(sin(heading), 0.0, cos(heading)) * (speed / TICK)
 	vy = maxf(along.y, _cf(0xFC))
@@ -1077,8 +1243,9 @@ func _pipe_launch() -> void:
 	var half := maxi(frames >> 1, 1)
 	_rise = vy / float(half)
 	_fall = _rise
-	var level := Vector2(along.x, along.z)
-	speed = level.length() * TICK
+	var level := Vector3(along.x, 0.0, along.z)
+	level -= normal * level.dot(normal)
+	speed = Vector2(level.x, level.z).length() * TICK
 	_special_air = true
 	_long_jump = true
 	launch_camera = 5
@@ -1094,6 +1261,14 @@ func _pipe_launch() -> void:
 	var error := wrap_bams(angle_bams(heading) - uphill)
 	_air_turn_target = uphill - error / 2
 	_air_turn_step = int(float(absi(error * 2)) / float(maxi(frames, 1)))
+
+
+func _end_pipe() -> void:
+	# FUN_004E75C0 and its kin: a wall ends the flight along the edge of a ramp, and the skater drops
+	if not _special_air:
+		return
+	_special_air = false
+	speed = 0.0
 	tilt = Basis.IDENTITY
 	_tilt_pitch = 0
 	_tilt_roll = 0
@@ -1122,13 +1297,61 @@ func ledge_fall(at: Vector3) -> void:
 	_braking = false
 
 
+func _drop_off(rail: bool, hit: bool) -> void:
+	# FUN_004E7B50: 0x704 off a rail, 0x482 off a wall and 0x484 when something hits the skater there: a push to the side, and a rail keeps the speed
+	if rail:
+		slope = 0
+		_rail_free = false
+	ledge_fall(global_position)
+	_shove = (5.0 if _rail_side else -5.0) if rail else (-3.0 if wall_side else 3.0)
+	if rail:
+		speed = 0.0
+	if hit:
+		_phase = 2
+		_phase_ticks = 0
+		_skid_latch = true
+	motion_goal = 92 if hit else 47 if wall_side else 52
+
+
 func _air_tick() -> void:
 	# FUN_004E6770
 	if _jump_held:
 		_jump_held = pad.jump_down()
-	_air_move()
-	if mode == MODE_AIR:
-		_air_logic()
+	if _air_move() and mode == MODE_AIR:
+		if pit.is_empty():
+			_struck()
+			_air_logic()
+		else:
+			_sink()
+
+
+func _sink() -> void:
+	# FUN_004DB990
+	mode = MODE_PIT
+	_crash_air = false
+	_pit_ticks = PIT_TICKS
+	motion_goal = 90
+	_skid_latch = false
+	launch_camera = 0
+	_lose(0x44)
+
+
+func _pit_tick() -> void:
+	# FUN_004DB860 and FUN_004DB840: down until the picture is black, then back where the pit puts the skater, who gets up
+	if _pit_ticks < 0:
+		if _clip_done() and anim.motion == 91:
+			mode = MODE_GROUND
+			motion_goal = MOTION_IDLE
+			_idle_count = 0
+		return
+	_pit_ticks -= 1
+	global_position += Vector3(pit["drift"][0], pit["drift"][1], pit["drift"][2])
+	if _pit_ticks < 0 and ending == 0:
+		sank.emit(pit)
+		pit = {}
+		mode = MODE_PIT
+		_pit_ticks = -1
+		motion_goal = 91
 
 
 func _air_logic() -> void:
@@ -1199,39 +1422,60 @@ func _falling_variant(motion: int) -> int:
 	return motion + 1 if motion in [17, 24, 28, 32, 36, 40, 44, 49, 54, 65, 68, 71] else 63
 
 
-func _air_move() -> void:
-	# FUN_004D92C0 and FUN_004D6FD0: the step through the air, along the way the take-off slope pointed, and the ray from
-	# the head to the feet that finds the ground it comes down on
+func _air_step() -> Dictionary:
+	# FUN_004D92C0 and FUN_004D6FD0: the step through the air, along the way the take-off slope pointed, and the rays from
+	# the head to the feet that find the ground it comes down on
 	var from := global_position
 	var ahead := Vector3(sin(_step_way), 0.0, cos(_step_way))
 	var pace := _step_pace
 	var a := bams_rad(_launch)
 	var vertical := vy * cos(a) + pace * sin(a)
 	var along := pace * cos(a) - vy * sin(a)
-	var to := from + _drift + ahead * along + Vector3.UP * vertical
+	var to := from + _drift + ahead * along + Vector3.UP * vertical + Vector3(cos(_step_way), 0.0, -sin(_step_way)) * _shove
+	_shove = 0.0
 	# the game's ray runs 7.6 above the feet. A stage without the collision data has thin roofs and canopies that carry
 	# no type to be left out, so there the ray does not reach above the five the ground ray covers
 	var reach := _cf(0x1B4) if probe.typed else minf(_cf(0x1B4), _cf(0x12C))
-	var up := (Vector3.UP * cos(a) - ahead * sin(a)) * reach
+	var frame := tilt if _special_air else Basis(Vector3.UP, heading) * Basis(Vector3.RIGHT, -a)
+	var up := frame * Vector3.UP * reach
 	var mask := 0x85 if _rail_free else 0x81
 	var hit := probe.ground(_head, to + up, mask)
 	if hit.is_empty():
 		hit = probe.ground(to + up, to, mask)
 	_head = to + up
-	var on := to
+	_meet(0x1B0, to, frame, [_cf(0x11C), _cf(0x11C), _cf(0x11C)], 3)
+	global_position = hit["position"] if not hit.is_empty() else to
+	if _special_air and hit.is_empty():
+		# over the edge of a curved ramp lies a strip of its own (mask 0x10), whose middle line the skater is kept on
+		var strip := probe.ground(Vector3(to.x, 10000.0, to.z), Vector3(to.x, -10000.0, to.z), 0x10) if probe.typed else {}
+		if not strip.is_empty():
+			var line := _rail_line(strip, Vector3(sin(_step_way), 0.0, cos(_step_way)))
+			global_position = Vector3(line[0].x, to.y, line[0].z)
+			cam_angle = angle_bams(atan2(line[1].x, line[1].z))
+	return hit
+
+
+func _air_move() -> bool:
+	# false when a wall took the tick
+	var from := global_position
+	wall_ahead = false
+	var hit := _air_step()
+	var moved := Vector3(global_position.x - from.x, 0.0, global_position.z - from.z)
 	if not hit.is_empty():
-		on = hit["position"]
-	var pressed := on
-	var pushed := probe.push_out(on, _air_heights(), _cf(0x11C), Vector3.UP, true)
-	on = pushed["pos"]
-	global_position = on
-	if hit.is_empty():
-		_try_wall_ride(pressed, on, from)
-		return
-	if _rail_type(hit) >= 0:
-		_start_grind(hit)
-		return
-	_land(hit, pushed["walls"], Vector3(on.x - from.x, 0.0, on.z - from.z))
+		if _rail_type(hit) >= 0:
+			_start_grind(hit)
+			return true
+		_land(hit, _met, moved)
+		return true
+	var code := _air_walls(_met, moved)
+	if code == 18:
+		_start_wall_ride()
+	elif code > 1:
+		_air_hit(code)
+		return false
+	elif code == 1:
+		_end_pipe()
+	return true
 
 
 func _landing_loss() -> void:
@@ -1243,7 +1487,7 @@ func _landing_loss() -> void:
 		speed = minf(speed * keep, -low)
 
 
-func _land(hit: Dictionary, walls: Array, moved: Vector3) -> void:
+func _land(hit: Dictionary, met: Array, moved: Vector3) -> void:
 	# FUN_004D9F00, FUN_004D5DC0 and FUN_004E6950: back on the ground. The speed loses about a third; how far the skater
 	# fell from its highest point says how hard the landing is
 	_floor_moves(hit)
@@ -1275,7 +1519,7 @@ func _land(hit: Dictionary, walls: Array, moved: Vector3) -> void:
 	_burst = 0
 	_burst_cool = 0
 	_idle_count = 0
-	_wall_reaction(walls, moved)
+	_wall_reaction(met, moved)
 	if mode != MODE_GROUND:
 		return
 	if from_pipe and PIPE_TYPES.has(_surface):
@@ -1541,7 +1785,9 @@ func _aim(boosting: bool, mag: float) -> float:
 	if push > STICK_FULL:
 		push = 1.0
 	var base := (_cf(0x4C) if boosting else _cf(0x48)) * (2.0 if _behind and mode == MODE_GROUND else 1.0)
-	if _tired > 0:
+	if holders > 0:
+		base = _cf(0x5C) if boosting else _cf(0x58)
+	elif _tired > 0:
 		base = _cf(0x54) if boosting else _cf(0x50)
 	var aim := base * TICK * push
 	var climb := slope
@@ -1609,9 +1855,195 @@ func _boost_count(grounded: bool, mag: float, boosting: bool) -> void:
 
 
 func _trick_zone() -> bool:
-	# FUN_004CD3F0 and the objects of the trick zones and the routes: none is carried, and away from them the
-	# code answers zero, so free skating answers zero as well (QUEUE)
-	return false
+	# FUN_004CD3F0: somebody hangs on to the skater
+	return holders > 0
+
+
+func long_jump() -> bool:
+	return _long_jump
+
+
+func _pinned() -> void:
+	# FUN_004DD7E0: three of them bring the skater down
+	speed *= 0.5
+	mode = MODE_SHAKE
+	_shake = 0
+	_struggle = _cf(0x10)
+	_brake_accel = -speed / _sf(0xD4)
+	_braking = false
+	motion_goal = 98
+	_skid_latch = true
+	safe = _si(0x0)
+
+
+func _shake_tick(press: bool) -> void:
+	# FUN_004DD730, FUN_004DD4F0 and FUN_004DC620: down, then struggling free, sooner with the jump button, and up again
+	_ground_move(true)
+	if mode != MODE_SHAKE:
+		return
+	if _shake == 0:
+		speed = maxf(speed + _brake_accel, 0.0)
+		if _clip_done():
+			_shake = 1
+			safe = _si(0x0)
+	elif _shake == 1:
+		if _stick_mag <= 0.5:
+			speed = 0.0
+			motion_goal = 99
+		else:
+			speed = 0.462963 * TICK
+			_lean_step()
+			_set_heading_bams(rotate_bams(angle_bams(heading), stick_target, int(_turn_factor(false) * TURN_BASE)))
+			motion_goal = 100
+		_struggle -= _cf(0x18) if press else _cf(0x14)
+		if _struggle <= 0.0:
+			_shake = 2
+			motion_goal = 101
+	elif _struck():
+		return
+	elif _clip_done() and anim.motion == 101:
+		mode = MODE_GROUND
+		motion_goal = MOTION_IDLE
+		_skid_latch = false
+		_idle_count = 0
+
+
+func _struck() -> bool:
+	# FUN_004D6280 and the table of the state it finds the skater in: whether that is the end of the tick
+	var got := struck
+	var gas := gassed
+	var hit := shot
+	struck = {}
+	gassed = false
+	shot = false
+	if hit and got.is_empty() and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
+		heading = atan2(shot_from.x - global_position.x, shot_from.z - global_position.z)
+		return _thrown(0, 1)
+	if got.is_empty() and gas and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
+		# FUN_004DD230: the gas costs health and tires the skater
+		_lose(0x2C)
+		_tired = 90
+		return false
+	if got.is_empty() or safe > 0 or ending != 0 or not mode in [MODE_GROUND, MODE_AIR, MODE_CRASH] and not (mode == MODE_SHAKE and _shake == 2):
+		return false
+	# FUN_004D4FD0: from which side it came, 0 the front, 6 the back, 3 and 9 running into something that goes the same way or the other
+	var moved: Vector3 = got["moved"]
+	var against := (Vector3(got["own"]) - Vector3(got["was"])).dot(moved) < 0.0
+	var along := Vector3(sin(heading), 0.0, cos(heading)).dot(moved)
+	var way := (3 if along >= 0.0 else 9) if against else (6 if along > 0.0 else 0)
+	var towards := Vector3(got["was"]) - Vector3(got["own_was"])
+	var facing := atan2(towards.x, towards.z) if way in [0, 3] else atan2(-towards.x, -towards.z)
+	if int(got.get("code", 0)) == 5:
+		heading = facing
+		return _thrown(way, int(got["part"]))
+	_lose(0x24 if holders > 0 and _flies() else 0x20)
+	_sfx(se_fall)
+	heading = facing
+	_hit_motion(int(got["part"]) - 1, way, absf(speed) > 1.38889 * TICK, float(got["pace"]) > 0.462963)
+	return mode == MODE_CRASH and not _crash_air
+
+
+func can_be_shot() -> bool:
+	# FUN_0050A000 and FUN_004F9640: nobody hits a skater on a rail or a wall, in a long jump, off a ramp or in a burst
+	return ending == 0 and (mode == MODE_GROUND and _burst <= 0 or mode == MODE_AIR and not (_long_jump or _special_air) or mode == MODE_CRASH)
+
+
+func _thrown(way: int, part: int) -> bool:
+	# FUN_004DCA60 and FUN_004DCB30 with the tables 0x900884 and 0x9008B4: a bullet or a car throws the skater up, back or on, and from
+	# the side it brings him down
+	_end_pipe()
+	_lose(0x28)
+	_sfx(se_fall)
+	if way in [3, 9] and not _flies():
+		_brake_accel = (speed if way == 3 else -speed) / _sf(0xD4)
+		speed = -speed if way == 3 else speed
+		mode = MODE_CRASH
+		_braking = false
+		_skid_latch = false
+		motion_goal = (83 if part == 1 else 79) if way == 3 else (82 if part == 1 else 80)
+		_crash_motion = motion_goal
+		return true
+	if way in [3, 9]:
+		speed *= 0.3
+		vy = 0.0
+		_fall = _cf(0xC0) / _jump_frames(_ci(0xF8) >> 1)
+	else:
+		speed = (-1.85185 if way == 0 else 1.85185) * TICK
+		_set_fall(_cf(0xF4), _ci(0xF8) >> 1, _ci(0xF8) >> 1)
+	_phase = 0
+	_phase_ticks = 0
+	_launch = 0
+	tilt = Basis.IDENTITY
+	mode = MODE_CRASH
+	_crash_air = true
+	_braking = false
+	_skid_latch = false
+	launch_camera = 0
+	motion_goal = {0: 84, 3: 83, 6: 87, 9: 87}[way]
+	return true
+
+
+func _struck_off() -> bool:
+	# the tables 0x901688 of a rail and 0x908690 of a wall: any hit takes the skater off, and costs nothing
+	var got := struck
+	var felt := shot or gassed or not got.is_empty()
+	struck = {}
+	shot = false
+	gassed = false
+	return felt and safe <= 0 and ending == 0
+
+
+func _flies() -> bool:
+	return mode == MODE_AIR or _crash_air
+
+
+func _hit_motion(part: int, way: int, fast: bool, hard: bool) -> void:
+	# the tables 0x9009A4 to 0x900A34 on the ground, 0x900B24 to 0x900BB4 in the air
+	if (fast and not hard and way > 0) or (not fast and not hard and way > 3):
+		return
+	if _flies():
+		if way == 9 or way == 6 and part == 0:
+			return
+		motion_goal = 92 + part
+		_skid_latch = true
+		if part == 0:
+			speed = 0.0
+			vy = 0.0
+			_phase = 2
+			_phase_ticks = 0
+	elif part == 0 and way <= 3:
+		# FUN_004DB1A0 and FUN_004DB0E0
+		_brake_accel = speed / _sf(0xD8)
+		speed = -speed
+		mode = MODE_CRASH
+		_braking = false
+		_skid_latch = false
+		motion_goal = 83 if hard and way == 0 else 79
+		_crash_motion = motion_goal
+		if motion_goal == 83:
+			_lose(0x40)
+	elif part == 0 or way < 9:
+		speed *= 0.5
+		motion_goal = 95 if part == 0 else 96
+		_skid_latch = true
+
+
+func _held_tick() -> void:
+	# FUN_004CE390: whoever is held loses health every so often, and is safe for a time after every loss
+	if safe > 0:
+		safe -= 1
+		if safe == 0 and holders > 0:
+			_drain = _si(0x4)
+	elif holders > 0 and _drain > 0:
+		_drain -= 1
+		if _drain == 0:
+			_lose(0x24)
+
+
+func _lose(offset: int) -> void:
+	# FUN_004DC5A0: a number of the character's block is what it costs, and the next loss of a held one waits
+	safe = _si(0x0)
+	hurt.emit(_ci(offset))
 
 
 func _clip_done() -> bool:

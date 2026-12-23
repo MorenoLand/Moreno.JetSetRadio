@@ -1,0 +1,270 @@
+class_name Police
+extends Node3D
+# The groups of enemies the events of a mission bring, and what they share: the boxes they find their way by and the places on the player.
+const LOOKS := 4                       # the boxes of where the player is are looked up every fourth tick (FUN_00435260)
+const PLACES := 3
+const OBJECTS := 19                    # the number of a part of the player is this less its object
+const PART_KINDS := [2, 2, 2, 1, 3, 3, 3, 1, 1, 1, 1, 1, 2, 2, 1, 3, 3, 1, 1, 1]     # 0x8FFC78: body 1, arms and legs 2 and 3
+const EDGE := 1.1                      # how much wider than the picture what may be seen is (FUN_00509390)
+const CLOSE := 100.0
+const CHEST := 1                       # the object that is aimed at
+const BULLET := 0.1
+const CAPTAIN := 17
+const WOKE := 1
+const DONE := 2
+
+var squads: Array[Squad] = []
+var posts: Array[Post] = []
+var cars: Array[Interceptor] = []
+var officers: Array = []               # everybody who can touch the player: Officer or Guard
+var zones: Zones
+var box := -1                          # the one the player is in (0x90A304)
+var balls: Array = []                  # {object, radius, now, was}
+var _player: Skater
+var _camera: Camera3D
+var _hull: Array
+var _points: Array
+var _graphs: Array = []
+var _signs := {}                       # number of the event -> what its groups came to
+var _groups := {}                      # number of the event -> its squads
+var _taken := [false, false, false]
+var _clock := 0
+var stage := "1"
+var spots: Spots
+var _shells: Array[Gas] = []
+var _bullets: Array = []
+
+
+func setup(placed: Dictionary, player: Skater, camera: Camera3D, character: Dictionary) -> void:
+	_player = player
+	_camera = camera
+	_hull = character["hull"]
+	_points = character["points"]
+	for district in placed.get("zones", []):
+		_graphs.append(district.map(func(graph: Dictionary) -> Zones: return Zones.new(graph)))
+
+
+## The groups of an event come, and the first one that can brings the spot it carries.
+func bring(event: int, group: Array, mark := {}) -> void:
+	# FUN_004391D0
+	if _groups.has(event):
+		return
+	_groups[event] = []
+	_signs[event] = 0
+	var known: Dictionary = Assets.json("enemies")
+	for data in group:
+		if not known.has(str(int(data["kind"]))) or data["place"].is_empty():
+			continue
+		var squad: Node3D = Interceptor.new() if data.has("route") else Flock.new() if data.has("path") else Post.new() if data.has("posts") else Captain.new() if data.has("round") and int(data["kind"]) == CAPTAIN else Squad.new()
+		add_child(squad)
+		squad.setup(self, data, _player)
+		squad.set_meta("event", event)
+		if not mark.is_empty() and spots and squad.has_method("carry"):
+			squad.carry(mark)
+			mark = {}
+		(cars if squad is Interceptor else posts if squad is Post else squads).append(squad)
+		if not squad is Interceptor:
+			officers.append_array(squad.bodies())
+		_groups[event].append(squad)
+
+
+## What a group has come to: it woke, or it is done (+0x6E).
+func sign_of(squad: Node3D, bit: int) -> void:
+	var event: int = squad.get_meta("event", -1)
+	if _signs.has(event):
+		_signs[event] |= bit
+
+
+## Whether a group has come to it, or -1 when it is not there.
+func came_to(event: int, bit: int) -> int:
+	return -1 if not _groups.has(event) else 1 if _signs[event] & bit else 0
+
+
+func dismiss(event: int) -> void:
+	for squad in _groups.get(event, []):
+		if is_instance_valid(squad):
+			squad.dismiss()
+	_groups.erase(event)
+
+
+func remove(event: int) -> void:
+	# FUN_004392F0
+	for squad in _groups.get(event, []):
+		if is_instance_valid(squad):
+			squad.gone = true
+	_groups.erase(event)
+
+
+func dismiss_all() -> void:
+	for event in _groups.keys():
+		dismiss(event)
+
+
+func tick(district: int) -> void:
+	_clock += 1
+	var here := _player.global_position
+	if zones == null or _clock % LOOKS == 0:
+		for graph in _graphs[district] if district >= 0 and district < _graphs.size() else []:
+			if graph.box_of(here) >= 0:
+				zones = graph
+				break
+	box = zones.box_of(here) if zones else -1
+	if squads.is_empty() and posts.is_empty() and cars.is_empty() and _shells.is_empty():
+		return
+	var now := _player.anim.balls(_hull)
+	for i in now.size():
+		if balls.size() <= i:
+			balls.append({"object": int(_hull[i][0]), "radius": float(now[i][1]), "now": now[i][0]})
+		balls[i]["was"] = balls[i]["now"]
+		balls[i]["now"] = now[i][0]
+	for squad in squads.duplicate():
+		squad.balls = balls
+		squad.tick()
+		if squad.gone:
+			for member in squad.members:
+				if member.holds >= 0:
+					leave(member.holds)
+			for body in squad.bodies():
+				officers.erase(body)
+			if squad is Captain and not squad.carried.is_empty():
+				spots.drop(squad.carried)
+			squads.erase(squad)
+			squad.queue_free()
+	_player.holders = _taken.count(true)
+	for post in posts.duplicate():
+		post.tick()
+		if post.gone:
+			for member in post.members:
+				officers.erase(member)
+			posts.erase(post)
+			if post is Flock and not post.carried.is_empty():
+				spots.drop(post.carried)
+			post.queue_free()
+	for car in cars.duplicate():
+		car.tick()
+		if car.gone:
+			cars.erase(car)
+			car.queue_free()
+	_gas_tick()
+	_bullets_tick()
+	_strike()
+
+
+func shoot(from: Vector3, aim: int) -> void:
+	var clouds: Array = Assets.json("enemies")["clouds"]
+	var gas := Gas.new()
+	add_child(gas)
+	gas.player = _player
+	gas.probe = _probe()
+	gas.setup(from, aim, clouds[(2 if stage == "2" else 0) + randi() % 2])
+	_shells.append(gas)
+
+
+## Whether nothing stands between a place and the player (FUN_0050D4D0 with 2).
+func clear(from: Vector3) -> bool:
+	return _probe().ground(from, _chest(), 3).is_empty()
+
+
+## A shot: the wall between stops it, a wild one goes by, and any other is felt for a tick where the player was when it was fired.
+func fire(from: Vector3, hits: bool) -> void:
+	_bullets.append({"from": from, "to": _chest(), "hits": hits, "ticks": 0})
+
+
+func _chest() -> Vector3:
+	var at := balls.filter(func(ball: Dictionary) -> bool: return ball["object"] == CHEST)
+	return at[0]["now"] if not at.is_empty() else _player.global_position
+
+
+## The spot somebody at a place stands before, done or not (FUN_004A6B50).
+func spot_at(at: Vector3) -> Dictionary:
+	var found := {}
+	for spot: Dictionary in spots.list if spots else []:
+		if spot["sides"].all(func(side: Plane) -> bool: return side.distance_to(at) <= 0.0):
+			found = spot
+	return found
+
+
+func _probe() -> WorldProbe:
+	return squads[0].probe if not squads.is_empty() else _player.probe
+
+
+func _bullets_tick() -> void:
+	# FUN_0050D3C0
+	for bullet in _bullets.duplicate():
+		bullet["ticks"] += 1
+		if bullet["ticks"] == 1:
+			bullet["hits"] = bullet["hits"] and _player.safe <= 0 and _probe().ground(bullet["from"], bullet["to"], 3).is_empty()
+			continue
+		_bullets.erase(bullet)
+		if bullet["hits"] and balls.any(func(ball: Dictionary) -> bool: return ball["now"].distance_to(bullet["to"]) < float(ball["radius"]) + BULLET):
+			_player.shot = true
+			_player.shot_from = bullet["to"]
+
+
+func _gas_tick() -> void:
+	for gas in _shells.duplicate():
+		gas.tick()
+		if gas.touches(balls):
+			_player.gassed = true
+		if gas.state == Gas.GONE:
+			_shells.erase(gas)
+			gas.queue_free()
+
+
+func _strike() -> void:
+	# FUN_0051B8A0 and FUN_004999F0: the bodies of those who stand, walk or leap touch the player, and the fist of a stretched arm
+	var parts: Array = []
+	for officer in officers:
+		if not officer.strikes():
+			continue
+		for ball in balls:
+			for limb in officer.limbs():
+				if Geometry3D.get_closest_point_to_segment(ball["now"], limb[0], limb[1]).distance_to(ball["now"]) >= float(limb[2]) + float(ball["radius"]):
+					continue
+				parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
+				var moved: Vector3 = officer.at - officer.was
+				var pace := maxf(moved.length(), float(_player.struck.get("pace", 0.0)))
+				if _player.struck.is_empty():
+					_player.struck = {"own": ball["now"], "own_was": ball["was"], "was": Geometry3D.get_closest_point_to_segment(ball["now"], limb[0], limb[1]) - moved, "moved": moved}
+				_player.struck["pace"] = pace
+	for car in cars:
+		# FUN_004FCAA0: a car throws whoever it touches (code 5)
+		for ball in balls:
+			var near := car.meets(ball["now"], float(ball["radius"]))
+			if near == Vector3.INF or not _player.struck.is_empty() and _player.struck.get("code", 0) != 5:
+				continue
+			parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
+			_player.struck = {"code": 5, "own": ball["now"], "own_was": ball["was"], "was": near - (car.at - car.was), "moved": car.at - car.was, "pace": (car.at - car.was).length()}
+	if not parts.is_empty():
+		_player.struck["part"] = parts[0] if parts.count(parts[0]) == parts.size() else 1
+
+
+## Whether the camera sees a place within a distance (FUN_00509390).
+func seen(at: Vector3, range_of: float) -> bool:
+	var to := at - _camera.global_position
+	var far := to.length()
+	if far > range_of or far == 0.0:
+		return false
+	var wide := 2.0 * atan(tan(deg_to_rad(_camera.fov) * 0.5) * 4.0 / 3.0)
+	var edge := EDGE + ((1.0 - far / CLOSE) * 0.5 if far < CLOSE else 0.0)
+	return (-_camera.global_basis.z).angle_to(to) * 2.0 <= wide * edge
+
+
+func take() -> int:
+	var free := _taken.find(false)
+	if free >= 0:
+		_taken[free] = true
+		_player.holders = _taken.count(true)
+	return free
+
+
+func leave(place: int) -> void:
+	_taken[place] = false
+	_player.holders = _taken.count(true)
+
+
+func hold_point(point: int) -> Vector3:
+	# FUN_004D6010
+	var skeleton := _player.anim.skeleton()
+	var p: Array = _points[point]
+	return skeleton.global_transform * skeleton.get_bone_global_pose(mini(int(p[0]), skeleton.get_bone_count() - 1)) * Vector3(p[1], p[2], p[3])
