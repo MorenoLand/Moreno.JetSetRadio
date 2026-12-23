@@ -67,6 +67,23 @@ def export_voices(game, out_dir):
     return listing
 
 
+def export_radio(game, out_dir):
+    """The messages of the police radio, played by their number (E_SND_MUSEN.AFS, member = number)."""
+    path = os.path.join(game, "DATA_BE", "JETRADIO", "E_SND_MUSEN.AFS")
+    if not os.path.exists(path):
+        return []
+    archive = afs.Archive(path)
+    os.makedirs(out_dir, exist_ok=True)
+    listing = []
+    for i in range(len(archive.members)):
+        data = archive.read(i)
+        name = "radio_%02d.ogg" % i
+        with open(os.path.join(out_dir, name), "wb") as f:
+            f.write(data)
+        listing.append({"name": name, "source": "E_SND_MUSEN.AFS #%d" % i, "seconds": round(seconds(data), 2), "bytes": len(data)})
+    return listing
+
+
 def main(argv):
     if "-h" in argv or "--help" in argv:
         print(__doc__)
@@ -86,7 +103,8 @@ def main(argv):
         result[kind] = listing
         print("%s: %d files, %.0f minutes" % (kind, len(listing), sum(e["seconds"] for e in listing) / 60.0))
     if not only or only == "voices":
-        voices = export_voices(game, os.path.join(out, "audio", "voices"))
+        folder = os.path.join(out, "audio", "voices")
+        voices = export_voices(game, folder) + export_radio(game, folder)
         if voices:
             result["voices"] = voices
             print("voices: %d files" % len(voices))

@@ -122,4 +122,9 @@ transparent window holds the logo trees. Menu: NEW GAME, LOAD, TUTORIAL, ACHIEVE
 BONUS, EXIT GAME in the menu font (`mainmenu`), the spray can as cursor. NEW GAME and LOAD lead to ten save slots on the
 green zigzag picture (`slots.gd`); a new game plays the opening strip (`cutscene.gd`, `DEMO30`) before the garage. The
 other entries open a list of the PC release's texts (`pages.gd`). The loading screen shows `loading_EN.png` on black.
-The head-up display of a stage is `hud.gd`: the bar, "points" with the score and the time as orange digits.
+The head-up display of a stage is `hud.gd`. All of it comes from the table of pictures at the start of `E_GAME.AFS` (`hud` in
+`assets/screens.json`) and is placed in the 640 x 480 picture: the frame of the bar (slot `0x214`) with the bar from (34, 36), 240 wide for a
+health of 150, the score right-aligned at (200, 65), the clock at (600, 32), the cans from (50, 420), and the window of the police radio
+at (192, 415), where the text of a message runs six pixels a tick after the sign has flashed for a second. In a window wider than 4:3
+the left part and the clock move 100 pixels outwards. The flags of a mission leave out the bar (2), the score (4), the clock (8) or the
+cans (`0x10`).

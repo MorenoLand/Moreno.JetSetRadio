@@ -165,6 +165,11 @@ static func call_voice(index: int) -> void:
 		main.voice(index)
 
 
+static func radio(number: int) -> void:
+	if main:
+		main._play_stream(main._stream("audio/voices/radio_%02d.ogg" % number))
+
+
 static func talk(index: int) -> void:
 	if main:
 		main.say(index)

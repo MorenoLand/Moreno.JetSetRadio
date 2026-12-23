@@ -21,6 +21,9 @@ spots have to end, and every line has to answer to both directions.
 `tag_check.gd` sprays in a loaded stage with the stick: a small, a square and a wide spot, one gesture missed on purpose; cans, points and
 the count of the mission have to be right.
 
+`hud_check.gd` runs every radio message of the missions through the display: the voice has to exist and the text has to pass the whole
+window. With `-- --shots=FOLDER` (and without `--headless`) it saves pictures of the display.
+
 Screens can be checked by starting the game at one and saving a picture (see the README for the arguments):
 
 ```

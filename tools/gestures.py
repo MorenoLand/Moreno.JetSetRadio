@@ -47,12 +47,13 @@ def read(pc):
             row.append({"list": list(w[:3]), "count": w[3]})
         sequences.append(row)
     masks = [struct.unpack("<I", rd(0x90148C + 4 * g, 4))[0] for g in range(11)]
-    # the parameter block of every character: [0] ?, [1] 60, [2] the size class of its gestures (the row of the
-    # sequence table), [3] the most spray cans it carries
+    # the parameter block of every character: [0] its health, [1] 60, [2] the size class of its gestures (the row of the
+    # sequence table), [3] the most spray cans it carries, [4] the health below which the bar flashes (word 7)
     characters = []
     for i in range(16):
         p = struct.unpack("<I", rd(0x907818 + 4 * i, 4))[0]
-        characters.append(list(struct.unpack("<4i", rd(p, 16))))
+        words = struct.unpack("<8i", rd(p, 32))
+        characters.append(list(words[:4]) + [words[7]])
     return {
         "characters": characters,
         "gestures": gestures,

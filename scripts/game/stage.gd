@@ -193,6 +193,7 @@ var _hull: Array = []              # the spheres on the bones of the skater (ass
 var _clock_left := TIME_LIMIT
 var _score := 0
 var _mission: Mission
+var _health := 110
 var _points_view: MeshInstance3D
 var _rail_free := true               # +0x1EC = 0: the ground ray of a skater in the air sees rails as well
 var _grind_left := 6                 # +0x1E8: ticks of standing still the rail allows
@@ -310,6 +311,14 @@ func _ready() -> void:
 	_can_label.visible = false
 	layer.add_child(_can_label)
 	_hud_view = Hud.new()
+	var values: Array = Assets.json("gestures").get("characters", [])
+	var id := int(data.get("character", 0))
+	if id >= 0 and id < values.size():
+		_health = int(values[id][0])
+		_hud_view.health_full = _health
+		_hud_view.health_low = int(values[id][4])
+		_hud_view.cans_full = int(values[id][3])
+	_hud_view.spoken.connect(Sound.radio)
 	layer.add_child(_hud_view)
 	_tag_hint = BitmapText.new()
 	_tag_hint.font = "mainmenu"
@@ -726,10 +735,12 @@ func _load_mission() -> void:
 	_mission = Mission.new(member, int(given[1]) if given.size() > 1 else 0)
 	_mission.event.connect(_mission_event)
 	_mission.ended.connect(_mission_ended)
-	_hud_view.show_time = _mission.ticks_left > 0
+	_hud_view.left_out = int(_mission.rules["flags"])
 
 
 func _mission_event(kind: int, values: Array) -> void:
+	if kind == Mission.MESSAGE and int(values[2]) == Mission.ENGLISH:
+		_hud_view.say(int(values[0]), values[1])
 	if _trace:
 		print("mission event ", kind, " ", values)
 
@@ -1625,9 +1636,11 @@ func _physics_process(delta: float) -> void:
 		_update_mission()
 	else:
 		_clock_left = maxf(_clock_left - delta, 0.0)
-	_hud_view.time_left = _clock_left
+	_hud_view.ticks_left = roundi(_clock_left * TICK)
 	_hud_view.cans = _cans_left
 	_hud_view.score = _score
+	_hud_view.health = _health
+	_hud_view.tick()
 	_update_cans(delta)
 	_update_props()
 	_update_spots(delta)

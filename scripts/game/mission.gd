@@ -16,6 +16,8 @@ const SURVIVE := 2                     # the type of mission that is won when th
 
 # kinds of events
 const PLACE_ITEM := 0xC
+const MESSAGE := 0x10                  # voice, text, language
+const ENGLISH := 1
 const WIN := 0x11
 const LOSE := 0x12
 const NEXT_RULES := 0x14

@@ -54,6 +54,12 @@ LOADING_BASE = 0x8CF70000
 LOADING_FOV = 0x3C71
 LOADING_DISTANCE = 80.0
 
+HUD_BASE = 0x8C980000
+# the pictures of the heads-up display: slots of the pointer table at the start of the archive
+HUD_PICTURES = {"frame": [0x214], "can_big": [0x228], "can": [0x22C], "box": [0x234], "sign": [0x238], "lamp": [0x23C],
+                "score": range(0x278, 0x2A0, 4), "clock": range(0x2A0, 0x2CC, 4)}
+HUD_TEXTS = 0x1E4                       # slot of a list of thirteen texts
+
 
 def sheet_files(sc, header, name, out_dir):
     """Write the textures a list header is bound to; returns {slot: path relative to the assets folder}."""
@@ -185,11 +191,29 @@ def export_loading(game, bindings, pictures, out_dir):
     return info
 
 
+def hud_picture(sc, slot, sheets):
+    """The parts of a picture: 0x40 byte elements with a place, a size, a colour and a rectangle of a sheet."""
+    first, count = (struct.unpack_from(">2I", sc.data, sc.head(slot) - HUD_BASE))
+    parts = []
+    for i in range(count):
+        at = first - HUD_BASE + 0x40 * i
+        sheet, attributes = struct.unpack_from(">2H", sc.data, at)
+        x, y, w, h = struct.unpack_from(">4f", sc.data, at + 4)
+        color = struct.unpack_from(">I", sc.data, at + 0x20)[0]
+        if abs(y) < 10000.0:
+            parts.append({"sheet": sheets[sheet], "place": [x, y, w, h], "uv": struct.unpack_from(">4f", sc.data, at + 0x30),
+                          "color": color, "flip": [bool(attributes & 0x10), bool(attributes & 8)]})
+    return parts
+
+
 def export_hud(game, bindings, pictures, out_dir):
-    sc = scene.Scene(game, bindings, pictures, "E_GAME.AFS", 0, 0x8C980000, scene.LANGUAGE)
+    sc = scene.Scene(game, bindings, pictures, "E_GAME.AFS", 0, HUD_BASE, scene.LANGUAGE)
     header = [h for h, s in bindings.slots.items() if any(c[0] == "GAME.AFS" for cs in s.values() for c in cs)]
     sheets = sheet_files(sc, header[0], "game", out_dir) if header else {}
-    return {"sprites": [sprite_json(s, sheets) for s in sc.sprites()], "sheets": sheets}
+    texts = sc.head(HUD_TEXTS) - HUD_BASE
+    texts = [bytes(sc.data[p - HUD_BASE:p - HUD_BASE + 80]).split(b"\0")[0].decode("latin1") for p in struct.unpack_from(">13I", sc.data, texts)]
+    return {"sprites": [sprite_json(s, sheets) for s in sc.sprites()], "sheets": sheets, "texts": texts,
+            "pictures": {name: [hud_picture(sc, slot, sheets) for slot in slots] for name, slots in HUD_PICTURES.items()}}
 
 
 def main(argv):
