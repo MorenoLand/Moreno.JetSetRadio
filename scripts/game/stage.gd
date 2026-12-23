@@ -166,7 +166,7 @@ func _ready() -> void:
 	layer.add_child(_can_label)
 	_hud_view = Hud.new()
 	var values: Array = Assets.json("gestures").get("characters", [])
-	var id := int(data.get("character", 0))
+	var id := _skater.character
 	if id >= 0 and id < values.size():
 		_health = int(values[id][0])
 		_hud_view.health_full = _health
@@ -208,7 +208,7 @@ func _add_bank_sounds() -> void:
 	var listing: Dictionary = Assets.json("audio/sfx")
 	var members: Array = [listing.get("common", -1)]
 	var characters: Array = listing.get("characters", [])
-	var id := int(data.get("character", 0))
+	var id := _skater.character
 	if id >= 0 and id < characters.size():
 		members.append(characters[id]["voice"])
 		members.append(characters[id]["effects"])
@@ -1151,6 +1151,7 @@ const SMALL_TICKS := 32                # +9 a tick until 288
 const SMALL_SCORE := 500
 const FAST_SCORE := 50                 # the first gesture of a point thrown from a stick at rest (+0x37C)
 const MISSED_TICKS := 7
+const DONE_TICKS := 21                 # the points of a step are shown for 20 ticks (FUN_004E56D0), the display of the gestures goes a tick later
 const STICK_DEAD := 0.1
 const STICK_FLICK := 0.8
 
@@ -1239,7 +1240,7 @@ func _angle_diff(a: float, b: float) -> int:
 
 func _tag_class() -> int:
 	var characters: Array = Assets.json("gestures").get("characters", [])
-	var id := int(data.get("character", 0))
+	var id := _skater.character
 	if id >= 0 and id < characters.size():
 		return clampi(int(characters[id][2]), 0, 2)
 	return 0
@@ -1247,7 +1248,7 @@ func _tag_class() -> int:
 
 func _max_cans() -> int:
 	var characters: Array = Assets.json("gestures").get("characters", [])
-	var id := int(data.get("character", 0))
+	var id := _skater.character
 	if id >= 0 and id < characters.size():
 		return int(characters[id][3])
 	return 20
@@ -1393,14 +1394,23 @@ func _update_tag(delta: float) -> void:
 	_skater.velocity = Vector3.ZERO
 	_skater.flat = Vector3.ZERO
 	_skater.speed = 0.0
+	if _skater.pad.spray_pressed():
+		_tag = {}
+		return
+	if _skater.pad.jump_pressed():
+		_tag = {}
+		_skater.start_jump()
+		return
+	if _skater.anim.ended:
+		# FUN_004E3B80: a motion that has ended gives way to one of waiting
+		var idle: Array = Assets.json("gestures")["idle"]
+		_skater.motion_goal = int(idle[randi() % idle.size()])
 	if int(_tag["pause"]) > 0:
-		# after a missed gesture the skater stands a moment (FUN_004E3BE0 plays pose 0x85 / 0x84), then tries the same point
+		# the state after a gesture: the skater stands until the display of the gestures is gone, then goes on at the next point, or at
+		# the same one after a miss (FUN_004E3BE0 plays pose 0x85 / 0x84)
 		_tag["pause"] = int(_tag["pause"]) - 1
 		if int(_tag["pause"]) == 0:
-			_place_at_point()
-		return
-	if Input.is_action_just_pressed("jump"):
-		_tag = {}
+			_next_step(sp)
 		return
 	var result := _gesture()
 	if result == 2 or result == 3:
@@ -1413,17 +1423,10 @@ func _update_tag(delta: float) -> void:
 			_score += int(table["gestures"][int(seq["list"][i])][5])
 		_score += int(_tag["fast"])
 		sp["next"] = int(_tag["step"]) + 1
-		if int(sp["next"]) >= (sp["data"]["points"] as Array).size():
-			_sfx(Sound.TAG_DONE)
-			_finish_tag(sp)
-			if _skater.goals:
-				_skater.goals.done(Goals.TAG, _skater.global_position)
-			_tag = {}
-			return
-		_sfx(Sound.TAG_STEPS[mini(int(_tag["chain"]), Sound.TAG_STEPS.size() - 1)])
+		_sfx(Sound.TAG_DONE if int(sp["next"]) >= (sp["data"]["points"] as Array).size() else Sound.TAG_STEPS[mini(int(_tag["chain"]), Sound.TAG_STEPS.size() - 1)])
+		_tag["pause"] = DONE_TICKS
 		_tag["chain"] = int(_tag["chain"]) + 1
 		_tag["step"] = int(sp["next"])
-		_place_at_point()
 	elif result == 3:
 		_sfx(Sound.TAG_MISSED)
 		_tag["pause"] = MISSED_TICKS
@@ -1433,6 +1436,20 @@ func _update_tag(delta: float) -> void:
 		var st := _skater.pad.stick()
 		_tag["prev_angle"] = st.x
 		_tag["prev_mag"] = st.y
+
+
+func _next_step(sp: Dictionary) -> void:
+	# FUN_004E4440 case 0: the spot is done, there is no can for the next point, or the skater goes to it
+	if int(sp["next"]) >= (sp["data"]["points"] as Array).size():
+		_finish_tag(sp)
+		if _skater.goals:
+			_skater.goals.done(Goals.TAG, _skater.global_position)
+		_tag = {}
+	elif _cans_left < 1:
+		_sfx(Sound.TAG_EMPTY)
+		_tag = {}
+	else:
+		_place_at_point()
 
 
 func _finish_tag(sp: Dictionary) -> void:
@@ -1462,7 +1479,7 @@ func _load_props() -> void:
 	_props.ground = _skater.probe.touching
 	_props.sound = _group_sound
 	var skaters: Array = Assets.json("skaters").get("skaters", [])
-	var id := int(data.get("character", 0))
+	var id := _skater.character
 	_hull = skaters[id].get("hull", []) if id >= 0 and id < skaters.size() else []
 
 
@@ -1477,7 +1494,7 @@ func _update_props() -> void:
 func _group_sound(group: int, number: int) -> void:
 	# the groups of FUN_00416290: 4 the common bank, 0x10 the bank of the stage, 0x11 the second bank of the character
 	var listing: Dictionary = Assets.json("audio/sfx")
-	var id := clampi(int(data.get("character", 0)), 0, listing["characters"].size() - 1)
+	var id := clampi(_skater.character, 0, listing["characters"].size() - 1)
 	var member: int = {4: listing["common"], 0x10: listing["stages"].get(str(data.get("stage_id", "1")), -1),
 			0x11: listing["characters"][id]["effects"], VOICE_GROUP: listing["characters"][id]["voice"]}.get(group, -1)
 	_sfx(Sound.of_bank(member, number))

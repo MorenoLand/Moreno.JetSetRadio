@@ -8,6 +8,7 @@ Writes <out>/gestures.json. The tables are in the data of jetsetradio.exe (littl
     0x901310  sequences: [size class 0..2][step 0..6], 0x10 bytes: three gesture numbers and the count of them
     0x90148C  per gesture: bit mask of the motions that may be played
     0x9012E4  motion numbers 102..112 (the set most skaters use), 0x901460 113..123 (the set of the pointer entries 11..13)
+    0x9014FC  motions between two gestures: 124..127
     0x90150C  motions the spraying starts with: 128..131
     0x907818  pointers to the parameter blocks of the 16 characters (0x280 bytes each, from 0x905018)
 
@@ -61,6 +62,7 @@ def read(pc):
         "masks": masks,
         "motions_a": [struct.unpack("<i", rd(0x9012E4 + 4 * j, 4))[0] for j in range(11)],
         "motions_b": [struct.unpack("<i", rd(0x901460 + 4 * j, 4))[0] for j in range(11)],
+        "idle": [struct.unpack("<i", rd(0x9014FC + 4 * j, 4))[0] for j in range(4)],
         "start": [struct.unpack("<i", rd(0x90150C + 4 * j, 4))[0] for j in range(4)],
         "set_b_entries": [11, 12, 13],
     }

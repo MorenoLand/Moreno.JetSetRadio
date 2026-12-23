@@ -62,6 +62,9 @@ func _spray(index: int, level: int) -> void:
 				wanted += int(table["gestures"][int(seq["list"][i])][5])
 				await _gesture(table["gestures"][int(seq["list"][i])])
 			wanted += _stage.FAST_SCORE
+			await _stick(0, 0.0)
+			while int(_stage._tag.get("pause", 0)) > 0:
+				await physics_frame
 	await _stick(0, 0.0)
 	for i in 45:
 		await physics_frame

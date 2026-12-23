@@ -51,6 +51,7 @@ const MOTION_BOOST := 7
 const STAIR_TYPES := [5, 31, 61]                      # ground the heading follows and the speed is limited on (DAT_008FFED8)
 const PIPE_TYPES := [10, 9]                           # the curved ramps (DAT_009001D4): a different pull of the slope, motion 8
 const RAIL_TYPES := [3, 15, 19, 20, 57, 58, 59, 60]   # the surfaces of mask 4 that are ground to a skater in the air (DAT_009001EC)
+const CORNER_RAIL_TYPES := [15, 20, 22, 58, 60]
 const GRIND_MOTIONS := [22, 26, 30, 34, 38, 42]       # the six ways of standing on a rail (DAT_00904620)
 const MOTION_BRAKE := 11
 const MOTION_SKID_HOP := 15
@@ -132,6 +133,7 @@ var se_land := ""
 var se_fall := ""
 var ending := 0                         # 1 once the mission is won, -1 once it is lost
 var _rail_free := true               # +0x1EC = 0: the ground ray of a skater in the air sees rails as well
+var _off_climb := false               # +0x1F8: the jump left a rail going up, which costs speed on the next one that goes up
 var _grind_left := 6                 # +0x1E8: ticks of standing still the rail allows
 var _grind_distance := 0.0           # +0x3D4: how far the rail has carried the skater
 var _grind_variant := 0              # +0x1E4
@@ -295,15 +297,17 @@ func _rail_type(hit: Dictionary) -> int:
 	return kind if RAIL_TYPES.has(kind) else -1
 
 
-func _rail_direction(hit: Dictionary) -> Vector3:
-	# FUN_004D5270: the way a rail runs, from the triangle the ray found: from the middle of its shortest edge to the
-	# middle of its longest, which for the thin triangles of a rail is along it. The sign follows the way the skater goes
+func _rail_line(hit: Dictionary) -> Array[Vector3]:
+	# FUN_004D5270: a point of the middle line of a rail and the way it runs, from the triangle the ray found: from the middle of its
+	# shortest edge to the middle of its longest, which for the thin triangles of a rail is along it, or for the types of DAT_008FFEE8
+	# between the middles of the two edges of the right angle. The sign follows the way the skater goes
+	var spot: Vector3 = hit["position"]
 	var body := hit["collider"] as Node
 	var faces: PackedVector3Array = body.get_meta("faces")
 	var face := int(hit.get("face_index", -1))
 	var along := Vector3(sin(heading), 0.0, cos(heading)) * (1.0 if speed >= 0.0 else -1.0)
 	if face < 0 or face * 3 + 2 >= faces.size():
-		return along
+		return [spot, along]
 	var v := [faces[face * 3], faces[face * 3 + 1], faces[face * 3 + 2]]
 	var shortest := 0
 	var longest := 0
@@ -317,13 +321,21 @@ func _rail_direction(hit: Dictionary) -> Vector3:
 		if length > high:
 			high = length
 			longest = i
+	if CORNER_RAIL_TYPES.has(_hit_type(hit)):
+		for i in 3:
+			var one := ((v[(i + 1) % 3] as Vector3) - (v[i] as Vector3)).normalized()
+			var other := ((v[(i + 2) % 3] as Vector3) - (v[i] as Vector3)).normalized()
+			if absf(one.dot(other)) < 0.087155:
+				shortest = i
+				longest = (i + 2) % 3
+				break
 	var near_end: Vector3 = ((v[shortest] as Vector3) + (v[(shortest + 1) % 3] as Vector3)) * 0.5
 	var far_side: Vector3 = ((v[longest] as Vector3) + (v[(longest + 1) % 3] as Vector3)) * 0.5
 	var axis := (far_side - near_end)
 	if axis.length() < 0.001:
-		return along
+		return [spot, along]
 	axis = axis.normalized()
-	return axis if axis.dot(along) >= 0.0 else -axis
+	return [near_end + axis * axis.dot(spot - near_end), axis if axis.dot(along) >= 0.0 else -axis]
 
 
 # ---- on a wall
@@ -379,7 +391,7 @@ func _wall_ride_tick(press: bool) -> void:
 	if mode != MODE_WALL:
 		return
 	if press:
-		_start_jump(JUMP_WALL)
+		start_jump(JUMP_WALL)
 		return
 	_ride_left -= 1
 	if _ride_left < 0:
@@ -421,8 +433,9 @@ func _start_grind(hit: Dictionary) -> void:
 	_set_ground(hit["normal"])
 	_surface = _hit_type(hit)
 	ground_y = (hit["position"] as Vector3).y
-	global_position = hit["position"]
 	_align_to_rail(hit)
+	if _off_climb and (slope if speed >= 0.0 else -slope) > _si(0x74):
+		_landing_loss()
 	if speed == 0.0 and slope < 0:
 		speed = 0.0925926 * TICK
 	_grind_left = 6
@@ -438,10 +451,13 @@ func _start_grind(hit: Dictionary) -> void:
 
 
 func _align_to_rail(hit: Dictionary) -> void:
-	var axis := _rail_direction(hit)
+	# the slope is the one along the heading the skater came with; then it stands on the middle line of the rail and looks along it
+	_set_ground(hit["normal"])
+	var line := _rail_line(hit)
+	var axis := line[1]
+	global_position = line[0]
 	if absf(axis.x) + absf(axis.z) > 0.001:
 		heading = atan2(axis.x, axis.z) if speed >= 0.0 else atan2(-axis.x, -axis.z)
-	_set_ground(hit["normal"])
 
 
 func _grind_tick(press: bool) -> void:
@@ -452,7 +468,7 @@ func _grind_tick(press: bool) -> void:
 		return
 	if press:
 		_rail_free = true
-		_start_jump(JUMP_RAIL)
+		start_jump(JUMP_RAIL)
 		return
 	if goals:
 		goals.along(Goals.GRIND, global_position, speed / TICK)
@@ -519,7 +535,7 @@ func _grind_move() -> void:
 		ledge_fall(to)
 		return
 	global_position = hit["position"]
-	ground_y = (hit["position"] as Vector3).y
+	ground_y = global_position.y
 	if _rail_type(hit) < 0:
 		# FUN_004E6480: the rail has ended on the ground
 		_set_ground(hit["normal"])
@@ -591,9 +607,9 @@ func _ground_tick(press: bool) -> void:
 	if press:
 		# FUN_004EEA60: on a curved ramp going up at more than 182 of 65536 and over 1.85 a tick the jump is the ramp's own
 		if PIPE_TYPES.has(_surface) and _surface == 10 and slope > _ci(0x108) and speed > _cf(0x104) * TICK:
-			_start_jump(JUMP_PIPE)
+			start_jump(JUMP_PIPE)
 		else:
-			_start_jump(JUMP_NORMAL)
+			start_jump(JUMP_NORMAL)
 		return
 	_move_tick(true)
 
@@ -799,7 +815,7 @@ func _launch_from(left: int) -> void:
 		_launch = left if speed < 0.0 else 0
 
 
-func _start_jump(kind: int = JUMP_NORMAL) -> void:
+func start_jump(kind: int = JUMP_NORMAL) -> void:
 	# FUN_004E8820 and FUN_004E7B50: the take-off. The height and the frames it takes come from the character's block;
 	# the speed grows by a third, the heading turns up to thirty degrees towards the stick (not off a rail, and off
 	# a wall only away from it). Over 2.778 a tick the jump is a long one with a motion of its own; a skater that has
@@ -814,6 +830,7 @@ func _start_jump(kind: int = JUMP_NORMAL) -> void:
 	_long_jump = false
 	_special_air = false
 	launch_camera = 0
+	_off_climb = kind == JUMP_RAIL and (slope if speed >= 0.0 else -slope) > _si(0x74)
 	var total := _ci(0xC4)
 	var up_frames := int(float(total) * _cf(0xDC))
 	var down_frames := int(float(total) * (1.0 - _cf(0xDC)))
@@ -941,6 +958,7 @@ func ledge_fall(at: Vector3) -> void:
 	mode = MODE_AIR
 	peak = at.y
 	_air_start_y = at.y
+	_off_climb = false
 	_long_jump = false
 	_special_air = false
 	_jump_held = false
@@ -1064,18 +1082,22 @@ func _air_move() -> void:
 	_land(hit, pushed["walls"], Vector3(on.x - from.x, 0.0, on.z - from.z))
 
 
-func _land(hit: Dictionary, walls: Array, moved: Vector3) -> void:
-	# FUN_004D9F00, FUN_004D5DC0 and FUN_004E6950: back on the ground. The speed loses about a third; how far the skater
-	# fell from its highest point says how hard the landing is
-	_set_ground(hit["normal"])
-	_surface = _hit_type(hit)
-	ground_y = (hit["position"] as Vector3).y
+func _landing_loss() -> void:
 	var low := _cf(0xD4) * TICK
 	var keep := _cf(0xCC)
 	if speed > low:
 		speed = maxf(speed * keep, low)
 	if speed < -low:
 		speed = minf(speed * keep, -low)
+
+
+func _land(hit: Dictionary, walls: Array, moved: Vector3) -> void:
+	# FUN_004D9F00, FUN_004D5DC0 and FUN_004E6950: back on the ground. The speed loses about a third; how far the skater
+	# fell from its highest point says how hard the landing is
+	_set_ground(hit["normal"])
+	_surface = _hit_type(hit)
+	ground_y = (hit["position"] as Vector3).y
+	_landing_loss()
 	var fall := peak - (hit["position"] as Vector3).y
 	if trace:
 		print("trace land at ", hit["position"], " fall ", snappedf(fall, 0.1), " speed ", snappedf(speed / TICK, 0.001))
