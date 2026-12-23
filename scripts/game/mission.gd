@@ -17,6 +17,7 @@ const AGAINST := 0x20000
 const SURVIVE := 2                     # the type of mission that is won when the time is over
 
 # kinds of events
+const TRAFFIC := 9
 const PLACE_ITEM := 0xC
 const MESSAGE := 0x10                  # voice, text, language
 const ENGLISH := 1

@@ -66,8 +66,8 @@ var _can_label: Label
 var _hud_view: Hud
 var _car_templates := {}           # vehicle type -> the mesh instance of the stage file that is copied per parked car
 var _traffic_templates := {}       # vehicle type -> the mesh instance of the stage file that is copied per car
-var _traffic: Array = []           # driving vehicles: {node, route, frame, speed}
-var _traffic_clock := 0.0
+var _traffic: Array = []           # driving vehicles: {node, route, frame, speed, end, box, now, was}
+var _traffic_solids := {}          # type -> the solids of its hull
 var _people_templates := {}        # people type -> the node tree of the stage file that is copied per person
 var _people: Array = []            # walking people: {node, bones, scales, motion, way, count, wp, at, ang, speed, frame}
 var _people_clock := 0.0
@@ -191,7 +191,6 @@ func _ready() -> void:
 	_load_cans()
 	_load_points()
 	_load_spots()
-	_load_traffic()
 	_load_people()
 	_load_props()
 	await get_tree().physics_frame
@@ -603,6 +602,8 @@ func _start_music() -> void:
 func _mission_event(kind: int, values: Array) -> void:
 	if kind == Mission.MESSAGE and int(values[2]) == Mission.ENGLISH:
 		_hud_view.say(int(values[0]), values[1])
+	elif kind == Mission.TRAFFIC:
+		_drive(values)
 	if Skater.trace:
 		print("mission event ", kind, " ", values)
 
@@ -836,27 +837,35 @@ func _load_cars() -> void:
 		StageProps.stand(car, solids[kind], "car %d" % kind)
 
 
-# Driving traffic (tools/traffic.py, `FUN_8238D6C8`, `FUN_82378BB8` and its update `FUN_823786F8`): every record of the
-# mission script's command 9 is a vehicle that follows a route, a motion with position and angle keys, from its start
-# phase, `speed` frames of the route per update, starting again at the end. The update is one game tick, 1/30 s.
-const TRAFFIC_FRAME := 1.0 / Skater.TICK
+# Driving traffic (FUN_0042A2D0, FUN_00429C30): the vehicles the rules of the mission bring in with command 9, [what happens at the end of the
+# route, type, route, start in ten thousandths, percent of a frame a tick]. Each has the hull of its type, and behind it a box in which a
+# skater can hang on.
+const TRAFFIC_LOOPS := 0
+const TRAFFIC_STOPS := 1
+const TRAFFIC_NEAR := 110.0 * 110.0
 
 
-func _load_traffic() -> void:
-	var entry: Dictionary = Assets.json("stages").get(str(data.get("stage_id", "1")), {})
-	var info: Dictionary = entry.get("traffic", {})
-	var routes: Dictionary = info.get("paths", {})
-	for car in info.get("cars", []):
-		var route: Dictionary = routes.get(str(int(car["route"])), {})
-		var template: MeshInstance3D = _traffic_templates.get(int(car["type"]))
-		if route.is_empty() or template == null:
-			continue
-		var node := MeshInstance3D.new()
-		node.mesh = template.mesh
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(node)
-		_traffic.append({"node": node, "route": route, "frame": float(route["frames"]) * float(car["phase"]),
-				"speed": float(car["speed"])})
+func _drive(values: Array) -> void:
+	var kind := int(values[1])
+	var route: Dictionary = Assets.json("stages")[str(data.get("stage_id", "1"))]["traffic"]["paths"][str(int(values[2]))]
+	var made: Dictionary = Assets.json("props/stage" + str(data.get("stage_id", "1")))["vehicles"][kind]
+	var node := Node3D.new()
+	if _traffic_templates.has(kind):
+		node = (_traffic_templates[kind] as MeshInstance3D).duplicate()
+		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visible = true
+	add_child(node)
+	if not _traffic_solids.has(kind):
+		_traffic_solids[kind] = StageProps.solids_of(made["hull"])
+	StageProps.stand(node, _traffic_solids[kind], "traffic %d" % kind)
+	var frame := float(values[3]) * 0.0001 * float(route["frames"])
+	var at := _route_at(route, frame)
+	var car := {"node": node, "route": route, "frame": frame, "speed": float(values[4]) * 0.01, "end": int(values[0]) % 3, "box": made["box"], "now": at, "was": at, "hull": {"now": at, "was": at}}
+	node.global_transform = at
+	for body in node.get_children():
+		if body is StaticBody3D:
+			body.set_meta("mover", car["hull"])
+	_traffic.append(car)
 
 
 func _route_at(route: Dictionary, frame: float) -> Transform3D:
@@ -888,23 +897,49 @@ func _key_vec(keys: Array, frame: float) -> Vector3:
 	return Vector3(lerpf(a[1], b[1], t), lerpf(a[2], b[2], t), lerpf(a[3], b[3], t))
 
 
-func _update_traffic(delta: float) -> void:
-	if _traffic.is_empty():
-		return
-	_traffic_clock += delta
-	var steps := int(_traffic_clock / TRAFFIC_FRAME)
-	_traffic_clock -= steps * TRAFFIC_FRAME
+func _update_traffic() -> void:
+	for car in _traffic.duplicate():
+		var last := float(car["route"]["frames"]) - 1.0
+		car["was"] = car["now"]
+		car["now"] = _route_at(car["route"], car["frame"])
+		car["frame"] = float(car["frame"]) + float(car["speed"])
+		if float(car["frame"]) > last:
+			if int(car["end"]) == TRAFFIC_LOOPS:
+				car["frame"] = 0.0
+			elif int(car["end"]) == TRAFFIC_STOPS:
+				car["frame"] = last
+			else:
+				(car["node"] as Node3D).queue_free()
+				_traffic.erase(car)
+				continue
+		# the car is drawn and its box stands where it was at the start of the tick, its hull already where it goes
+		var hull: Dictionary = car["hull"]
+		hull["was"] = hull["now"]
+		hull["now"] = _route_at(car["route"], car["frame"])
+		(car["node"] as Node3D).global_transform = car["now"]
+		for body in (car["node"] as Node3D).get_children():
+			if body is StaticBody3D:
+				(body as StaticBody3D).global_transform = hull["now"]
+	_skater.held = _car_ahead(_skater.hold_point()) if _skater.mode == Skater.MODE_GROUND else {}
+
+
+func _car_ahead(point: Vector3) -> Dictionary:
+	# FUN_004A33D0: the box the point is in, as the velocity the car has there, the place behind it and how far that has moved
 	for car in _traffic:
-		var route: Dictionary = car["route"]
-		var frame: float = float(car["frame"]) + float(car["speed"]) * steps
-		if frame > float(route["frames"]) - 1.0:
-			frame = 0.0
-		car["frame"] = frame
-		(car["node"] as MeshInstance3D).global_transform = _route_at(route, frame)
-	if Skater.trace and Engine.get_physics_frames() % 30 == 0 and not _traffic.is_empty():
-		var first_car: Dictionary = _traffic[0]
-		print("trace car frame ", snappedf(float(first_car["frame"]), 0.1), " at ",
-				str((first_car["node"] as MeshInstance3D).global_position.snapped(Vector3.ONE * 0.1)))
+		var now: Transform3D = car["now"]
+		var was: Transform3D = car["was"]
+		var box: Array = car["box"]
+		if box.is_empty() or now.origin.distance_squared_to(point) >= TRAFFIC_NEAR:
+			continue
+		var at := now.affine_inverse() * point
+		if range(6).all(func(i: int) -> bool: return (_float3(box, i * 3) - at).dot(_float3(box, 18 + i * 3)) >= 0.0):
+			var anchor := now * _float3(box, 36)
+			return {"velocity": point - was * at, "anchor": anchor, "moved": anchor - was * _float3(box, 36)}
+	return {}
+
+
+static func _float3(list: Array, at: int) -> Vector3:
+	return Vector3(list[at], list[at + 1], list[at + 2])
 
 
 # Walking people (tools/mission.py, `FUN_8248D928` and the state handlers `FUN_8248C5D0`, `FUN_8248C6E0`,
@@ -1585,15 +1620,16 @@ func _physics_process(delta: float) -> void:
 	_update_cans(delta)
 	_update_props()
 	_update_spots(delta)
-	_update_traffic(delta)
 	_update_people(delta)
 	if not _tag.is_empty():
 		_update_tag(delta)
+		_update_traffic()
 		_skater.animate()
 		_skater.show_orientation()
 		_update_camera(delta)
 		return
 	_skater.tick(_camera_yaw)
+	_update_traffic()
 	_spray()
 	_skater.waiting = _skater.waiting and not _path.is_empty()
 	if _skater.global_position.y < _skater.bounds.position.y - 200.0:

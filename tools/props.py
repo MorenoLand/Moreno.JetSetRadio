@@ -49,6 +49,8 @@ ZONES = {"1": (0x8F6784, 0x827338, (5, 17, 7, 22, 0, 12)), "2": (0x8F8788, 0x834
          "3": (0x843B8C, 0x847120, (6, 6, 4, 4, 14, 12)), "5": (0x810C9C, 0x814808, (71,)), "6": (0x806154, 0x80B530, (81,))}
 # the hulls of the parked cars by kind, in the program: one table a stage, one hull for every kind of stage 2
 CAR_HULLS = {"1": (0x8F85B0, 18), "2": (0x8FA23C, 1), "3": (0x8456C0, 10), "5": (0x812338, 18), "6": (0x806BA0, 18)}
+# The driving vehicles: how many types, the table of their hulls and the one of the boxes behind them (FUN_0042A2D0)
+VEHICLES = {"1": (9, 0x8F6C24, 0x8F7404), "2": (4, 0, 0), "3": (12, 0x8454F8, 0x845558), "5": (16, 0x812158, 0x8121D8), "6": (0, 0, 0)}
 RANDOM = [600, 800, 1000]
 THROW_A = {"do": "throw", "gain": 1.0, "up": 0.5, "spin": RANDOM, "random": True, "bounce": "kick", "ticks": 60}
 THROW_B = {"do": "throw", "gain": 0.6, "up": 0.5, "spin": RANDOM, "random": True, "bounce": "flat", "ticks": 30}
@@ -188,6 +190,14 @@ class Stage:
     def car_hulls(self):
         return [self.shapes(address) for address in self.program_words(*CAR_HULLS[self.stage])]
 
+    def vehicles(self):
+        """The hull of every type that drives and the box a skater hangs on in: six points, six normals and the place behind the car."""
+        count, hulls, boxes = VEHICLES[self.stage]
+        hulls = self.program_words(hulls, count) if hulls else [0] * count
+        boxes = self.program_words(boxes, count) if boxes else [0] * count
+        return [{"hull": self.shapes(hull) if hull else [], "box": [round(v, 4) for v in self.words(box, "39f")] if box else []}
+                for hull, box in zip(hulls, boxes)]
+
     def shapes(self, address):
         out = []
         self._shapes(address, layout.matrix((0.0, 0.0, 0.0), (0, 0, 0)), out)
@@ -284,7 +294,7 @@ def export(game, exe, out_dir, stage):
     os.makedirs(os.path.join(out_dir, "props"), exist_ok=True)
     with open(os.path.join(out_dir, "props", "stage%s.json" % stage), "w") as f:
         json.dump({"types": {str(k): v for k, v in sorted(kinds.items())}, "places": places, "zones": zones, "near": near,
-                   "groups": list(ZONES[stage][2]), "cars": s.car_hulls()}, f,
+                   "groups": list(ZONES[stage][2]), "cars": s.car_hulls(), "vehicles": s.vehicles()}, f,
                   separators=(",", ":"))
     return len(places), len(kinds), sum(1 for h in held if h >= 0)
 

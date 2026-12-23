@@ -43,7 +43,6 @@ func _play(place: String, member: int, block: int) -> void:
 	while not stage._started:
 		await physics_frame
 	stage._people.clear()
-	stage._traffic.clear()
 	var goals := Goals.new(table["sets"][int(stage._mission.rules["set"])][places]["goals"])
 	stage._skater.goals = goals
 	var skater_node: Skater = stage._skater
