@@ -1948,10 +1948,10 @@ func _struck() -> bool:
 	if int(got.get("code", 0)) == 5:
 		heading = facing
 		return _thrown(way, int(got["part"]))
-	if int(got.get("code", 0)) == 7:
-		# FUN_004DCDC0 with the table 0x900944: a blast throws him back or on, never aside
+	if int(got.get("code", 0)) in [7, 9]:
+		# FUN_004DCDC0 and FUN_004DCC00 with the tables 0x900944 and 0x9008E4: a blast or a heavy blow throws him back or on, never aside
 		heading = facing
-		return _thrown(0 if way in [0, 3] else 6, int(got["part"]), 0x38)
+		return _thrown(0 if way in [0, 3] else 6, int(got["part"]), 0x38 if int(got["code"]) == 7 else 0x34)
 	_lose(0x24 if holders > 0 and _flies() else 0x20)
 	_sfx(se_fall)
 	heading = facing

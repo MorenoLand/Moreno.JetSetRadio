@@ -172,15 +172,6 @@ func _breaks_off() -> bool:
 	return true
 
 
-func _face_him() -> void:
-	# FUN_0051BF80
-	var to := squad.player.global_position - at
-	if not leaps and not squad.attacks:
-		turn = Skater.rotate_bams(turn, squad.turn, int(_numbers["turn"]))
-	elif absf(to.x) >= 0.1 or absf(to.z) >= 0.1:
-		turn = Skater.rotate_bams(turn, bearing(to), int(_numbers["turn"]))
-
-
 func _tilt_to(way: Vector3) -> int:
 	return Skater.angle_bams(atan2(way.y, Vector2(way.x, way.z).length()))
 

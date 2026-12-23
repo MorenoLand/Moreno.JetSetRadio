@@ -31,7 +31,8 @@ enum {REST, WAIT, STARTLED, KEEP, CROUCH, LEAP, FALLEN, LIE, RETURN, CALLED, FOR
 # the motion of each motion state: number, whether it stays on its last frame, and the state that comes after it
 const MOTIONS := {0: [11, false, -1], 1: [23, false, -1], 2: [8, false, -1], 3: [20, false, -1], 4: [12, true, -1], 5: [13, true, 6], 6: [14, false, -1],
 	7: [15, true, -1], 8: [9, false, -1], 9: [0, true, -1], 10: [18, true, 12], 11: [19, true, 12], 12: [5, true, 0], 13: [16, true, 15], 14: [17, true, 15],
-	20: [26, true, 21], 21: [28, true, 22], 22: [30, true, 0], 15: [4, true, 0], 16: [21, false, -1], 17: [21, false, -1], 18: [19, true, 12], 19: [16, true, 15], 23: [3, false, -1], 24: [25, true, 25], 25: [26, false, -1], 26: [27, true, -1]}
+	20: [26, true, 21], 21: [28, true, 22], 22: [30, true, 0], 15: [4, true, 0], 16: [21, false, -1], 17: [21, false, -1], 18: [19, true, 12], 19: [16, true, 15], 23: [3, false, -1], 24: [25, true, 25], 25: [26, false, -1], 26: [27, true, -1],
+	27: [25, true, -1], 28: [26, true, -1]}
 const RUN := 7
 const SCRATCH := 10
 const WALKS := 23
@@ -289,6 +290,15 @@ func _wait_tick() -> void:
 		_enter(9)
 	else:
 		_meet()
+
+
+func _face_him() -> void:
+	# FUN_0051BF80
+	var to := squad.player.global_position - at
+	if not leaps and not squad.attacks:
+		turn = Skater.rotate_bams(turn, squad.turn, int(_numbers["turn"]))
+	elif absf(to.x) >= 0.1 or absf(to.z) >= 0.1:
+		turn = Skater.rotate_bams(turn, bearing(to), int(_numbers["turn"]))
 
 
 func _spark_tick() -> void:

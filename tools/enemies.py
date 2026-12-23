@@ -27,14 +27,15 @@ KINDS = {0: ("officer", 1, 0x90B458, 0x90B470), 1: ("riot", 3, 0x90B508, 0x90B51
          26: ("officer_post", 1, 0x90B460, 0x90B470), 27: ("shooter", 3, 0x90B50C, 0x90B518), 28: ("gunman", 13, 0x90B7FC, 0x90B808), 29: ("agent_post", 7, 0x90B634, 0x90B640),
          14: ("interceptor", 27, 0x90BD64, 0x90BD80), 8: ("flyer", 15, 0x90B8B4, 0x90B8D0), 24: ("flyer_elite", 15, 0x90B8BC, 0x90B8D0), 17: ("captain", 33, 0x90BA50, 0x90BA70),
          5: ("bomber", 9, 0x90B6D0, 0x90B6E0), 23: ("shocker", 9, 0x90B6C8, 0x90B6E0),
-         9: ("sprayer", 17, 0x90B940, 0x90B958), 25: ("sprayer_elite", 17, 0x90B948, 0x90B958)}
-PICTURES = {14: (1,), 8: (0,), 24: (0,), 9: (8,), 25: (8,)}                          # the pictures of the pack a tree uses, when they are not all of them in order
-LISTED = {9: 32, 25: 32, 14: 15, 8: 21, 24: 21, 4: 36, 26: 37, 27: 36, 28: 35, 29: 33}                               # a list with gaps, and how long it is
-SAME = {9: {11: 9}, 25: {4: 32, 11: 9, 16: 33, 17: 34}, 4: {11: 9}, 26: {9: 32}, 27: {11: 9}}  # FUN_0051EA00 and FUN_00519160 put one motion in the place of another
+         9: ("sprayer", 17, 0x90B940, 0x90B958), 25: ("sprayer_elite", 17, 0x90B948, 0x90B958),
+         6: ("brute", 11, 0x90B750, 0x90B770)}
+PICTURES = {14: (1,), 8: (0,), 24: (0,), 9: (8,), 25: (8,), 6: (0,)}                          # the pictures of the pack a tree uses, when they are not all of them in order
+LISTED = {6: 27, 9: 32, 25: 32, 14: 15, 8: 21, 24: 21, 4: 36, 26: 37, 27: 36, 28: 35, 29: 33}                               # a list with gaps, and how long it is
+SAME = {6: {11: 9}, 9: {11: 9}, 25: {4: 32, 11: 9, 16: 33, 17: 34}, 4: {11: 9}, 26: {9: 32}, 27: {11: 9}}  # FUN_0051EA00 and FUN_00519160 put one motion in the place of another
 # the block of numbers of a kind, the table of its formations (the one for a single member first) and the numbers of its attack
 NUMBERS = {0: (0x90EBA8, 0x90EB80, 0x90EB94), 1: (0x90F170, 0x90F148, 0x90F15C), 3: (0x90F6E8, 0x90F6C0, 0x90F6D4), 4: (0x90F380, 0x90F368, 0x90F3E0),
            5: (0x909E98, 0x909E70, 0x909E84), 23: (0x909EF8, 0x909E70, 0x909F58),
-           9: (0x90D5B0, 0x90D598, 0x90D610), 25: (0x90D618, 0x90D598, 0x90D678)}
+           9: (0x90D5B0, 0x90D598, 0x90D610), 25: (0x90D618, 0x90D598, 0x90D678), 6: (0x90E7D0, 0x90E764, None)}
 # those who stand at fixed places: how far they are shown and how fast they turn, and the numbers of their attack
 POSTS = {26: (0x9095E4, 0x9095F4), 27: (0x9096FC, 0x90970C), 28: (0x90987C, 0x90988C), 29: (0x9097BC, 0x9097CC)}
 # what stands at the places with them: member, tree, motion, hull and the pictures of its list (FUN_004F9D90, FUN_004FB240)
@@ -50,6 +51,7 @@ FLYERS = {8: (0x9116C8, 0x9116A4), 24: (0x911730, 0x91170C)}
 FLYER_PLACES = 0x911690
 # the numbers of those who come alone, and of their shots (FUN_0052B0D0)
 ALONE = {17: (0x90FB00, 0x90FA34)}
+FORMS = {6: ((0x90B758, 0x90B760), 0x90B7E4, (0x90B7E8, 0x90B7EC, 0x90B7F0), (1,))}      # the other arms of the big one, and what flashes: tree, motions, pictures
 PIECES = {5: (0x90B6DC, 0x90B74C)}              # what is left of one that blows up: tree and motion (FUN_005049B0)
 # the effects all kinds share, a pair of members of their own: tree, motion and pictures (FUN_0050D5A0, FUN_0050C740)
 SHARED, SHARED_LOADED, SHARED_BASE = 45, 0x20FF0000, 0x8CFF0000
@@ -178,6 +180,27 @@ def alone(image, kind):
                         **{name: image.i32(shots + 4 * n)[0] for n, name in enumerate(wait) if name}}}
 
 
+def forms(image, archive, kind, out_dir):
+    member = KINDS[kind][1]
+    blob = ninja.Blob(archive.read(member), BASE)
+    objects = ninja.find_objects(blob)
+    pack = list(pvr.iter_textures(archive.read(member - 1)))
+    trees, flash, moves, numbers = FORMS[kind]
+    files = []
+    for name, tree, pictures, motions in [("brute%d" % n, tree, PICTURES[kind], ()) for n, tree in enumerate(trees, 1)] + [("brute_flash", flash, numbers, moves)]:
+        root = image.i32(tree)[0] - LOADED + BASE
+        nodes = ninja.tree_nodes(objects, root)
+        images = images_of(pack, pictures)
+        builder = glb.Builder()
+        order = rig.add_skinned_tree(builder, blob, objects, root, lambda n: images[n] if n is not None and 0 <= n < len(images) else None, name)
+        found = [motion.read(blob, image.i32(move)[0] - LOADED + BASE, len(nodes)) for move in motions]
+        if found:
+            rig.add_motions(builder, nodes, found, {o.addr: node for o, node in order})
+        files.append("models/enemies/%s.glb" % name)
+        builder.save(os.path.join(out_dir, files[-1]))
+    return {"forms": files[:-1], "flash": {"file": files[-1], "frames": [m.frames for m in found]}}
+
+
 def pieces(image, archive, kind, out_dir):
     member = KINDS[kind][1]
     blob = ninja.Blob(archive.read(member), BASE)
@@ -292,10 +315,12 @@ def numbers(image, kind):
     out = {name: round(struct.unpack("<f", struct.pack("<i", word))[0], 6) if form == "f" else word
            for (name, form), word in zip(FIELDS, image.i32(block, len(FIELDS)))}
     places = []
-    for count in range(1, MOST + 1):
+    for count in range(1, 2 if attack is None else MOST + 1):
         words = image.i32(image.i32(table + 4 * (count - 1))[0], 3 * (count + 1))
         flat = [round(v, 4) for v in struct.unpack("<%df" % len(words), struct.pack("<%di" % len(words), *words))]
         places.append([flat[3 * i:3 * i + 3] for i in range(count + 1)])
+    if attack is None:
+        return {"numbers": out, "places": places}
     if kind in (4, 9, 25):
         out["salvo"], out["shots"] = image.i32(attack, 2)
         return {"numbers": out, "places": places}
@@ -317,6 +342,8 @@ def main(argv):
         listing[kind] = dict(export(image, archive, kind, out_dir), **(car_numbers(image, archive) if kind == 14 else flyer(image, archive, kind, out_dir) if kind in FLYERS else alone(image, kind) if kind in ALONE else post_numbers(image, kind) if kind in POSTS else numbers(image, kind)))
         if kind in GROWS:
             listing[kind].update(sprayer(image, archive, kind, out_dir))
+        if kind in FORMS:
+            listing[kind].update(forms(image, archive, kind, out_dir))
         if kind in PIECES:
             listing[kind].update(pieces(image, archive, kind, out_dir))
         print("%-10s %d parts, %d motions" % (listing[kind]["name"], listing[kind]["parts"], len(listing[kind]["frames"])))

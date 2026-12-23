@@ -13,7 +13,8 @@ const CAPTAIN := 17
 const TRAIL := 30                      # where the player was in so many ticks (0xDD7A40)
 const SPARK_LASTS := 300
 const CARRIERS := [CAPTAIN, Squad.SHOCKERS, Squad.SPRAYERS[1]]     # the squads with a spot on the back of the first
-const BLOWN := 7                       # the kinds of a hit: a blast
+const BLOWN := 7                       # the kinds of a hit: a blast, and a heavy blow
+const SMASHED := 9
 const WOKE := 1
 const DONE := 2
 
@@ -63,7 +64,7 @@ func bring(event: int, group: Array, mark := {}) -> void:
 	for data in group:
 		if not known.has(str(int(data["kind"]))) or data["place"].is_empty():
 			continue
-		var squad: Node3D = Interceptor.new() if data.has("route") else Flock.new() if data.has("path") else Post.new() if data.has("posts") else Captain.new() if data.has("round") and int(data["kind"]) == CAPTAIN else Squad.new()
+		var squad: Node3D = Interceptor.new() if data.has("route") else Flock.new() if data.has("path") else Post.new() if data.has("posts") else Brute.new() if int(data["kind"]) == Squad.BRUTE else Captain.new() if data.has("round") and int(data["kind"]) == CAPTAIN else Squad.new()
 		add_child(squad)
 		squad.setup(self, data, _player)
 		squad.set_meta("event", event)
@@ -262,19 +263,7 @@ func _gas_tick() -> void:
 func _strike() -> void:
 	# FUN_0051B8A0 and FUN_004999F0: the bodies of those who stand, walk or leap touch the player, and the fist of a stretched arm
 	var parts: Array = []
-	for officer in officers:
-		if not officer.strikes():
-			continue
-		for ball in balls:
-			for limb in officer.limbs():
-				if Geometry3D.get_closest_point_to_segment(ball["now"], limb[0], limb[1]).distance_to(ball["now"]) >= float(limb[2]) + float(ball["radius"]):
-					continue
-				parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
-				var moved: Vector3 = officer.at - officer.was
-				var pace := maxf(moved.length(), float(_player.struck.get("pace", 0.0)))
-				if _player.struck.is_empty():
-					_player.struck = {"own": ball["now"], "own_was": ball["was"], "was": Geometry3D.get_closest_point_to_segment(ball["now"], limb[0], limb[1]) - moved, "moved": moved}
-				_player.struck["pace"] = pace
+	_touch(officers.filter(func(o: Node3D) -> bool: return not o is Basher), parts)
 	for car in cars:
 		# FUN_004FCAA0: a car throws whoever it touches (code 5)
 		for ball in balls:
@@ -296,8 +285,35 @@ func _strike() -> void:
 			_player.shocked = true
 	if _sparks.any(func(s: Spark) -> bool: return s.touches(balls, s.global_position.distance_to(_player.global_position))):
 		_player.shocked = true
+	var big := officers.filter(func(o: Node3D) -> bool: return o is Basher)
+	for basher: Basher in big:
+		# FUN_005185A0
+		var fist := basher.blow()
+		for ball in balls if fist != Vector3.INF else []:
+			if fist.distance_to(ball["now"]) >= Basher.FIST + float(ball["radius"]) or not _player.struck.is_empty() and _player.struck.get("code", 0) != SMASHED:
+				continue
+			parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
+			_player.struck = {"code": SMASHED, "own": ball["now"], "own_was": ball["was"], "was": basher.blow_from, "moved": fist - basher.blow_from, "pace": fist.distance_to(basher.blow_from)}
+	if _player.struck.is_empty():
+		_touch(big, parts)
 	if not parts.is_empty():
 		_player.struck["part"] = parts[0] if parts.count(parts[0]) == parts.size() else 1
+
+
+func _touch(who: Array, parts: Array) -> void:
+	for officer in who:
+		if not officer.strikes():
+			continue
+		for ball in balls:
+			for limb in officer.limbs():
+				if Geometry3D.get_closest_point_to_segment(ball["now"], limb[0], limb[1]).distance_to(ball["now"]) >= float(limb[2]) + float(ball["radius"]):
+					continue
+				parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
+				var moved: Vector3 = officer.at - officer.was
+				var pace := maxf(moved.length(), float(_player.struck.get("pace", 0.0)))
+				if _player.struck.is_empty():
+					_player.struck = {"own": ball["now"], "own_was": ball["was"], "was": Geometry3D.get_closest_point_to_segment(ball["now"], limb[0], limb[1]) - moved, "moved": moved}
+				_player.struck["pace"] = pace
 
 
 ## Whether the camera sees a place within a distance (FUN_00509390).

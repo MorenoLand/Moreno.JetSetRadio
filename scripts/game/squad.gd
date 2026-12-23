@@ -13,6 +13,7 @@ const SHOTS := 5
 const BOMBERS := 5                     # they blow up,
 const SHOCKERS := 23                   # or have current in their hands
 const LEAPERS := [BOMBERS, SHOCKERS]
+const BRUTE := 6
 const SPRAYERS := [9, 25]              # they blow at him, the second kind for longer
 enum {ASLEEP, STARTLED, CHOOSE, ON_WAY, STRAIGHT, HOME, ATTACK, CALLED, LEAVES, STUNNED}
 enum {READY, SENDS, WAITS, GATHERS}
@@ -90,7 +91,7 @@ func setup(owner_police: Police, data: Dictionary, skater: Skater) -> void:
 	_shots = SHOTS
 	_places = made["places"][int(data["count"]) - 1]
 	for i in int(data["count"]):
-		var member := Sprayer.new() if kind in SPRAYERS else Officer.new()
+		var member: Officer = Sprayer.new() if kind in SPRAYERS else Basher.new() if kind == BRUTE else Officer.new()
 		add_child(member)
 		member.setup(self, made, place_of(i), turn)
 		members.append(member)

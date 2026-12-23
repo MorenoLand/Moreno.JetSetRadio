@@ -56,6 +56,11 @@ func _run() -> void:
 		_find_spot()
 		_blow(kind)
 		_stage.free()
+	if only in ["", "brute"]:
+		await _load(0, "1")
+		_find_spot()
+		_smash()
+		_stage.free()
 	for pair in SKIES if only in ["", "flyers"] else []:
 		await _load(pair[0], pair[1])
 		_flies(pair[0])
@@ -592,6 +597,72 @@ func _blow(kind: int) -> void:
 	police._sparks.clear()
 	player.shocked = false
 	_expect("%d is taken away" % kind, police.squads.size(), 0)
+
+
+func _smash() -> void:
+	# the big one walks up and strikes low at somebody on its ground and high at somebody above, and goes on when he leaves
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var data: Dictionary = _stage._placed()["groups"][0][0].duplicate()
+	data["kind"] = Squad.BRUTE
+	data["count"] = 1
+	data["wake"] = Squad.BEFORE
+	data["near"] = [-23.6313, -1.1387, -23.6313, 33.737, 22.8505, -1.1387, 22.8505, 33.737]
+	player.reset_motion()
+	player.global_position = _spot
+	player.safe = 0
+	player.struck = {}
+	police.bring(-73, [data])
+	var squad: Squad = police.squads[0]
+	var one: Basher = squad.members[0]
+	var from := squad.at.distance_to(_spot)
+	var blows := {}
+	var shapes := {}
+	var codes := {}
+	var seen := false
+	var nearest := INF
+	player.global_position = squad.at + Officer.toward(squad.turn) * 25.0
+	for i in 10:
+		police.tick(2)
+	_expect("it wakes", squad.state != Squad.ASLEEP, true)
+	player.global_position = _spot
+	for i in 300:
+		police.tick(2)
+		if i > 60 and not squad.attacks:
+			break
+	var came := -1
+	for i in LIMIT * 3:
+		came = i if came < 0 and squad.attacks else came
+		if one._motion != Basher.LOW_BLOW and one._motion != Basher.HIGH_BLOW:
+			player.global_position = one.at + Officer.toward(one.turn) * 12.0 + Vector3.UP * (12.0 if blows.size() == 1 else 0.0) if squad.attacks else _spot
+		player.animate()
+		player.struck = {}
+		police.tick(2)
+		nearest = minf(nearest, one.at.distance_to(_spot))
+		if one._motion in [Basher.LOW_BLOW, Basher.HIGH_BLOW]:
+			blows[one._motion] = int(blows.get(one._motion, 0)) + 1
+			for n in one._shapes.size():
+				if one._shapes[n].visible:
+					shapes[n] = int(shapes.get(n, 0)) + 1
+		if not player.struck.is_empty():
+			codes[player.struck.get("code", 0)] = int(codes.get(player.struck.get("code", 0), 0)) + 1
+			if player.struck.get("code", 0) == Police.SMASHED and not seen:
+				seen = true
+				var health: int = _stage._health
+				_expect("the blow throws him", player._struck(), true)
+				_expect("and costs health", [player.mode, player.motion_goal in [84, 87], health - _stage._health], [Skater.MODE_CRASH, true, player._ci(0x34)])
+				player.reset_motion()
+				player.safe = 0
+		if blows.size() == 2 and one._motion == 0:
+			break
+	print("brute from ", snappedf(from, 0.1), " to ", snappedf(nearest, 0.1), " after ", came, " ticks: blows ", blows, ", arms ", shapes, ", hits by kind ", codes)
+	_expect("it comes and strikes low and high", [blows.has(Basher.LOW_BLOW), blows.has(Basher.HIGH_BLOW), seen], [true, true, true])
+	_expect("it walked up to him", [nearest <= 41.0, came > 100], [true, true])
+	_expect("with three arms, and its own one after", [shapes.size(), one._shapes[0].visible, one._flashes.is_empty()], [3, true, true])
+	_expect("it is never knocked over", one.state < 10 or one.state >= Basher.WINDS, true)
+	police.remove(-73)
+	police.tick(2)
+	_expect("it is taken away", police.squads.size() + police.officers.size(), 0)
 
 
 func _find_spot() -> void:
