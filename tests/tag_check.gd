@@ -45,7 +45,7 @@ func _spray(index: int, level: int) -> void:
 	for v in sp["data"]["volume"]:
 		inside += Vector3(v[0], v[1], v[2]) / 6.0
 	_stage._place(inside, 0.0)
-	_stage._mode = _stage.MODE_GROUND
+	_stage._skater.mode = Skater.MODE_GROUND
 	_expect("the spot found at class %d" % level, _stage._spot_near(), index)
 	_stage._start_tag(index)
 	if level == 1:

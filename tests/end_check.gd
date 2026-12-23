@@ -73,13 +73,13 @@ func _end(at: int, case: Array) -> void:
 	await physics_frame
 	await physics_frame
 	var view: MissionEnd = stage._end_view
-	_expect(label + ": the pose begins", view != null and stage._mode == stage.MODE_END, true)
+	_expect(label + ": the pose begins", view != null and stage._skater.mode == Skater.MODE_END, true)
 	if view == null:
 		stage.free()
 		return
 	if case[2]:
 		var place: Array = rules["ends"][stage._props.district()]
-		_expect(label + ": the place of the pose", stage._body.global_position.distance_to(Vector3(place[0], place[1], place[2])) < 0.01, true)
+		_expect(label + ": the place of the pose", stage._skater.global_position.distance_to(Vector3(place[0], place[1], place[2])) < 0.01, true)
 		_expect(label + ": title", MissionEnd.won_title(int(rules["type"])), case[5])
 		for i in 60:
 			await physics_frame

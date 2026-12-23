@@ -32,15 +32,15 @@ func _run() -> void:
 	var presses: Array = []
 	for n in TICKS:
 		await physics_frame
-		var mode: int = stage._mode
-		if tell and (mode != before or stage._demo_jump):
-			print("%d %s%s at %s, %.2f a tick" % [n, MODES[mode], ", jump pressed" if stage._demo_jump else "", stage._body.global_position.snapped(Vector3.ONE * 0.1), stage._speed / 30.0])
-		if stage._demo_jump:
+		var mode: int = stage._skater.mode
+		if tell and (mode != before or stage._skater.pad.jump_pressed()):
+			print("%d %s%s at %s, %.2f a tick" % [n, MODES[mode], ", jump pressed" if stage._skater.pad.jump_pressed() else "", stage._skater.global_position.snapped(Vector3.ONE * 0.1), stage._skater.speed / 30.0])
+		if stage._skater.pad.jump_pressed():
 			presses.append(n)
-			if mode != stage.MODE_AIR or before == stage.MODE_AIR:
+			if mode != Skater.MODE_AIR or before == Skater.MODE_AIR:
 				failed += 1
 				print("the jump pressed at ", n, " was not made: ", MODES[mode], " after ", MODES[before])
-		if mode == stage.MODE_GRIND and rail < 0:
+		if mode == Skater.MODE_GRIND and rail < 0:
 			rail = n
 		before = mode
 	if rail < RAIL.x or rail > RAIL.y:
