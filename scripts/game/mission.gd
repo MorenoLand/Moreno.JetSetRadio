@@ -1,0 +1,162 @@
+class_name Mission
+extends RefCounted
+# The rules of a mission (assets/missions.json, exported by tools/missions.py). Eight tables of triggers start lists of events; the
+# game looks at one table a tick in a round of nine (FUN_00437CA0). Events other tasks answer to (enemies, demonstrations ...) are
+# handed on with `event`; the ones that change the rules themselves are done here (FUN_00437E10).
+signal event(kind: int, values: Array)
+signal ended(won: bool)
+
+const ROUND := 9
+const DISTRICTS := 6
+const ALL := 6                         # the group of a tag trigger that counts every district
+const REACH := 1.2                     # of the squared distance from the middle of a line to its farthest corner
+const ONWARD := 0x10000                # crossed the way the normal of the line points, and against it
+const AGAINST := 0x20000
+const SURVIVE := 2                     # the type of mission that is won when the time is over
+
+# kinds of events
+const PLACE_ITEM := 0xC
+const WIN := 0x11
+const LOSE := 0x12
+const NEXT_RULES := 0x14
+const NEXT_PLACES := 0x15
+const LINE_MASK := 0x1B
+
+var rules: Dictionary
+var score := 0
+var ticks_left := 0
+var next_rules := 0                    # the blocks the next part of the mission uses, -1 for none
+var over := false
+
+var _events: Array
+var _ticks := 0
+var _score_seen := 0
+var _tags_seen: Array[int] = []
+var _was := Vector3.ZERO
+var _lines: Array = []
+var _on := {}                          # the triggers of the other tables that are true at the moment
+
+
+func _init(member: int, block := 0) -> void:
+	var file: Dictionary = Assets.json("missions")["data"][member]
+	_events = file["events"]
+	rules = file["blocks"][block]
+	ticks_left = int(rules["seconds"]) * 30
+	_tags_seen.resize(DISTRICTS + 1)
+	_tags_seen.fill(0)
+	for row in rules["lines"]:
+		var corners: Array = row[0]["points"].map(_vector)
+		var middle: Vector3 = (corners[0] + corners[1] + corners[2] + corners[3]) * 0.25
+		_lines.append({"corners": corners, "normal": _vector(row[0]["normal"]), "middle": middle, "mask": int(row[1]), "events": row[4],
+				"reach": corners.map(func(c: Vector3) -> float: return c.distance_squared_to(middle)).max() * REACH})
+
+
+func _vector(v: Array) -> Vector3:
+	return Vector3(v[0], v[1], v[2])
+
+
+## The state of a graffiti spot at the start: it counts, it is there but does not count, or the mission leaves it out.
+func counts(district: int, number: int) -> bool:
+	return float(number) in rules["counted"][district]
+
+
+func leaves_out(district: int, number: int) -> bool:
+	return float(number) in rules["absent"][district]
+
+
+func total() -> int:
+	return rules["counted"].reduce(func(sum: int, list: Array) -> int: return sum + list.size(), 0)
+
+
+func begin(at: Vector3) -> void:
+	_was = at
+	run(rules["begin"])
+
+
+func run(list: Array) -> void:
+	for number in list:
+		var values: Array = _events[int(number)]
+		var kind := int(values[0])
+		match kind:
+			WIN:
+				finish(true)
+			LOSE:
+				finish(false)
+			NEXT_RULES:
+				next_rules = int(values[1])
+			LINE_MASK:
+				_lines[int(values[1])]["mask"] = int(values[2])
+			_:
+				event.emit(kind, values.slice(1))
+
+
+func finish(won: bool) -> void:
+	if over:
+		return
+	over = true
+	ended.emit(won)
+
+
+## One tick. `tags` holds the counted spots that are done, for each district; `near` answers whether spot (district, number) is being sprayed.
+func tick(at: Vector3, tags: Array, near: Callable) -> void:
+	if over:
+		return
+	match _ticks % ROUND:
+		0:
+			_cross(at)
+		7:
+			for i in rules["near"].size():
+				var row: Array = rules["near"][i]
+				_change(["near", i], int(row[0]) == 1 and near.call(int(row[2]), int(row[1])), row[5])
+		8:
+			var now: Array = tags + [tags.reduce(func(a: int, b: int) -> int: return a + b, 0)]
+			for row in rules["tags"]:
+				var group := int(row[1])
+				if (group < DISTRICTS - 1 or group == ALL) and _tags_seen[group] < int(row[0]) and int(row[0]) <= now[group]:
+					run(row[2])
+			_tags_seen.assign(now)
+		5:
+			for row in rules["scores"]:
+				if _score_seen < int(row[0]) and int(row[0]) <= score:
+					run(row[1])
+			_score_seen = score
+	_ticks += 1
+	if ticks_left > 0 and not over:
+		ticks_left -= 1
+		if ticks_left == 0:
+			finish(int(rules["type"]) == SURVIVE)
+
+
+func _change(key: Array, now: bool, list: Array) -> void:
+	if now and not _on.get(key, false):
+		run(list)
+	_on[key] = now
+
+
+func _cross(at: Vector3) -> void:
+	# FUN_0043A340: the way since the last look, against every line that has a mask
+	var was := _was
+	_was = at
+	for line in _lines:
+		if line["mask"] != 0 and was.distance_squared_to(line["middle"]) <= line["reach"] and at.distance_squared_to(line["middle"]) <= line["reach"] \
+				and line["mask"] & _side(line, was, at) != 0:
+			run(line["events"])
+
+
+func _side(line: Dictionary, was: Vector3, at: Vector3) -> int:
+	# FUN_004B22D0: 0 when the way does not meet the four corners
+	var normal: Vector3 = line["normal"]
+	var corners: Array = line["corners"]
+	var way := at - was
+	var along := normal.dot(way)
+	if is_zero_approx(along):
+		return 0
+	var hit := was + way * (normal.dot(corners[0] - was) / along)
+	if (hit - was).dot(at - hit) < 0.0:
+		return 0
+	var arms: Array = [0, 1, 3, 2].map(func(i: int) -> Vector3: return corners[i] - hit)
+	var turns: Array = range(4).map(func(i: int) -> Vector3: return arms[i].cross(arms[(i + 1) % 4]))
+	var signs: Array = range(4).map(func(i: int) -> float: return signf(turns[i].dot(turns[(i + 1) % 4])))
+	if signs[0] == 0.0 or signs.any(func(s: float) -> bool: return s != signs[0]):
+		return 0
+	return ONWARD if along > 0.0 else AGAINST

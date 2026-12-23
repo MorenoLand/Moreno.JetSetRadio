@@ -198,7 +198,7 @@ python tools/audio.py                                      # assets/audio/music,
 ## spots.py / graffiti.py
 
 `spots.py` finds the graffiti spots of the stages (their layout is in the header of the tool); `extract.py` writes them to
-`assets/stages.json` (`spots`: size class, position, the points the skater stands on while spraying, the quad the picture
+`assets/stages.json` (`spots`: district, number, size class, position, the points the skater stands on while spraying, the quad the picture
 is drawn on). `graffiti.py` writes the 111 pictures of `E_GRF.AFS` as PNG files and `assets/graffiti.json`. In a stage,
 the skater presses spray near a spot (`C`, `Z` or the right shoulder button) and the picture appears when the points are done.
 

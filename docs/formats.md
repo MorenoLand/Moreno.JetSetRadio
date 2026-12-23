@@ -476,9 +476,31 @@ alpha). The advance of the italic menu font is not the width of a letter: letter
 
 ## Graffiti spots
 
-A spot is a record of the stage archive that no table points at. Words (big endian): `+0x00` size class (2 square, 3
-wide), `+0x04` position, `+0x1C` scale (1, 1, 1), `+0x58` eight points of its volume, `+0xE8` mask of the pictures that may
-be drawn, `+0xEC` pointer to the standing points (0x20 bytes each, first three floats the position) with the count at
-`+0xF0`, `+0xF4` pointer to 0xB0 byte stroke records with the count at `+0xF8`, `+0xFC` an object tree whose first piece
-is the frame of the spot and the second the quad for the picture. The pictures are 16 bit ARGB 4-4-4-4 words without a
+Each stage archive has a table of six pointers, one for each district of the stage, to null-terminated lists of spot records (its place
+is in `tools/spots.py`). A mission names a spot by district and number. Words (big endian): `+0x00` size class (1 small, 2 square, 3 wide:
+the small, large and extra large pictures), `+0x04` position, `+0x34` the direction out of the wall, `+0x40` place and scale of the
+marker, `+0x58` a point on each of the six sides of its volume and `+0xA0` their outward normals, `+0xE8` mask of the gestures' pictures,
+`+0xEC` pointer to the standing points (0x20 bytes each, first three floats the position) with the count at `+0xF0`, `+0xF4` pointer to
+0xB0 byte stroke records with the count at `+0xF8`, `+0xFC` an object tree with the frame of the spot and the triangles of the picture.
+A small spot has no points: it is sprayed in passing.
+The pictures are 16 bit ARGB 4-4-4-4 words without a
 header in `E_GRF.AFS` members 5 to 115: 37 each of 512 x 128, 256 x 128 and 128 x 128 pixels (by member size).
+
+## Missions
+
+`MISSIONDATA.AFS` holds 53 members with the rules, `MISSIONSET.AFS` 64 with the placements; `tools/missions.py` names the fields it reads.
+An event is 32 bytes, the kind and seven arguments; a list ends with kind 0. The triggers that start a list:
+
+| Table | Record | Starts when |
+| --- | --- | --- |
+| `+0x34` lines | corners and normal, mask, mask now, used, events | the skater crosses the four corners from a side in the mask (`0x10000` along the normal, `0x20000` against it) |
+| `+0x44` scores | score, events | the score reaches it |
+| `+0x3C` tags | count, district (6: all), events | as many of the counted spots are done |
+| `+0x38` near | 1, number, district, -, on, events | that spot is being sprayed |
+| `+0x40` taken | event, done, -, events | the item of the event is taken |
+| `+0x48`, `+0x4C` | event, -, on, events | the group of the event reports its first or second state |
+| `+0x50` routes | event, done, events | the route of the event is done |
+
+One table is looked at in a tick, in a round of nine. Kind `0x11` wins the mission and `0x12` loses it; when the time (`+0xE4`, seconds) is
+over the mission is lost, or won if its type is 2. `+0x64`, `+0x68` and `+0x6C` list, for each district, the spots that count, those the
+mission leaves out and those with the other marker.

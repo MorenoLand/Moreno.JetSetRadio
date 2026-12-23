@@ -18,6 +18,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 
+# the spots of each district by number: those that count for the mission, those it leaves out, those with the other marker
+SPOTS = {"counted": 0x64, "absent": 0x68, "marked": 0x6C}
 DATA, SET, SIZE, DISTRICTS = 0x8CDE0000, 0x8CDE6000, 32, 6
 WORDS = {"slot": 0x08, "chapter": 0x0C, "set": 0x10, "type": 0x14, "scene": 0x18, "progress": 0x1C, "player": 0x20, "load": 0x24, "flags": 0x28,
          "place": 0xD4, "opening": 0xD8, "crowd": 0xE0, "seconds": 0xE4}
@@ -85,6 +87,14 @@ class Member:
         at = self.at(pointer)
         return {"points": [self.floats(at + 4 + 12 * k, 3) for k in range(4)], "normal": self.floats(at + 0x34, 3)}
 
+    def numbers(self, pointer):
+        """A list of numbers ended by -1."""
+        at, out = self.at(pointer), []
+        while at is not None and self.ints(at)[0] >= 0:
+            out.append(self.ints(at)[0])
+            at += 4
+        return out
+
     def pointers(self, pointer):
         """A list of addresses ended by 0, as offsets."""
         at, out = self.at(pointer), []
@@ -112,13 +122,16 @@ def rules(member, at):
         block[name] = rows
     for name, offset in (("begin", 0x5C), ("stage_one", 0x54), ("stage_two", 0x58)):
         block[name] = member.run(member.words(at + offset)[0])
+    for name, offset in SPOTS.items():
+        table = member.at(member.words(at + offset)[0])
+        block[name] = [member.numbers(p) for p in (member.words(table, DISTRICTS) if table is not None else [0] * DISTRICTS)]
     block["groups"] = [member.run(p + member.base) for p in member.pointers(member.words(at + 0x60)[0])]
     return block
 
 
 def placements(member, at):
     block = {}
-    for name, offset, extra in (("cans", 0x38, 0), ("items", 0x3C, 1), ("pieces", 0x40, 2)):
+    for name, offset, extra in (("cans", 0x38, 1), ("items", 0x3C, 1), ("pieces", 0x40, 2)):
         table = member.at(member.words(at + offset)[0])
         districts = member.words(table, DISTRICTS) if table is not None else [0] * DISTRICTS
         block[name] = [[member.floats(p, 3) + list(member.ints(p + 12, extra)) for p in member.pointers(d)] for d in districts]

@@ -3,8 +3,9 @@ no game data is included in this repository.
 
 > **WIP:** work in progress, not playable as a game yet.
 
-The front end runs (title, garage, area map, loading) and you can skate around a stage as any of the ten
-characters; missions, tricks and graffiti are not there yet.
+The front end runs (title, garage, area map, loading), the story scenes play and you can skate around a stage as any of
+the ten characters and spray its graffiti against the clock of the first mission; police, rivals and the rest of the
+missions are not there yet.
 
 ## What is here
 
@@ -37,6 +38,7 @@ python tools/interface.py
 python tools/skaters.py
 python tools/items.py
 python tools/graffiti.py                      # the pictures that can be sprayed
+python tools/missions.py                      # the rules and placements of the missions
 python tools/gestures.py "path/to/PC release"   # the spraying gestures (optional)
 python tools/physics.py "path/to/PC release"    # the movement parameters of the skaters
 python tools/collision.py                       # what the skater is tested against in each stage

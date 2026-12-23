@@ -12,6 +12,13 @@ const VOICES := 6
 const MOVE := "sys_se_e_s000.ogg"
 const CONFIRM := "sys_se_e_s001.ogg"
 const BACK := "sys_se_e_s003.ogg"
+# the effects of tagging, from the same bank: a step done (by its place in the chain), a gesture missed, no can left, the last step
+# of a spot, a small spot
+const TAG_STEPS := ["sys_se_e_s004.ogg", "sys_se_e_s005.ogg", "sys_se_e_s006.ogg", "sys_se_e_s007.ogg", "sys_se_e_s008.ogg", "sys_se_e_s009.ogg"]
+const TAG_MISSED := "sys_se_e_s010.ogg"
+const TAG_EMPTY := "sys_se_e_s011.ogg"
+const TAG_DONE := "sys_se_e_s012.ogg"
+const TAG_SMALL := "sys_se_e_s013.ogg"
 
 # the effects of the stage. The renders e_se000 to e_se018 turned out to be the events of the common bank (a dog, gunfire ...),
 # not the skater's own sounds, so nothing is played for these until the right programs are found (see docs/screens.md).

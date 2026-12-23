@@ -40,7 +40,9 @@ const FLUNG_MIN := 0.05                # a stick released below this (DAT_0061D0
 const STICK_FEEL := 0.05               # of the stick the movement code feels (DAT_00619508)
 const STICK_FULL := 0.9                # and this much is a full push (DAT_0061D1C8)
 const HISTORY := 8                     # the stick samples the checks look back on (+0x194, +0x1B8)
-const TIME_LIMIT := 60.0             # the countdown of the HUD
+const TIME_LIMIT := 60.0             # the countdown of the HUD without a mission
+# the first chapter of each stage: the member of MISSIONDATA (assets/missions.json)
+const FIRST_MISSION := {"1": 0, "2": 12, "3": 24, "5": 40, "6": 46}
 const CAN_RADIUS := [5.0, 7.5]            # pickup spheres of the small and the large can
 const CAN_RESPAWN := 60.0                 # seconds until a small can is back
 const CAN_VIEW := 900.0
@@ -189,6 +191,8 @@ var _props: StageProps              # what stands in the streets and answers to 
 var _prop_templates := {}         # prop type -> the node tree of the stage file
 var _hull: Array = []              # the spheres on the bones of the skater (assets/skaters.json)
 var _clock_left := TIME_LIMIT
+var _score := 0
+var _mission: Mission
 var _points_view: MeshInstance3D
 var _rail_free := true               # +0x1EC = 0: the ground ray of a skater in the air sees rails as well
 var _grind_left := 6                 # +0x1E8: ticks of standing still the rail allows
@@ -319,6 +323,7 @@ func _ready() -> void:
 		layer.visible = false
 		set_process_unhandled_input(false)
 	_load_demo()
+	_load_mission()
 	_load_cans()
 	_load_points()
 	_load_spots()
@@ -328,6 +333,8 @@ func _ready() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	_spawn()
+	if _mission:
+		_mission.begin(_body.global_position)
 
 
 func _add_bank_sounds() -> void:
@@ -658,6 +665,10 @@ func _spawn() -> void:
 		var at: Vector3 = (hit["position"] if not hit.is_empty() else Vector3(v[0], v[1], v[2])) + Vector3.UP * 0.5
 		_place(at, float(v[3]) if v.size() > 3 else 0.0)
 		return
+	if _mission:
+		var start: Array = _mission.rules["start"]
+		_place(Vector3(start[0], start[1], start[2]) + Vector3.UP * 0.5, float(_mission.rules["heading"][1]) * BAMS)
+		return
 	var stages: Dictionary = Assets.json("stages")
 	var entry: Dictionary = stages.get(str(data.get("stage_id", "1")), {})
 	# where most missions of the stage begin, facing what the mission's camera looks at; then the other places
@@ -704,6 +715,40 @@ func _spawn() -> void:
 				best_score = score
 				best = hit["position"]
 	_place(best + Vector3.UP * 0.5, 0.0)
+
+
+func _load_mission() -> void:
+	# --mission=member[,block]; -1 for a stage without rules
+	var given := _argument("--mission=").split_floats(",", false)
+	var member := int(given[0]) if not given.is_empty() else int(data.get("mission", FIRST_MISSION.get(str(data.get("stage_id", "1")), -1)))
+	if _background or not _demo.is_empty() or member < 0 or Assets.json("missions").is_empty():
+		return
+	_mission = Mission.new(member, int(given[1]) if given.size() > 1 else 0)
+	_mission.event.connect(_mission_event)
+	_mission.ended.connect(_mission_ended)
+	_hud_view.show_time = _mission.ticks_left > 0
+
+
+func _mission_event(kind: int, values: Array) -> void:
+	if _trace:
+		print("mission event ", kind, " ", values)
+
+
+func _mission_ended(won: bool) -> void:
+	print("mission ", "won" if won else "lost", " score ", _score)
+
+
+func _update_mission() -> void:
+	var tags: Array = []
+	tags.resize(Mission.DISTRICTS)
+	tags.fill(0)
+	for sp in _spots:
+		if sp["tagged"] and sp["counts"]:
+			tags[int(sp["data"]["district"])] += 1
+	_mission.score = _score
+	_mission.tick(_body.global_position, tags, func(district: int, number: int) -> bool:
+		return not _tag.is_empty() and int(_spots[_tag["spot"]]["data"]["district"]) == district and int(_spots[_tag["spot"]]["data"]["number"]) == number)
+	_clock_left = _mission.ticks_left / 30.0
 
 
 func _load_demo() -> void:
@@ -766,6 +811,9 @@ func _load_cans() -> void:
 	# the pickups of the stage: [record, node, animation, radius, comes back]. The second table (`items_b`) is drawn as a
 	# flat grey can; what it is for is not known, so it is not placed.
 	var groups: Array = []
+	if _mission and not (Assets.json("missions")["sets"][int(_mission.rules["set"])] as Array).is_empty():
+		var placed: Dictionary = Assets.json("missions")["sets"][int(_mission.rules["set"])][0]
+		entry = {"cans": _joined(placed["cans"]), "items_c": _joined(placed["pieces"])}
 	var soul_places := {}
 	for record in entry.get("items_c", []):
 		soul_places[Vector3(record[0], record[1], record[2]).snapped(Vector3.ONE * 2.0)] = true
@@ -797,6 +845,10 @@ func _load_cans() -> void:
 	for scene in scenes.values():
 		scene.free()
 	template.free()
+
+
+func _joined(districts: Array) -> Array:
+	return districts.reduce(func(all: Array, list: Array) -> Array: return all + list, [])
 
 
 func _load_points() -> void:
@@ -1149,10 +1201,14 @@ func _pose_person(person: Dictionary) -> void:
 
 # Spraying. Read from the x86 code (`FUN_004E4440`, the tagging state of the player; `FUN_004E4000`, one gesture of the
 # tables in assets/gestures.json): the skater is put on the first standing point of the spot, faces the wall, and has to
-# perform the gestures of the step with the stick; a step done moves him to the next point; a failed gesture ends the
-# tagging, the spot keeps its state. The stick angle is the game's: 0 up, 65536 a turn, growing towards the left, kept in
+# perform the gestures of the step with the stick; a step done moves him to the next point; after a missed gesture he tries
+# the same point again, with the first gestures of the chain. A small spot is sprayed in passing. The stick angle is the game's: 0 up, 65536 a turn, growing towards the left, kept in
 # the top byte; the length is a byte over 255. Not ported: the paint strokes drawn while spraying (the picture appears
-# when the last step is done), the camera of the tagging, the pictures chosen from the art mask of the spot (random here).
+# when the last step is done), the camera of the tagging.
+const SMALL_TICKS := 32                # +9 a tick until 288
+const SMALL_SCORE := 500
+const FAST_SCORE := 50                 # the first gesture of a point thrown from a stick at rest (+0x37C)
+const MISSED_TICKS := 7
 const STICK_DEAD := 0.1
 const STICK_FLICK := 0.8
 
@@ -1161,7 +1217,7 @@ func _load_spots() -> void:
 	var entry: Dictionary = Assets.json("stages").get(str(data.get("stage_id", "1")), {})
 	for sd in entry.get("spots", []):
 		var quad: Array = sd.get("quad", [])
-		if quad.size() < 6 or sd.get("points", []).is_empty():
+		if quad.is_empty() or (_mission and _mission.leaves_out(int(sd["district"]), int(sd["number"]))):
 			continue
 		var holder := Node3D.new()
 		add_child(holder)
@@ -1182,17 +1238,12 @@ func _load_spots() -> void:
 		decal.visible = false
 		decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(decal)
-		# the volume the skater tags from, in the frame of the wall (its front vector turned to +Z)
 		var front: Array = sd.get("front", [0.0, 0.0, 1.0])
 		var yaw := atan2(float(front[0]), float(front[2]))
-		var frame := Basis(Vector3.UP, -yaw)
-		var low := Vector3(INF, INF, INF)
-		var high := Vector3(-INF, -INF, -INF)
-		for v in sd.get("volume", []):
-			var w := frame * Vector3(v[0], v[1], v[2])
-			low = low.min(w)
-			high = high.max(w)
-		var first := Vector3(sd["points"][0][0], sd["points"][0][1], sd["points"][0][2])
+		# the volume the skater tags from: a point and the outward normal of each side
+		var sides: Array = sd["volume"].map(func(v: Array) -> Plane: return Plane(Vector3(v[3], v[4], v[5]), Vector3(v[0], v[1], v[2])))
+		var where: Array = sd["pos"] if sd["points"].is_empty() else sd["points"][0]
+		var first := Vector3(where[0], where[1], where[2])
 		var icon := Sprite3D.new()
 		icon.texture = Assets.texture("images/sprayy.png")
 		icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -1201,29 +1252,29 @@ func _load_spots() -> void:
 		icon.position = first + Vector3.UP * 14.0
 		holder.add_child(icon)
 		_spots.append({"data": sd, "node": holder, "decal": decal, "icon": icon, "tagged": false, "next": 0,
-				"face": yaw + PI, "frame": frame, "low": low, "high": high, "size": Graffiti.LARGE if int(sd["level"]) == 3 else Graffiti.SMALL,
+				"face": yaw + PI, "sides": sides, "size": int(sd["level"]) - 1, "count": 0,
+				"counts": _mission != null and _mission.counts(int(sd["district"]), int(sd["number"])),
 				"first": first})
 
 
 func _spot_near() -> int:
-	var at := _body.global_position
+	# FUN_004A6B50: behind all six sides of a spot that is not done; where two overlap the later one is taken
+	var near := -1
 	for i in _spots.size():
 		var sp: Dictionary = _spots[i]
-		if sp["tagged"]:
-			continue
-		var local: Vector3 = (sp["frame"] as Basis) * at
-		var low: Vector3 = sp["low"]
-		var high: Vector3 = sp["high"]
-		if local.x >= low.x and local.x <= high.x and local.y >= low.y and local.y <= high.y \
-				and local.z >= low.z and local.z <= high.z:
-			return i
-	return -1
+		if not sp["tagged"] and int(sp["count"]) == 0 and sp["sides"].all(func(side: Plane) -> bool: return side.distance_to(_body.global_position) <= 0.0):
+			near = i
+	return near
 
 
 func _update_spots(_delta: float) -> void:
 	for i in _spots.size():
 		var sp: Dictionary = _spots[i]
 		var icon: Sprite3D = sp["icon"]
+		if int(sp["count"]) > 0:
+			sp["count"] = int(sp["count"]) - 1
+			if int(sp["count"]) == 0:
+				_finish_tag(sp)
 		icon.visible = not sp["tagged"]
 		if not sp["tagged"]:
 			icon.position = (sp["first"] as Vector3) + Vector3.UP * (14.0 + sin(Time.get_ticks_msec() * 0.004 + i) * 1.5)
@@ -1289,12 +1340,20 @@ func _start_tag(index: int) -> void:
 	var sp: Dictionary = _spots[index]
 	if Assets.json("gestures").is_empty():
 		return
-	# FUN_004E4440 case 0: with no spray can left the spot cannot be started
+	# FUN_004CEFE0: with no spray can left the spot cannot be started
 	if _cans_left < 1:
+		_sfx(Sound.TAG_EMPTY)
+		return
+	if (sp["data"]["points"] as Array).is_empty():
+		# a small spot is sprayed in passing: one can, and it is done SMALL_TICKS later (FUN_004E3920)
+		_cans_left -= 1
+		_score += SMALL_SCORE
+		_sfx(Sound.TAG_SMALL)
+		sp["count"] = SMALL_TICKS
 		return
 	var st := _stick_game()
 	_tag = {"spot": index, "step": int(sp["next"]), "k": 0, "state": 0, "prev_angle": st.x, "prev_mag": st.y,
-			"pause": 0.0, "size": _tag_class()}
+			"pause": 0, "size": _tag_class(), "chain": 0, "fast": 0}
 	_flat = Vector3.ZERO
 	_speed = 0.0
 	_body.velocity = Vector3.ZERO
@@ -1311,6 +1370,7 @@ func _place_at_point() -> void:
 	_body.rotation.y = _heading
 	_tag["state"] = 0
 	_tag["k"] = 0
+	_tag["fast"] = 0
 	var start: Array = Assets.json("gestures").get("start", [128])
 	_motion_goal = int(start[randi() % start.size()])
 
@@ -1333,7 +1393,7 @@ func _gesture_motion(g: int) -> int:
 func _gesture() -> int:
 	# FUN_004E4000: 0 nothing yet, 1 going on, 2 the step is done, 3 failed
 	var table: Dictionary = Assets.json("gestures")
-	var seq: Dictionary = table["sequences"][_tag["size"]][_tag["step"]]
+	var seq: Dictionary = table["sequences"][_tag["size"]][_tag["chain"]]
 	var count: int = seq["count"]
 	var gid: int = int(seq["list"][mini(int(_tag["k"]), 2)])
 	var g: Array = table["gestures"][gid]
@@ -1355,6 +1415,8 @@ func _gesture() -> int:
 	if mag <= STICK_DEAD:
 		fail = true
 	if int(_tag["state"]) == 0:
+		if int(_tag["k"]) == 0 and prev_mag <= STICK_DEAD and mag > STICK_DEAD and _angle_diff(a, cur) > 0 and _angle_diff(b, cur) < 0:
+			_tag["fast"] = FAST_SCORE
 		if kind == 0:
 			if mag <= STICK_FLICK or prev_mag > STICK_FLICK:
 				return 1
@@ -1399,11 +1461,11 @@ func _update_tag(delta: float) -> void:
 	_body.velocity = Vector3.ZERO
 	_flat = Vector3.ZERO
 	_speed = 0.0
-	if float(_tag["pause"]) > 0.0:
-		# after a failed gesture the skater stands a moment (FUN_004E3BE0 plays pose 0x85 / 0x84)
-		_tag["pause"] = float(_tag["pause"]) - delta
-		if float(_tag["pause"]) <= 0.0:
-			_tag = {}
+	if int(_tag["pause"]) > 0:
+		# after a missed gesture the skater stands a moment (FUN_004E3BE0 plays pose 0x85 / 0x84), then tries the same point
+		_tag["pause"] = int(_tag["pause"]) - 1
+		if int(_tag["pause"]) == 0:
+			_place_at_point()
 		return
 	if Input.is_action_just_pressed("jump"):
 		_tag = {}
@@ -1412,16 +1474,26 @@ func _update_tag(delta: float) -> void:
 	if result == 2 or result == 3:
 		_cans_left = maxi(_cans_left - 1, 0)       # FUN_004E3C40 and FUN_004E3BE0 take one can
 	if result == 2:
-		# FUN_004E3C40: the next point; after the last one the spot is done
+		# FUN_004E3C40: the next point; after the last one the spot is done. FUN_004E5EB0 counts the points of the gestures
+		var table: Dictionary = Assets.json("gestures")
+		var seq: Dictionary = table["sequences"][_tag["size"]][_tag["chain"]]
+		for i in int(seq["count"]):
+			_score += int(table["gestures"][int(seq["list"][i])][5])
+		_score += int(_tag["fast"])
 		sp["next"] = int(_tag["step"]) + 1
 		if int(sp["next"]) >= (sp["data"]["points"] as Array).size():
+			_sfx(Sound.TAG_DONE)
 			_finish_tag(sp)
 			_tag = {}
 			return
+		_sfx(Sound.TAG_STEPS[mini(int(_tag["chain"]), Sound.TAG_STEPS.size() - 1)])
+		_tag["chain"] = int(_tag["chain"]) + 1
 		_tag["step"] = int(sp["next"])
 		_place_at_point()
 	elif result == 3:
-		_tag["pause"] = 0.5
+		_sfx(Sound.TAG_MISSED)
+		_tag["pause"] = MISSED_TICKS
+		_tag["chain"] = 0
 		_motion_goal = 133
 	if not _tag.is_empty():
 		var st := _stick_game()
@@ -1549,9 +1621,13 @@ func _physics_process(delta: float) -> void:
 			Input.action_release(entry["action"])
 	if not _demo.is_empty():
 		_demo_step(delta)
-	_clock_left = maxf(_clock_left - delta, 0.0)
+	if _mission:
+		_update_mission()
+	else:
+		_clock_left = maxf(_clock_left - delta, 0.0)
 	_hud_view.time_left = _clock_left
 	_hud_view.cans = _cans_left
+	_hud_view.score = _score
 	_update_cans(delta)
 	_update_props()
 	_update_spots(delta)

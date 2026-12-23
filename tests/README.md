@@ -15,6 +15,12 @@ to the end and ask for a sound that exists. It needs the exported assets.
 `story_check.gd` plays the 35 story scenes tick by tick: each object needs its mesh, each voice its file, every shot has to be shown and
 the scene has to lead where the table says.
 
+`mission_check.gd` plays the rules of every mission without a stage: the numbered spots have to exist, the missions that are won by their
+spots have to end, and every line has to answer to both directions.
+
+`tag_check.gd` sprays in a loaded stage with the stick: a small, a square and a wide spot, one gesture missed on purpose; cans, points and
+the count of the mission have to be right.
+
 Screens can be checked by starting the game at one and saving a picture (see the README for the arguments):
 
 ```
