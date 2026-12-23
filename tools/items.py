@@ -30,7 +30,8 @@ BASE = 0x8C8E1000
 TURN = 2.0 * math.pi / 65536.0
 FPS = 30.0
 CANS = [("can0", 0x8C8E1AEC, 0x8C8EADD0), ("can1", 0x8C8E283C, 0x8C8EAE98),
-        ("item_b0", 0x8C8E251C, 0x8C8ED6E8), ("item_b1", 0x8C8E200C, 0x8C8ED620), ("item_c", 0x8C8E71FC, 0x8C8ED7B0)]
+        ("item_b0", 0x8C8E251C, 0x8C8ED6E8), ("item_b1", 0x8C8E200C, 0x8C8ED620), ("item_c", 0x8C8E71FC, 0x8C8ED7B0),
+        ("piece0", 0x8C8E3288, None), ("piece1", 0x8C8E2D68, None)]           # a can that somebody throws
 
 # the markers over the spots and the cloud of a can that sprays: tree and motion (0x901010, 0x90104C, 0x901008)
 MOVING = [("marker0", 0x8C8EA6A0, 0x8C8EC4F8), ("marker1", 0x8C8E7140, 0x8C8ED558), ("spray", 0x8C8E3D2C, 0x8C8EB1C8)]
@@ -63,6 +64,9 @@ def export(game, out_dir):
             g["indices"] += [start + i for i in p.indices]
         mesh = builder.mesh(name, [g for g in groups.values() if g["indices"]])
         node = builder.add_node(name, mesh=mesh)
+        if spin is None:
+            counts.append((name, sum(len(g["indices"]) for g in groups.values()) // 3, 0))
+            continue
         m = motion.read(blob, spin, 1)
         angles = m.entries[0]["ang"]
         quats = []

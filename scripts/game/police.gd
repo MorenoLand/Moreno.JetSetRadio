@@ -15,8 +15,11 @@ const SPARK_LASTS := 300
 const CARRIERS := [CAPTAIN, Squad.SHOCKERS, Squad.SPRAYERS[1]]     # the squads with a spot on the back of the first
 const BLOWN := 7                       # the kinds of a hit: a blast, and a heavy blow
 const SMASHED := 9
+const BUMPED := 10                     # somebody who only runs into him
 const WOKE := 1
 const DONE := 2
+
+signal dropped(at: Vector3, number: int)
 
 var squads: Array[Squad] = []
 var posts: Array[Post] = []
@@ -40,6 +43,7 @@ var _shells: Array[Gas] = []
 var _bullets: Array = []
 var _blasts: Array[Blast] = []
 var _sparks: Array[Spark] = []
+var _pieces: Array[Thrown] = []
 var trail: PackedVector3Array = []
 var _trail_at := 0
 
@@ -64,7 +68,7 @@ func bring(event: int, group: Array, mark := {}) -> void:
 	for data in group:
 		if not known.has(str(int(data["kind"]))) or data["place"].is_empty():
 			continue
-		var squad: Node3D = Interceptor.new() if data.has("route") else Flock.new() if data.has("path") else Post.new() if data.has("posts") else Brute.new() if int(data["kind"]) == Squad.BRUTE else Captain.new() if data.has("round") and int(data["kind"]) == CAPTAIN else Squad.new()
+		var squad: Node3D = Interceptor.new() if data.has("route") else Flock.new() if data.has("path") else Post.new() if data.has("posts") else Brute.new() if int(data["kind"]) == Squad.BRUTE else Vandal.new() if int(data["kind"]) in Squad.VANDALS else Captain.new() if data.has("round") and int(data["kind"]) == CAPTAIN else Squad.new()
 		add_child(squad)
 		squad.setup(self, data, _player)
 		squad.set_meta("event", event)
@@ -118,7 +122,7 @@ func tick(district: int) -> void:
 				zones = graph
 				break
 	box = zones.box_of(here) if zones else -1
-	if squads.is_empty() and posts.is_empty() and cars.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty():
+	if squads.is_empty() and posts.is_empty() and cars.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty() and _pieces.is_empty():
 		return
 	if trail.is_empty():
 		trail.resize(TRAIL)
@@ -159,6 +163,12 @@ func tick(district: int) -> void:
 		if car.gone:
 			cars.erase(car)
 			car.queue_free()
+	for piece in _pieces.duplicate():
+		piece.tick()
+		if piece.landed:
+			dropped.emit(piece.to, piece.number)
+			_pieces.erase(piece)
+			piece.queue_free()
 	_gas_tick()
 	_bullets_tick()
 	_blasts_tick()
@@ -229,6 +239,14 @@ func burst(at: Vector3) -> void:
 	_blasts.append(blast)
 
 
+func throw_down(from: Vector3, to: Vector3, number: int) -> void:
+	# FUN_005370D0
+	var piece := Thrown.new()
+	add_child(piece)
+	piece.setup(from, to, number)
+	_pieces.append(piece)
+
+
 func spark(at: Vector3) -> void:
 	# FUN_0050CC20: the current stays for a while where a stream ends
 	var left := Spark.new()
@@ -296,6 +314,10 @@ func _strike() -> void:
 			_player.struck = {"code": SMASHED, "own": ball["now"], "own_was": ball["was"], "was": basher.blow_from, "moved": fist - basher.blow_from, "pace": fist.distance_to(basher.blow_from)}
 	if _player.struck.is_empty():
 		_touch(big, parts)
+	if _player.struck.is_empty() and not (_player.gassed or _player.shocked or _player.shot):
+		_touch(squads.filter(func(o: Squad) -> bool: return o is Vandal), parts)
+		if not _player.struck.is_empty():
+			_player.struck["code"] = BUMPED
 	if not parts.is_empty():
 		_player.struck["part"] = parts[0] if parts.count(parts[0]) == parts.size() else 1
 

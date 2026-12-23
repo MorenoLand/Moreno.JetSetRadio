@@ -55,13 +55,19 @@ FORMS = {6: ((0x90B758, 0x90B760), 0x90B7E4, (0x90B7E8, 0x90B7EC, 0x90B7F0), (1,
 PIECES = {5: (0x90B6DC, 0x90B74C)}              # what is left of one that blows up: tree and motion (FUN_005049B0)
 # the effects all kinds share, a pair of members of their own: tree, motion and pictures (FUN_0050D5A0, FUN_0050C740)
 SHARED, SHARED_LOADED, SHARED_BASE = 45, 0x20FF0000, 0x8CFF0000
-EFFECTS = {"blast": (0x90C064, 0x90C068, (0,)), "blast_ring": (0x90C070, 0x90C074, (10,)), "spark0": (0x90C094, None, (1,)), "spark1": (0x90C098, None, (1,))}
+EFFECTS = {"blast": (0x90C064, 0x90C068, (0,)), "blast_ring": (0x90C070, 0x90C074, (10,)), "spark0": (0x90C094, None, (1,)), "spark1": (0x90C098, None, (1,)),
+           "startled": (0x90C050, 0x90C054, ())}
 # what a sprayer blows: four puffs, the end of it when something is in the way and when not, each for either side, and the pictures they go
 # through; how big a puff starts and by how much it grows, and where it looks when it blows for itself: place and ticks (FUN_0050F540)
 PUFFS = [0x90B9E8 + 4 * n for n in range(8)]
 PUFF_PICTURES = (1, 2, 3, 4, 0, 5, 6, 7)
 GROWS = {9: 0x90D85C, 25: 0x90D864}
 AIMS = 0x90D6B0
+# the rivals who spray a wall: member, the tree with the can and the one that runs, the list of motions (the first one is the spraying),
+# the picture lists of the three looks, and two points at the hand: the nozzle and where the paint comes out (FUN_00535890)
+VANDALS = {18: (39, (0x90BEB4, 0x90BEC0), 0x90BF14, 0x90BEE4, 0x911134), 19: (41, (0x90BEB8, 0x90BEC4), 0x90BF20, 0x90BEF0, 0x91114C),
+           20: (43, (0x90BEBC, 0x90BEC8), 0x90BF2C, 0x90BEFC, 0x911164)}
+VANDAL_NUMBERS = (("turn", 0x911118), ("fall_most", 0x91111C), ("fall", 0x911120), ("pace", 0x911128), ("gain", 0x91112C), ("strays", 0x911130))
 SPARKS = range(1, 9)                            # the pictures a spark goes through
 CAR_HULL = (27, 0x90BDC0)                      # the box that hits, on the first part of the car
 # the clouds of the shells: the tree of the flash and of the smoke of each, and the motions of the two (FUN_0051FB80)
@@ -246,6 +252,34 @@ def effects(image, archive, out_dir):
     return out
 
 
+def vandal(image, archive, kind, out_dir):
+    member, trees, table, looks, nozzle = VANDALS[kind]
+    blob = ninja.Blob(archive.read(member), BASE)
+    objects = ninja.find_objects(blob)
+    data = archive.read(member - 1)
+    pack = list(pvr.iter_textures(data))
+    starts = [t[0] for t in pvr.locate(data)]
+    files, frames = [], []
+    for look in range(3):
+        # {names, how many, the address of each picture}
+        listed = image.i32(looks + 4 * look)[0]
+        pictures = [starts.index(image.i32(listed + 8 + 4 * n)[0] % (1 << 32) - BASE) for n in range(image.i32(listed + 4)[0])]
+        images = images_of(pack, pictures)
+        files.append([])
+        for n, tree in enumerate(trees):
+            root = image.i32(tree)[0] - LOADED + BASE
+            nodes = ninja.tree_nodes(objects, root)
+            builder = glb.Builder()
+            order = rig.add_skinned_tree(builder, blob, objects, root, lambda t: images[t] if t is not None and 0 <= t < len(images) else None, "vandal")
+            found = [motion.read(blob, image.i32(table + 4 * k)[0] - LOADED + BASE, len(nodes)) for k in range(3)]
+            rig.add_motions(builder, nodes, found, {o.addr: node for o, node in order})
+            files[-1].append("models/enemies/vandal%d_%d%s.glb" % (kind, look, "_runs" if n else ""))
+            builder.save(os.path.join(out_dir, files[-1][-1]))
+            frames = [m.frames for m in found]
+    return {"name": "vandal%d" % kind, "looks": files, "frames": frames, "nozzle": [real(image, nozzle + 4 * n) for n in range(6)],
+            "numbers": {name: image.i32(at)[0] if name == "turn" else real(image, at) for name, at in VANDAL_NUMBERS}}
+
+
 def sprayer(image, archive, kind, out_dir):
     member = KINDS[kind][1]
     blob = ninja.Blob(archive.read(member), BASE)
@@ -347,6 +381,8 @@ def main(argv):
         if kind in PIECES:
             listing[kind].update(pieces(image, archive, kind, out_dir))
         print("%-10s %d parts, %d motions" % (listing[kind]["name"], listing[kind]["parts"], len(listing[kind]["frames"])))
+    for kind in VANDALS:
+        listing[kind] = vandal(image, archive, kind, out_dir)
     listing["vehicles"] = vehicles(image, archive, out_dir)
     listing["car_effects"] = car_effects(image, archive, out_dir)
     listing["effects"] = effects(image, archive, out_dir)

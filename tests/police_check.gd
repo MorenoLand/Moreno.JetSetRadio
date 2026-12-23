@@ -56,6 +56,12 @@ func _run() -> void:
 		_find_spot()
 		_blow(kind)
 		_stage.free()
+	if only in ["", "vandals"]:
+		await _load(0, "1")
+		_find_spot()
+		for kind: int in Squad.VANDALS:
+			_scare(kind)
+		_stage.free()
 	if only in ["", "brute"]:
 		await _load(0, "1")
 		_find_spot()
@@ -85,6 +91,11 @@ func _load(member: int, stage: String) -> void:
 	while not _stage._started:
 		await physics_frame
 	_stage.set_physics_process(false)
+	# whoever the mission itself has brought already is in the way of the ones that are tried here
+	for event: int in _stage._police._groups.keys():
+		_stage._police.remove(event)
+	_stage._police.tick(-1)
+	_expect("an empty street", _stage._police.squads.size() + _stage._police.officers.size(), 0)
 
 
 func _bump() -> void:
@@ -597,6 +608,69 @@ func _blow(kind: int) -> void:
 	police._sparks.clear()
 	player.shocked = false
 	_expect("%d is taken away" % kind, police.squads.size(), 0)
+
+
+func _scare(kind: int) -> void:
+	# one who sprays a wall runs when somebody comes near, and throws down what he has when he is touched, unless he has got away
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var throws := [[_spot.x + 30.0, _spot.y, _spot.z, 0], [_spot.x, _spot.y + 5.0, _spot.z + 30.0, 1], [_spot.x - 30.0, _spot.y, _spot.z, 2], [_spot.x, _spot.y, _spot.z - 30.0, 3]]
+	for touch: bool in [true, false]:
+		for look in 3 if touch else 1:
+			var data := {"kind": kind, "wake": Squad.AROUND, "near": [20.0], "place": [_spot.x, _spot.y, _spot.z], "turn": [0, 0x4000, 0], "count": 1, "look": look, "throws": throws}
+			player.reset_motion()
+			player.safe = 0
+			player._bumped = 0
+			player.struck = {}
+			player.global_position = _spot + Vector3(0.0, 0.0, 60.0)
+			var items: int = _stage._cans.size()
+			var health: int = _stage._health
+			police.bring(-80, [data])
+			var one: Vandal = police._groups[-80][0]
+			var sprays := 0
+			var eye := func() -> void: _stage._camera.look_at_from_position(one.at + Vector3(70.0, 40.0, 0.0), one.at + Vector3.UP * 7.0)
+			for i in 90:
+				eye.call()
+				player.animate()
+				police.tick(2)
+				sprays += int(one._cloud.visible)
+			_expect("%d stays at his wall" % kind, [one.state, one.speed, player.struck.is_empty()], [Vandal.SPRAYS, 0.0, true])
+			var marks := 0
+			var bumped := false
+			var fastest := 0.0
+			var farthest := 0.0
+			for i in 500:
+				player.global_position = _spot + Vector3(0.0, 0.0, 15.0) if not touch or i > 0 and one._thrown else one.at + Vector3(0.0, 0.0, 1.0) if touch else player.global_position
+				player.animate()
+				eye.call()
+				police.tick(2)
+				if i == 299:
+					_stage._camera.look_at_from_position(one.at + Vector3(70.0, 40.0, 0.0), one.at + Vector3(140.0, 40.0, 0.0))
+					police.tick(2)
+				if one.gone:
+					_expect("he is gone when nobody looks", i, 299)
+					break
+				marks += int(one._mark.visible)
+				fastest = maxf(fastest, one.speed)
+				farthest = maxf(farthest, one.at.distance_to(_spot))
+				if not bumped and not player.struck.is_empty():
+					bumped = true
+					_expect("running into him", [player.struck.get("code", 0), health - _stage._health], [Police.BUMPED, 0])
+					player._struck()
+					_expect("costs nothing and does not count again at once", [_stage._health, player._bumped], [health, player._si(0x0)])
+				player.struck = {}
+			print("vandal %d look %d: cloud %d of 90 ticks, mark %d ticks, speed %.2f, came %.0f far, threw %d, gone %s" % [kind, look, sprays, marks, fastest, farthest, _stage._cans.size() - items, one.gone if is_instance_valid(one) else true])
+			_expect("%d sprays" % kind, sprays > 0, true)
+			_expect("%d runs" % kind, [marks > 5, is_equal_approx(fastest, 4.1667) or fastest > 4.16, farthest > 15.0], [true, true, true])
+			_expect("%d threw" % kind, [_stage._cans.size() - items, bumped], [4 if touch else 0, touch])
+			if touch:
+				_expect("where they lie", _stage._cans.slice(items).map(func(can: Dictionary) -> int: return can["kind"]).reduce(func(sum: int, n: int) -> int: return sum + n, 0), 6)
+			for can: Dictionary in _stage._cans.slice(items):
+				can["node"].queue_free()
+			_stage._cans.resize(items)
+			police.remove(-80)
+			for i in 2:
+				police.tick(2)
 
 
 func _smash() -> void:

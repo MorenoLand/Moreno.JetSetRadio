@@ -192,6 +192,7 @@ def zones(member, at):
 ROUTED = (8, 0xA, 0xD, 0xF, 0x18, 0x20)       # the kinds that go from record to record
 POSTED = (0x1A, 0x1B, 0x1C, 0x1D)             # the kinds that stand at fixed places
 ROUNDS = (0x11, 0x15)                         # the kinds that go from one place to the next (FUN_005076E0)
+THROWERS = (0x12, 0x13, 0x14)                 # the rivals who spray a wall and have something with them (FUN_00536C00)
 WAKE = {0: 8, 2: 4, 3: 4, 4: 1, 5: 8}          # numbers of the area of each test that wakes a squad (0x90A1F4)
 
 
@@ -222,6 +223,10 @@ def group(member, at):
             # the first record is the post itself; each has a place, three angles and a number that is 0 for a guard
             records = [place + 28 * (n + 1) for n in range(count - 1)]
             out[-1]["posts"] = [member.floats(p, 3) + [member.ints(p + 12, 3)[1], member.ints(p + 24)[0]] for p in records]
+        if kind in THROWERS:
+            # the first record is he himself with the number of his look; the others are a place and what is thrown there, 3 to 6
+            out[-1]["look"] = member.ints(place + 24)[0]
+            out[-1]["throws"] = [member.floats(p, 3) + [member.ints(p + 24)[0] - 3] for p in (place + 28 * (n + 1) for n in range(count - 1))]
         at += 20
     return out
 

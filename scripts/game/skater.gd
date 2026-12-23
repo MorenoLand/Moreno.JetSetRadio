@@ -136,6 +136,7 @@ var _head := Vector3.ZERO           # +0x40C: where the top of the ray of the ai
 var _launch := 0                    # +0x208: the slope left, which the first part of the flight follows
 var holders := 0                    # how many hang on to the skater
 var safe := 0                       # +0x880: ticks no health is lost
+var _bumped := 0                    # +0x884: ticks nobody he runs into counts
 var _drain := 0                     # +0x888: ticks until the next loss while held
 var _shake := 0
 var shot := false                   # a bullet has hit the skater, and where
@@ -1952,10 +1953,16 @@ func _struck() -> bool:
 		# FUN_004DCDC0 and FUN_004DCC00 with the tables 0x900944 and 0x9008E4: a blast or a heavy blow throws him back or on, never aside
 		heading = facing
 		return _thrown(0 if way in [0, 3] else 6, int(got["part"]), 0x38 if int(got["code"]) == 7 else 0x34)
-	_lose(0x24 if holders > 0 and _flies() else 0x20)
-	_sfx(se_fall)
+	if int(got.get("code", 0)) == 10:
+		# FUN_004DC3A0 and FUN_004DC4A0: running into somebody costs nothing, and does not count again for a while
+		if _bumped > 0:
+			return false
+		_bumped = _si(0x0)
+	else:
+		_lose(0x24 if holders > 0 and _flies() else 0x20)
+		_sfx(se_fall)
 	heading = facing
-	_hit_motion(int(got["part"]) - 1, way, absf(speed) > 1.38889 * TICK, float(got["pace"]) > 0.462963)
+	_hit_motion(int(got["part"]) - 1, way, absf(speed) > 1.38889 * TICK, float(got["pace"]) > 0.462963, int(got.get("code", 0)) == 10)
 	return mode == MODE_CRASH and not _crash_air
 
 
@@ -2014,7 +2021,7 @@ func _flies() -> bool:
 	return mode == MODE_AIR or _crash_air
 
 
-func _hit_motion(part: int, way: int, fast: bool, hard: bool) -> void:
+func _hit_motion(part: int, way: int, fast: bool, hard: bool, light := false) -> void:
 	# the tables 0x9009A4 to 0x900A34 on the ground, 0x900B24 to 0x900BB4 in the air
 	if (fast and not hard and way > 0) or (not fast and not hard and way > 3):
 		return
@@ -2035,7 +2042,7 @@ func _hit_motion(part: int, way: int, fast: bool, hard: bool) -> void:
 		mode = MODE_CRASH
 		_braking = false
 		_skid_latch = false
-		motion_goal = 83 if hard and way == 0 else 79
+		motion_goal = 83 if hard and way == 0 and not light else 79
 		_crash_motion = motion_goal
 		if motion_goal == 83:
 			_lose(0x40)
@@ -2047,6 +2054,7 @@ func _hit_motion(part: int, way: int, fast: bool, hard: bool) -> void:
 
 func _held_tick() -> void:
 	# FUN_004CE390: whoever is held loses health every so often, and is safe for a time after every loss
+	_bumped = maxi(_bumped - 1, 0)
 	if safe > 0:
 		safe -= 1
 		if safe == 0 and holders > 0:

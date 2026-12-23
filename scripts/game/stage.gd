@@ -181,6 +181,7 @@ func _ready() -> void:
 	_spots = Spots.new(Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("spots", []), _mission)
 	add_child(_spots)
 	_police.spots = _spots
+	_police.dropped.connect(_drop_item)
 	_tagger = Tagger.new(_skater, _spots)
 	_tagger.heard.connect(_sfx)
 	_load_people()

@@ -120,7 +120,7 @@ python tools/missions.py
 
 ## enemies.py
 
-Writes the enemies on foot, those who stand at fixed posts, the vehicles parked there, the car that drives with its smoke, the flyers with the flames of their packs, the captain, those who blow up, shock or spray with their effects, and the clouds of the gas: one model per kind with its
+Writes the enemies on foot, those who stand at fixed posts, the vehicles parked there, the car that drives with its smoke, the flyers with the flames of their packs, the captain, those who blow up, shock or spray with their effects, the rivals at a wall in their three looks, and the clouds of the gas: one model per kind with its
 motions (`assets/models/enemies/`) and `assets/enemies.json` with the length of
 every motion, the parts it moves, the numbers a squad goes by and its formations for one to five members.
 
@@ -191,7 +191,7 @@ The character ids and the order of the containers come from the load lists in th
 
 Writes `assets/models/items.glb`: the two spray cans (`can0`, `can1`), the health items (`item_b0`, `item_b1`) and the soul
 (`item_c`) with their spin (`spin0` ... `spin4`); `marker0.glb` and `marker1.glb`, the arrow over a spot and over one a mission has marked;
-and `spray.glb`, the cloud at a can.
+and `spray.glb`, the cloud at a can. `piece0` and `piece1` are the cans somebody throws.
 
 ```
 python tools/items.py

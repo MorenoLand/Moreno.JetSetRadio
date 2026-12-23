@@ -522,7 +522,8 @@ Kind `0xE` is a car: `count` records of 20 bytes, position, speed and what it do
 12 falls, 13 hits a wall, 15 stops). The kinds `8`, `0xA`, `0xD`, `0xF`, `0x18` and `0x20` have a ring of `count` records of 24 bytes:
 position, speed, distance to the next and flags (1 the other way round, 2 fast from here, 4 shooting from here, 8 to rest at, `0x10`
 where they come in), with the number of members in the upper half of the flags of the first. The kinds `0x11` and `0x15` have `count`
-places of 16 bytes, position and turn, they go round. `+0x1C` lists the spots enemies carry, records
+places of 16 bytes, position and turn, they go round. The kinds `0x12` to `0x14` have 28-byte records: he himself with the number of his
+look, and the places of what he throws down with its number (3 and 4 a small and a large can, 5 and 6 the health items). `+0x1C` lists the spots enemies carry, records
 like the spots of a stage in the space of the figure: event `3` brings group `a` with spot `b` on it, and with 1 as its fourth
 word the spot would count for the mission (no mission does that).
 
