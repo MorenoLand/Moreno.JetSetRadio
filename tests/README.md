@@ -40,7 +40,8 @@ ten presses. `-- --only=MEMBER` plays one mission.
 its area, leap, hold on and cost him health, and leave when it is sent off. It also drops the skater into a pit, puts
 him before shooters and guards, and in the way of the car. The flyers have to follow their ring and shoot, the elite ones have to be sprayed
 while they rest, and all have to leave. The captain has to go round his places, fire six shots and sit dazed once his back is sprayed.
-`-- --only=people`, `flyers`, `captain` or `cars` does one part, `-- --trace` shows the way.
+Those who blow up have to throw him, the current of a hand and the stream of a sprayer have to be felt.
+`-- --only=people`, `leapers`, `sprayers`, `flyers`, `captain` or `cars` does one part, `-- --trace` shows the way.
 
 `progress_check.gd` and `garage_check.gd` check the saves and the garage.
 

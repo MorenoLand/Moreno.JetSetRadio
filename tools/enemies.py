@@ -25,12 +25,16 @@ LOADED, BASE = 0x20A00000, 0x8CA00000
 # kind: name, member of the model blob, address of the tree in the executable, address of the motion list
 KINDS = {0: ("officer", 1, 0x90B458, 0x90B470), 1: ("riot", 3, 0x90B508, 0x90B518), 3: ("agent", 7, 0x90B62C, 0x90B640), 4: ("shooter", 3, 0x90B50C, 0x90B518),
          26: ("officer_post", 1, 0x90B460, 0x90B470), 27: ("shooter", 3, 0x90B50C, 0x90B518), 28: ("gunman", 13, 0x90B7FC, 0x90B808), 29: ("agent_post", 7, 0x90B634, 0x90B640),
-         14: ("interceptor", 27, 0x90BD64, 0x90BD80), 8: ("flyer", 15, 0x90B8B4, 0x90B8D0), 24: ("flyer_elite", 15, 0x90B8BC, 0x90B8D0), 17: ("captain", 33, 0x90BA50, 0x90BA70)}
-PICTURES = {14: (1,), 8: (0,), 24: (0,)}                          # the pictures of the pack a tree uses, when they are not all of them in order
-LISTED = {14: 15, 8: 21, 24: 21, 4: 36, 26: 37, 27: 36, 28: 35, 29: 33}                               # a list with gaps, and how long it is
-SAME = {4: {11: 9}, 26: {9: 32}, 27: {11: 9}}  # FUN_0051EA00 and FUN_00519160 put one motion in the place of another
+         14: ("interceptor", 27, 0x90BD64, 0x90BD80), 8: ("flyer", 15, 0x90B8B4, 0x90B8D0), 24: ("flyer_elite", 15, 0x90B8BC, 0x90B8D0), 17: ("captain", 33, 0x90BA50, 0x90BA70),
+         5: ("bomber", 9, 0x90B6D0, 0x90B6E0), 23: ("shocker", 9, 0x90B6C8, 0x90B6E0),
+         9: ("sprayer", 17, 0x90B940, 0x90B958), 25: ("sprayer_elite", 17, 0x90B948, 0x90B958)}
+PICTURES = {14: (1,), 8: (0,), 24: (0,), 9: (8,), 25: (8,)}                          # the pictures of the pack a tree uses, when they are not all of them in order
+LISTED = {9: 32, 25: 32, 14: 15, 8: 21, 24: 21, 4: 36, 26: 37, 27: 36, 28: 35, 29: 33}                               # a list with gaps, and how long it is
+SAME = {9: {11: 9}, 25: {4: 32, 11: 9, 16: 33, 17: 34}, 4: {11: 9}, 26: {9: 32}, 27: {11: 9}}  # FUN_0051EA00 and FUN_00519160 put one motion in the place of another
 # the block of numbers of a kind, the table of its formations (the one for a single member first) and the numbers of its attack
-NUMBERS = {0: (0x90EBA8, 0x90EB80, 0x90EB94), 1: (0x90F170, 0x90F148, 0x90F15C), 3: (0x90F6E8, 0x90F6C0, 0x90F6D4), 4: (0x90F380, 0x90F368, 0x90F3E0)}
+NUMBERS = {0: (0x90EBA8, 0x90EB80, 0x90EB94), 1: (0x90F170, 0x90F148, 0x90F15C), 3: (0x90F6E8, 0x90F6C0, 0x90F6D4), 4: (0x90F380, 0x90F368, 0x90F3E0),
+           5: (0x909E98, 0x909E70, 0x909E84), 23: (0x909EF8, 0x909E70, 0x909F58),
+           9: (0x90D5B0, 0x90D598, 0x90D610), 25: (0x90D618, 0x90D598, 0x90D678)}
 # those who stand at fixed places: how far they are shown and how fast they turn, and the numbers of their attack
 POSTS = {26: (0x9095E4, 0x9095F4), 27: (0x9096FC, 0x90970C), 28: (0x90987C, 0x90988C), 29: (0x9097BC, 0x9097CC)}
 # what stands at the places with them: member, tree, motion, hull and the pictures of its list (FUN_004F9D90, FUN_004FB240)
@@ -46,13 +50,24 @@ FLYERS = {8: (0x9116C8, 0x9116A4), 24: (0x911730, 0x91170C)}
 FLYER_PLACES = 0x911690
 # the numbers of those who come alone, and of their shots (FUN_0052B0D0)
 ALONE = {17: (0x90FB00, 0x90FA34)}
+PIECES = {5: (0x90B6DC, 0x90B74C)}              # what is left of one that blows up: tree and motion (FUN_005049B0)
+# the effects all kinds share, a pair of members of their own: tree, motion and pictures (FUN_0050D5A0, FUN_0050C740)
+SHARED, SHARED_LOADED, SHARED_BASE = 45, 0x20FF0000, 0x8CFF0000
+EFFECTS = {"blast": (0x90C064, 0x90C068, (0,)), "blast_ring": (0x90C070, 0x90C074, (10,)), "spark0": (0x90C094, None, (1,)), "spark1": (0x90C098, None, (1,))}
+# what a sprayer blows: four puffs, the end of it when something is in the way and when not, each for either side, and the pictures they go
+# through; how big a puff starts and by how much it grows, and where it looks when it blows for itself: place and ticks (FUN_0050F540)
+PUFFS = [0x90B9E8 + 4 * n for n in range(8)]
+PUFF_PICTURES = (1, 2, 3, 4, 0, 5, 6, 7)
+GROWS = {9: 0x90D85C, 25: 0x90D864}
+AIMS = 0x90D6B0
+SPARKS = range(1, 9)                            # the pictures a spark goes through
 CAR_HULL = (27, 0x90BDC0)                      # the box that hits, on the first part of the car
 # the clouds of the shells: the tree of the flash and of the smoke of each, and the motions of the two (FUN_0051FB80)
 CLOUDS = [(0x90B5AC, 0x90B5B4), (0x90B5B0, 0x90B5B8), (0x90B5BC, 0x90B5C4), (0x90B5C0, 0x90B5C8)]
 CLOUD_MOTIONS = (0x90B5CC, 0x90B5D0)
 FIELDS = [("after", "i"), ("called", "i"), ("follow", "i"), ("pace", "f"), ("chase", "f"), ("catch_up", "f"), ("gain", "f"), ("loss", "f"), ("reach", "f"),
           ("join", "f"), ("near", "f"), ("stop", "f"), ("loose", "f"), ("tight", "f"), ("sight", "f"), ("far", "f"), ("shown", "f"), ("fall", "f"),
-          ("fall_most", "f"), ("leap", "f"), ("leap_ticks", "i"), ("turn", "i"), ("turn_slow", "i")]
+          ("fall_most", "f"), ("leap", "f"), ("leap_ticks", "i"), ("turn", "i"), ("turn_slow", "i"), ("dazed", "i")]
 MOST = 5
 
 
@@ -163,6 +178,71 @@ def alone(image, kind):
                         **{name: image.i32(shots + 4 * n)[0] for n, name in enumerate(wait) if name}}}
 
 
+def pieces(image, archive, kind, out_dir):
+    member = KINDS[kind][1]
+    blob = ninja.Blob(archive.read(member), BASE)
+    objects = ninja.find_objects(blob)
+    tree, move = (image.i32(at)[0] - LOADED + BASE for at in PIECES[kind])
+    nodes = ninja.tree_nodes(objects, tree)
+    pack = list(pvr.iter_textures(archive.read(member - 1)))
+    images = images_of(pack, range(len(pack)))
+    builder = glb.Builder()
+    order = rig.add_skinned_tree(builder, blob, objects, tree, lambda n: images[n] if n is not None and 0 <= n < len(images) else None, "pieces")
+    found = motion.read(blob, move, len(nodes))
+    rig.add_motions(builder, nodes, [found], {o.addr: node for o, node in order})
+    file = "models/enemies/%s_pieces.glb" % KINDS[kind][0]
+    builder.save(os.path.join(out_dir, file))
+    return {"pieces": {"file": file, "frames": found.frames}}
+
+
+def effects(image, archive, out_dir):
+    """The blast, its ring and the two shapes of a spark, with the pictures the spark goes through."""
+    blob = ninja.Blob(archive.read(SHARED), SHARED_BASE)
+    objects = ninja.find_objects(blob)
+    pack = list(pvr.iter_textures(archive.read(SHARED - 1)))
+    out = {}
+    for name, (tree, move, pictures) in EFFECTS.items():
+        root = image.i32(tree)[0] - SHARED_LOADED + SHARED_BASE
+        nodes = ninja.tree_nodes(objects, root)
+        images = images_of(pack, pictures)
+        builder = glb.Builder()
+        order = rig.add_skinned_tree(builder, blob, objects, root, lambda n: images[n] if n is not None and 0 <= n < len(images) else images[0] if n is not None and move is None else None, name)
+        found = motion.read(blob, image.i32(move)[0] - SHARED_LOADED + SHARED_BASE, len(nodes)) if move else None
+        if found:
+            rig.add_motions(builder, nodes, [found], {o.addr: node for o, node in order})
+        file = "models/enemies/%s.glb" % name
+        builder.save(os.path.join(out_dir, file))
+        out[name] = {"file": file, "frames": found.frames if found else 0}
+    os.makedirs(os.path.join(out_dir, "images", "enemies"), exist_ok=True)
+    out["sparks"] = []
+    for at, (_, data, _) in enumerate(images_of(pack, SPARKS)):
+        file = "images/enemies/spark%d.png" % at
+        with open(os.path.join(out_dir, file), "wb") as f:
+            f.write(data)
+        out["sparks"].append(file)
+    return out
+
+
+def sprayer(image, archive, kind, out_dir):
+    member = KINDS[kind][1]
+    blob = ninja.Blob(archive.read(member), BASE)
+    objects = ninja.find_objects(blob)
+    images = images_of(list(pvr.iter_textures(archive.read(member - 1))), PUFF_PICTURES)
+    os.makedirs(os.path.join(out_dir, "images", "enemies"), exist_ok=True)
+    puffs, pictures = [], []
+    for at, (_, data, _) in enumerate(images):
+        pictures.append("images/enemies/puff%d.png" % at)
+        with open(os.path.join(out_dir, pictures[-1]), "wb") as f:
+            f.write(data)
+    for at, tree in enumerate(PUFFS):
+        builder = glb.Builder()
+        rig.add_skinned_tree(builder, blob, objects, image.i32(tree)[0] - LOADED + BASE, lambda n: images[0] if n is not None else None, "puff")
+        puffs.append("models/enemies/puff%d.glb" % at)
+        builder.save(os.path.join(out_dir, puffs[-1]))
+    aims = [[real(image, AIMS + 16 * n + 4 * k) for k in range(3)] + [image.i32(AIMS + 16 * n + 12)[0]] for n in range(4)]
+    return {"puffs": puffs, "pictures": pictures, "grows": real(image, GROWS[kind]), "aims": aims}
+
+
 def vehicles(image, archive, out_dir):
     out = {}
     for name, (member, tree, move, hull, pictures) in VEHICLES.items():
@@ -216,7 +296,7 @@ def numbers(image, kind):
         words = image.i32(image.i32(table + 4 * (count - 1))[0], 3 * (count + 1))
         flat = [round(v, 4) for v in struct.unpack("<%df" % len(words), struct.pack("<%di" % len(words), *words))]
         places.append([flat[3 * i:3 * i + 3] for i in range(count + 1)])
-    if kind == 4:
+    if kind in (4, 9, 25):
         out["salvo"], out["shots"] = image.i32(attack, 2)
         return {"numbers": out, "places": places}
     out["between"], out["wait"], out["back"] = image.i32(attack, 3)
@@ -235,9 +315,14 @@ def main(argv):
     listing = {}
     for kind in KINDS:
         listing[kind] = dict(export(image, archive, kind, out_dir), **(car_numbers(image, archive) if kind == 14 else flyer(image, archive, kind, out_dir) if kind in FLYERS else alone(image, kind) if kind in ALONE else post_numbers(image, kind) if kind in POSTS else numbers(image, kind)))
+        if kind in GROWS:
+            listing[kind].update(sprayer(image, archive, kind, out_dir))
+        if kind in PIECES:
+            listing[kind].update(pieces(image, archive, kind, out_dir))
         print("%-10s %d parts, %d motions" % (listing[kind]["name"], listing[kind]["parts"], len(listing[kind]["frames"])))
     listing["vehicles"] = vehicles(image, archive, out_dir)
     listing["car_effects"] = car_effects(image, archive, out_dir)
+    listing["effects"] = effects(image, archive, out_dir)
     listing["clouds"] = clouds(image, archive, out_dir)
     with open(os.path.join(out_dir, "enemies.json"), "w") as f:
         json.dump(listing, f, separators=(",", ":"))

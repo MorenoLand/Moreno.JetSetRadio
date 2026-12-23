@@ -407,7 +407,8 @@ units tall, each with its own face and clothing sheet (128x128). A table in the 
 list for every character type. The trees are in their rest pose; motions and the code that places people were not decoded.
 
 The other blobs are the enemies, a texture pack and after it the models and motions of a kind, loaded at `0x20A00000`. Which tree, which
-motions and which numbers a kind has is in the executable (`tools/enemies.py`).
+motions and which numbers a kind has is in the executable (`tools/enemies.py`). Members 44 and 45 are the pictures and models of the effects all
+kinds share, loaded at `0x20FF0000` with addresses from `0x8CFF0000`.
 
 Not decoded yet: motions, where people are spawned, and the sound bank layouts.
 

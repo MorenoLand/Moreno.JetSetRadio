@@ -27,17 +27,21 @@ const HOLD_WAY := 200.0                # how far he can carry one, and how often
 const LANDINGS := 10
 const TURN := 910
 const UP_ANGLE := 0x2239
-enum {REST, WAIT, STARTLED, KEEP, CROUCH, LEAP, FALLEN, LIE, RETURN, CALLED, FORWARD, FORWARD_FAR, RISE, BACK, BACK_FAR, RISE_BACK, HOLD, DROPPED, THROWN, SHOOTS}
+enum {REST, WAIT, STARTLED, KEEP, CROUCH, LEAP, FALLEN, LIE, RETURN, CALLED, FORWARD, FORWARD_FAR, RISE, BACK, BACK_FAR, RISE_BACK, HOLD, DROPPED, THROWN, SHOOTS, BURSTS, STUNNED}
 # the motion of each motion state: number, whether it stays on its last frame, and the state that comes after it
 const MOTIONS := {0: [11, false, -1], 1: [23, false, -1], 2: [8, false, -1], 3: [20, false, -1], 4: [12, true, -1], 5: [13, true, 6], 6: [14, false, -1],
 	7: [15, true, -1], 8: [9, false, -1], 9: [0, true, -1], 10: [18, true, 12], 11: [19, true, 12], 12: [5, true, 0], 13: [16, true, 15], 14: [17, true, 15],
-	20: [26, true, 21], 21: [28, true, 22], 22: [30, true, 0], 15: [4, true, 0], 16: [21, false, -1], 17: [21, false, -1], 18: [19, true, 12], 19: [16, true, 15]}
+	20: [26, true, 21], 21: [28, true, 22], 22: [30, true, 0], 15: [4, true, 0], 16: [21, false, -1], 17: [21, false, -1], 18: [19, true, 12], 19: [16, true, 15], 23: [3, false, -1], 24: [25, true, 25], 25: [26, false, -1], 26: [27, true, -1]}
 const RUN := 7
 const SCRATCH := 10
 const WALKS := 23
 const ARMS := {20: 27, 21: 29, 22: 31}      # what the arms do while it walks and shoots
 const SCRATCHES := 0.01
 const FADE := 0.2
+const BLOWS := 15.0                    # how near the player one has to land to blow up
+const DAZE := 23
+const SPARKS := [9, 11]                # the hands the current is around, and where on them
+const SPARK_AT := Vector3(0.0, -3.27, 2.77)
 const LANDS := 11.0                    # the frame a dropped one begins on
 
 static var _poses := {}
@@ -48,7 +52,7 @@ var at: Vector3
 var was: Vector3                       # where it was a tick ago
 var turn := 0                          # +0x7C
 var speed := 0.0
-var state := REST
+var state: int = REST
 var asleep := true
 var leaps := false                     # flag 2: its turn to leap
 var returning := false                 # flag 0x80000000
@@ -94,6 +98,11 @@ var _faded: Dictionary = {}
 var _stride := 0.0
 var _walked := 0.0
 var _scratch := -1.0
+var spent := false                     # it blew up, and nothing is left of it
+var sprayed := false                   # flag 0x2000
+var _model: Node3D
+var _pieces: Figure
+var _sparks: Array[Spark] = []
 
 
 func setup(owner_squad: Squad, kind: Dictionary, place: Vector3, facing: int) -> void:
@@ -103,6 +112,7 @@ func setup(owner_squad: Squad, kind: Dictionary, place: Vector3, facing: int) ->
 	_moved = kind["moved"]
 	var model := Assets.model(str(kind["file"]))
 	add_child(model)
+	_model = model
 	_figure.bind(model)
 	if not _poses.has(kind["file"]):
 		_poses[kind["file"]] = _figure.sample(_frames)
@@ -122,6 +132,9 @@ func tick() -> void:
 		return
 	was = at
 	_far = at.distance_to(squad.player.global_position)
+	if state == BURSTS:
+		_burst_tick()
+		return
 	# the arm goes out within one distance and comes back beyond another
 	_arm = state == KEEP and (_far < ARM_OUT or _arm and _far <= ARM_BACK)
 	if called:
@@ -131,6 +144,22 @@ func tick() -> void:
 			_enter(3 if speed == 0.0 else 2)
 	_ground()
 	_keep_apart()
+	if not _acts():
+		_act()
+	_animate()
+	if state != FALLEN:
+		_shown_turn = turn
+	_show()
+	if squad.kind == Squad.SHOCKERS and not squad.hidden:
+		_spark_tick()
+
+
+## The states of a kind that are its own: whether this was one.
+func _acts() -> bool:
+	return false
+
+
+func _act() -> void:
 	match state:
 		REST:
 			state = WAIT
@@ -153,6 +182,12 @@ func tick() -> void:
 			_shoot_tick()
 		LEAP:
 			_leap_tick()
+		STUNNED:
+			# FUN_00504510
+			_meet()
+			if not sprayed:
+				state = KEEP
+				_enter(0)
 		FALLEN:
 			_next.y += _fall
 			if returning:
@@ -179,10 +214,6 @@ func tick() -> void:
 			_hold_tick()
 		DROPPED, THROWN:
 			_dropped_tick()
-	_animate()
-	if state != FALLEN:
-		_shown_turn = turn
-	_show()
 
 
 func _show() -> void:
@@ -260,9 +291,52 @@ func _wait_tick() -> void:
 		_meet()
 
 
+func _spark_tick() -> void:
+	# FUN_00504320 and FUN_00503E50
+	var made: Dictionary = Assets.json("enemies")["effects"]
+	var skeleton := _figure.skeleton()
+	for i in SPARKS.size():
+		if _sparks.size() <= i:
+			_sparks.append(Spark.new())
+			add_child(_sparks[i])
+			_sparks[i].setup(made)
+		_sparks[i].tick(skeleton.global_transform * skeleton.get_bone_global_pose(SPARKS[i]) * SPARK_AT, _far, squad.police._camera)
+
+
+## Whether the current of its hands is felt.
+func shocks(balls: Array) -> bool:
+	return not off and _sparks.any(func(spark: Spark) -> bool: return spark.touches(balls, _far))
+
+
+func _burst_tick() -> void:
+	# FUN_005049B0: it flies to pieces, and is gone when they lie
+	if _pieces == null:
+		var made: Dictionary = Assets.json("enemies")[str(squad.kind)]["pieces"]
+		var model := Assets.model(str(made["file"]))
+		add_child(model)
+		_model.visible = false
+		_pieces = Figure.of(model, str(made["file"]), [int(made["frames"])])
+		_frame = 0.0
+	else:
+		_frame += 1.0
+	_pieces.show(_pieces.pose(0, _frame))
+	spent = _frame >= float(Assets.json("enemies")[str(squad.kind)]["pieces"]["frames"]) - 1.0
+	off = spent
+
+
 func _keep_tick() -> void:
-	# FUN_0051B6D0
+	# FUN_0051B6D0, and FUN_00504410 for those who blow up or have current in their hands
 	_go()
+	if squad.kind in Squad.LEAPERS:
+		if leaps:
+			state = CROUCH
+		elif sprayed:
+			state = STUNNED
+			_enter(DAZE)
+			speed = 0.0
+		else:
+			_meet()
+		return
 	_still = _still + 1 if speed == 0.0 and _fall == 0.0 else 0
 	if _still > 30:
 		_still = 0
@@ -369,7 +443,14 @@ func _leap_tick() -> void:
 	# FUN_0051B060
 	_fly()
 	_touched = _touched or not _touching().is_empty()
-	if _touched and _grab():
+	if squad.kind == Squad.BOMBERS:
+		# FUN_00504820: where it lands on him or near him it blows up
+		if not _aloft and (_touched or at.distance_to(squad.player.global_position) <= BLOWS):
+			state = BURSTS
+			squad.police.burst(at)
+			_burst_tick()
+			return
+	elif _touched and _grab():
 		return
 	if not _aloft:
 		state = FALLEN
@@ -594,7 +675,11 @@ func _animate() -> void:
 		pose = _figure.mix(pose, _figure.pose(RUN, _frame), _stride)
 	elif _motion == 8 and _scratch >= 0.0:
 		pose = _figure.over(pose, _figure.pose(SCRATCH, _scratch), _moved[SCRATCH])
-	_figure.show(_figure.mix(pose, _faded, _fade) if _fade > 0.0 else pose)
+	_figure.show(_laid(_figure.mix(pose, _faded, _fade) if _fade > 0.0 else pose))
+
+
+func _laid(pose: Dictionary) -> Dictionary:
+	return pose
 
 
 func _pace_of_walk() -> float:

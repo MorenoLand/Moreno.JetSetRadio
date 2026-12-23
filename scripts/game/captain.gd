@@ -35,7 +35,6 @@ const ARMS := {DRAWING: [11, 8], FIRING: [12, 9], LOWERS: [13, 10]}
 
 var off := false
 var was: Vector3
-var carried := {}                      # the spot on his back (+0x108)
 var _figure := Figure.new()
 var _frames: Array
 var _moved: Array

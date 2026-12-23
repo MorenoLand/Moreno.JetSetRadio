@@ -10,7 +10,11 @@ const BEFORE := 5                      # inside four corners that turn with it
 const HEAD_ON := 0x1555
 const SHOOTERS := 4
 const SHOTS := 5
-enum {ASLEEP, STARTLED, CHOOSE, ON_WAY, STRAIGHT, HOME, ATTACK, CALLED, LEAVES}
+const BOMBERS := 5                     # they blow up,
+const SHOCKERS := 23                   # or have current in their hands
+const LEAPERS := [BOMBERS, SHOCKERS]
+const SPRAYERS := [9, 25]              # they blow at him, the second kind for longer
+enum {ASLEEP, STARTLED, CHOOSE, ON_WAY, STRAIGHT, HOME, ATTACK, CALLED, LEAVES, STUNNED}
 enum {READY, SENDS, WAITS, GATHERS}
 
 var probe := WorldProbe.new()
@@ -28,6 +32,8 @@ var hidden := true                     # flag 0x100
 var at: Vector3
 var turn := 0
 var members: Array[Officer] = []
+var carried := {}                      # the spot on the back of the first of them (+0x108)
+var _dazed := false                    # flag 0x2000: it has been sprayed, which works once
 var _numbers: Dictionary
 var _places: Array
 var _wake: int
@@ -81,9 +87,10 @@ func setup(owner_police: Police, data: Dictionary, skater: Skater) -> void:
 	_player_was = _was
 	_player_before = _was
 	_loose = _numbers["loose"]
+	_shots = SHOTS
 	_places = made["places"][int(data["count"]) - 1]
 	for i in int(data["count"]):
-		var member := Officer.new()
+		var member := Sprayer.new() if kind in SPRAYERS else Officer.new()
 		add_child(member)
 		member.setup(self, made, place_of(i), turn)
 		members.append(member)
@@ -92,6 +99,10 @@ func setup(owner_police: Police, data: Dictionary, skater: Skater) -> void:
 ## Who of it can touch the player.
 func bodies() -> Array:
 	return members
+
+
+func carry(mark: Dictionary) -> void:
+	carried = police.spots.carry(mark, members[0]._figure.skeleton())
 
 
 func place_of(i: int) -> Vector3:
@@ -107,6 +118,12 @@ func tick() -> void:
 		state = LEAVES
 		_box = police.zones.box_of(at) if police.zones else -1
 		_way = police.zones.out_of(_box, player.global_position) if _box >= 0 else []
+	if not carried.is_empty() and carried["tagged"] and not _dazed and not _leaving and state != ATTACK:
+		# FUN_00521C90
+		_dazed = true
+		state = STUNNED
+		members[0].sprayed = true
+		_ticks = 0
 	_ground()
 	match state:
 		ASLEEP:
@@ -127,12 +144,30 @@ func tick() -> void:
 			_called_tick()
 		LEAVES:
 			_leave_tick()
+		STUNNED:
+			# FUN_00521370
+			_ticks += 1
+			if _ticks > int(_numbers["dazed"]):
+				state = CHOOSE
+				members[0].sprayed = false
 	_direct()
 	for i in members.size():
 		members[i].spot = place_of(i)
 		members[i].visible = not hidden
 		members[i].tick()
+	for i in range(members.size() - 1, -1, -1):
+		if members[i].spent:
+			_lose(i)
+	if not carried.is_empty() and not members.is_empty():
+		police.spots.move(carried, Transform3D(Basis(Vector3.UP, members[0].rotation.y), members[0].at), not hidden)
 	_was = player.global_position
+
+
+func _lose(i: int) -> void:
+	_sent -= 1 if i < _sent else 0
+	police.officers.erase(members[i])
+	members[i].queue_free()
+	members.remove_at(i)
 
 
 ## Everything it does stops where it is and it goes away (events 1, 5 and 0x13).
@@ -149,7 +184,7 @@ func wake() -> void:
 
 
 func target() -> Vector3:
-	return _leader.place_of(_leader.members.size()) if _leader else player.global_position
+	return _leader.place_of(_leader._places.size() - 1) if _leader else player.global_position
 
 
 func attackable() -> bool:
@@ -392,7 +427,7 @@ func _attack_tick() -> void:
 		_stood = 0
 		head_on = false
 		state = CHOOSE
-	elif _attack != WAITS and _attack != GATHERS:
+	elif _attack == READY or _attack == SENDS and not kind in SPRAYERS:
 		_close_in()
 
 
@@ -469,9 +504,78 @@ func fire(from: Vector3, aim_way: int) -> void:
 	police.shoot(from, aim_way)
 
 
+func _direct_spray() -> void:
+	# FUN_004F7F40: five of them blow, one after the other, those who follow them too
+	match _attack:
+		READY:
+			if not attacks:
+				return
+			if _leader == null and police.squads.any(func(s: Squad) -> bool: return s != self and s.kind == kind and s.attacks):
+				attacks = false
+				return
+			_attack = SENDS
+			_turn_ticks = int(_numbers["salvo"])
+			_sent = 0
+		SENDS:
+			_turn_ticks -= 1
+			if _turn_ticks < 1:
+				_turn_ticks = 0
+				_attack = WAITS
+		WAITS:
+			if _leaving:
+				_attack = GATHERS
+				return
+			if police.box < 0 or not carried.is_empty() and carried["tagged"] and not _dazed:
+				_sent = members.size()
+				_turn_ticks = 0
+			_turn_ticks -= 1
+			if _turn_ticks > 0:
+				return
+			_turn_ticks = int(_numbers["shots"])
+			if _sent < members.size() and members[_sent].in_place:
+				members[_sent].leaps = true
+				members[_sent].returning = true
+				_sent += 1
+				_shots -= 1
+			if _sent < members.size():
+				return
+			if _follower and _shots > 0:
+				_follower._shots = _shots
+				_shots = 0
+				_follower.attacks = true
+				_follower.firing = true
+				return
+			_attack = GATHERS
+			_turn_ticks = 0
+		GATHERS:
+			if _leaving or not attacks:
+				_attack = READY
+				attacks = false
+				firing = false
+				_shots = SHOTS
+				return
+			if members.any(func(m: Officer) -> bool: return m.leaps):
+				return
+			firing = false
+			if _leader:
+				return
+			var one := _follower
+			while one:
+				if one.firing:
+					return
+				one = one._follower
+			one = self
+			while one:
+				one.attacks = false
+				one = one._follower
+
+
 func _direct() -> void:
 	if kind == SHOOTERS:
 		_direct_fire()
+		return
+	if kind in SPRAYERS:
+		_direct_spray()
 		return
 	# FUN_004F72D0: one squad of a kind attacks at a time, and its members leap one after the other
 	var now := player.global_position
@@ -487,7 +591,7 @@ func _direct() -> void:
 		SENDS:
 			if _leaving:
 				_attack = WAITS
-			elif _gap > float(_numbers["range"]) or police.box < 0:
+			elif _gap > float(_numbers["range"]) or police.box < 0 or not carried.is_empty() and carried["tagged"] and not _dazed:
 				_end_sending()
 			else:
 				_turn_ticks -= 1

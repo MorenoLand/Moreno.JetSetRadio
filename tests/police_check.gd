@@ -45,6 +45,17 @@ func _run() -> void:
 			_post(kind)
 		_road()
 		_stage.free()
+	if only in ["", "leapers"]:
+		await _load(0, "1")
+		_find_spot()
+		_blow_up()
+		_shock()
+		_stage.free()
+	for kind: int in Squad.SPRAYERS if only in ["", "sprayers"] else []:
+		await _load(0, "1")
+		_find_spot()
+		_blow(kind)
+		_stage.free()
 	for pair in SKIES if only in ["", "flyers"] else []:
 		await _load(pair[0], pair[1])
 		_flies(pair[0])
@@ -430,6 +441,170 @@ func _kind(kind: String) -> void:
 	_expect("%s is taken away" % kind, police.squads.size() + _stage._skater.holders, 0)
 
 
+func _blow_up() -> void:
+	# those who blow up leap one after the other, throw whoever is near and are gone
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var data: Dictionary = _stage._placed()["groups"][0][0].duplicate()
+	data["kind"] = Squad.BOMBERS
+	data["count"] = 3
+	player.reset_motion()
+	player.global_position = _spot
+	player.safe = 0
+	player.struck = {}
+	police.bring(-70, [data])
+	var squad: Squad = police.squads[0]
+	var blasts: Array = []
+	var thrown := {}
+	var way := []
+	for i in LIMIT * 2:
+		player.animate()
+		police.tick(2)
+		for blast in police._blasts:
+			if not blast in blasts:
+				blasts.append(blast)
+				way.append([i, squad.members.size(), snappedf(blast.position.distance_to(player.global_position), 0.1)])
+				player.global_position = blast.position + Vector3(14.0, 0.0, 0.0) if blasts.size() == 1 else _spot
+		if not player.struck.is_empty():
+			thrown[player.struck.get("code", 0)] = int(thrown.get(player.struck.get("code", 0), 0)) + 1
+			if player.struck.get("code", 0) == Police.BLOWN and thrown[Police.BLOWN] == 1:
+				var health: int = _stage._health
+				_expect("a blast throws him", player._struck(), true)
+				_expect("up, and costs health", [player.mode, player.motion_goal in [84, 87], health - _stage._health], [Skater.MODE_CRASH, true, player._ci(0x38)])
+				player.reset_motion()
+				player.global_position = _spot
+				player.safe = 0
+		player.struck = {}
+		if squad.members.is_empty() and police._blasts.is_empty():
+			break
+	print("blasts ", way, ", hits by kind ", thrown, ", left ", squad.members.size())
+	_expect("every one blows up", [blasts.size(), squad.members.size(), thrown.has(Police.BLOWN)], [3, 0, true])
+	police.remove(-70)
+	police.tick(2)
+	_expect("nothing of them is left", [police.squads.size(), police._blasts.size(), police.officers.size()], [0, 0, 0])
+
+
+func _shock() -> void:
+	# the one with current in his hands: it is felt, he holds on like the officers, and a spot on his back leaves him dazed
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var data: Dictionary = _stage._placed()["groups"][0][0].duplicate()
+	data["kind"] = Squad.SHOCKERS
+	data["count"] = 1
+	player.reset_motion()
+	player.global_position = _spot
+	player.safe = 0
+	player.struck = {}
+	player.shocked = false
+	police.bring(-71, [data], _stage._placed()["marks"][0])
+	var squad: Squad = police.squads[0]
+	_expect("he carries a spot", squad.carried.is_empty(), false)
+	var felt := -1
+	var held := -1
+	for i in LIMIT:
+		player.animate()
+		police.tick(2)
+		player.struck = {}
+		felt = i if felt < 0 and player.shocked else felt
+		held = i if held < 0 and player.holders > 0 else held
+	print("shock felt at ", felt, ", held at ", held, ", hands at ", squad.members[0]._sparks.map(func(s: Spark) -> Vector3: return (s.global_position - squad.members[0].at).snapped(Vector3.ONE * 0.1)))
+	_expect("the current is felt and he holds on", [felt >= 0, held >= 0], [true, true])
+	player.reset_motion()
+	player.safe = 0
+	player.struck = {}
+	player.shot = false
+	player.gassed = false
+	player.shocked = true
+	var health: int = _stage._health
+	_expect("a shock does not end the tick", player._struck(), false)
+	_expect("costs health and tires him", [health - _stage._health, player._tired, player.shocked], [player._ci(0x30), 90, false])
+	player.global_position = _spot + Vector3(0.0, 2000.0, 0.0)
+	squad.carried["count"] = 1
+	_stage._spots.tick()
+	for i in LIMIT:
+		police.tick(2)
+		if squad.state == Squad.STUNNED and squad.members[0].state == Officer.STUNNED:
+			break
+	_expect("sprayed he stands dazed", [squad.state, squad.members[0].state, squad.members[0]._motion, squad.members[0].speed], [Squad.STUNNED, Officer.STUNNED, Officer.DAZE, 0.0])
+	for i in int(squad._numbers["dazed"]) + 2:
+		police.tick(2)
+	_expect("and gets over it", [squad.state == Squad.STUNNED, squad.members[0].state == Officer.STUNNED], [false, false])
+	player.shocked = false
+	police.remove(-71)
+	police.tick(2)
+	_expect("he is taken away", [police.squads.size(), _stage._spots.list.any(func(s: Dictionary) -> bool: return is_same(s, squad.carried) if is_instance_valid(squad) else false)], [0, false])
+
+
+func _blow(kind: int) -> void:
+	# the sprayers stay at a distance and blow at him one after the other; now and then one blows into the air while it waits
+	var police: Police = _stage._police
+	var player: Skater = _stage._skater
+	var data: Dictionary = _stage._placed()["groups"][0][0].duplicate()
+	data["kind"] = kind
+	data["count"] = 2
+	player.reset_motion()
+	player.global_position = _spot + Vector3(9000.0, 3000.0, 9000.0)
+	player.safe = 0
+	player.shocked = false
+	police.bring(-72, [data], _stage._placed()["marks"][0] if kind == Squad.SPRAYERS[1] else {})
+	var squad: Squad = police.squads[0]
+	var states := {}
+	var asleep := 0
+	var shown := 0
+	for i in 3000:
+		police.tick(2)
+		asleep += 1 if squad.members.any(func(m: Sprayer) -> bool: return m._stream != null) else 0
+	_expect("%d sleeps" % kind, squad.state, Squad.ASLEEP)
+	player.global_position = _spot
+	var felt := []
+	var longest := 0
+	var nearest := INF
+	for i in LIMIT * 2:
+		player.animate()
+		police.tick(2)
+		player.struck = {}
+		if player.shocked:
+			felt.append(i)
+			player.shocked = false
+		nearest = minf(nearest, squad.at.distance_to(player.global_position))
+		for member: Sprayer in squad.members:
+			states[member.state] = int(states.get(member.state, 0)) + 1
+			if member._stream:
+				longest = maxi(longest, member._stream._last)
+				shown = maxi(shown, member._stream._puffs.filter(func(p: MeshInstance3D) -> bool: return p.visible).size())
+	print("stream ", kind, ": blew ", asleep, " ticks asleep, states ", states, ", felt ", felt.size(), " times from ", felt[0] if not felt.is_empty() else -1, ", ", longest, " puffs, shown ", shown, ", nearest ", snappedf(nearest, 0.1))
+	_expect("%d blows into the air" % kind, asleep > 0, true)
+	_expect("%d blows at him and he feels it" % kind, [states.has(Sprayer.SPRAYS), felt.size() > 0, shown > 1], [true, true, true])
+	_expect("%d never leaps" % kind, states.has(Officer.LEAP), false)
+	if not squad.carried.is_empty():
+		player.global_position = _spot + Vector3(0.0, 3000.0, 0.0)
+		squad.carried["count"] = 1
+		_stage._spots.tick()
+		for i in LIMIT:
+			police.tick(2)
+			if squad.members[0].state == Officer.STUNNED:
+				break
+		_expect("%d is dazed once sprayed" % kind, [squad.state, squad.members[0].state], [Squad.STUNNED, Officer.STUNNED])
+	police.remove(-72)
+	police.tick(2)
+	for spark in police._sparks:
+		spark.queue_free()
+	police._sparks.clear()
+	player.shocked = false
+	_expect("%d is taken away" % kind, police.squads.size(), 0)
+
+
+func _find_spot() -> void:
+	# the middle of the area that wakes the first squad, on the ground, and the camera away from it
+	var near: Array = _stage._placed()["groups"][0][0]["near"]
+	var middle := Vector3((near[0] + near[6]) * 0.5, 0.0, (near[1] + near[7]) * 0.5)
+	var floor_at: Dictionary = _stage._skater.probe.ground(middle + Vector3.UP * 60.0, middle + Vector3.DOWN * 60.0)
+	_expect("ground in its area", floor_at.is_empty(), false)
+	_spot = floor_at.get("position", middle)
+	_stage._camera.global_position = Vector3(near[0], 900.0, near[1])
+	_stage._camera.look_at(Vector3(near[0], 2000.0, near[1] + 1.0))
+
+
 func _hunt() -> void:
 	var police: Police = _stage._police
 	var player: Skater = _stage._skater
@@ -448,10 +623,7 @@ func _hunt() -> void:
 	police.tick(2)
 	_expect("out of view it is there", squad.hidden, false)
 	_expect("and sleeps", squad.state, Squad.ASLEEP)
-	var middle := Vector3((near[0] + near[6]) * 0.5, 0.0, (near[1] + near[7]) * 0.5)
-	var floor_at := player.probe.ground(middle + Vector3.UP * 60.0, middle + Vector3.DOWN * 60.0)
-	_expect("ground in its area", floor_at.is_empty(), false)
-	_spot = floor_at.get("position", middle)
+	_find_spot()
 	player.global_position = _spot
 	player.speed = 0.0
 	player.flat = Vector3.ZERO

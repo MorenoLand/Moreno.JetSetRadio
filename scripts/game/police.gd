@@ -10,6 +10,10 @@ const CLOSE := 100.0
 const CHEST := 1                       # the object that is aimed at
 const BULLET := 0.1
 const CAPTAIN := 17
+const TRAIL := 30                      # where the player was in so many ticks (0xDD7A40)
+const SPARK_LASTS := 300
+const CARRIERS := [CAPTAIN, Squad.SHOCKERS, Squad.SPRAYERS[1]]     # the squads with a spot on the back of the first
+const BLOWN := 7                       # the kinds of a hit: a blast
 const WOKE := 1
 const DONE := 2
 
@@ -33,6 +37,10 @@ var stage := "1"
 var spots: Spots
 var _shells: Array[Gas] = []
 var _bullets: Array = []
+var _blasts: Array[Blast] = []
+var _sparks: Array[Spark] = []
+var trail: PackedVector3Array = []
+var _trail_at := 0
 
 
 func setup(placed: Dictionary, player: Skater, camera: Camera3D, character: Dictionary) -> void:
@@ -59,7 +67,7 @@ func bring(event: int, group: Array, mark := {}) -> void:
 		add_child(squad)
 		squad.setup(self, data, _player)
 		squad.set_meta("event", event)
-		if not mark.is_empty() and spots and squad.has_method("carry"):
+		if not mark.is_empty() and spots and squad.has_method("carry") and (not squad is Squad or squad.kind in CARRIERS):
 			squad.carry(mark)
 			mark = {}
 		(cars if squad is Interceptor else posts if squad is Post else squads).append(squad)
@@ -109,8 +117,13 @@ func tick(district: int) -> void:
 				zones = graph
 				break
 	box = zones.box_of(here) if zones else -1
-	if squads.is_empty() and posts.is_empty() and cars.is_empty() and _shells.is_empty():
+	if squads.is_empty() and posts.is_empty() and cars.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty():
 		return
+	if trail.is_empty():
+		trail.resize(TRAIL)
+		trail.fill(here)
+	_trail_at = (_trail_at + 1) % TRAIL
+	trail[_trail_at] = here
 	var now := _player.anim.balls(_hull)
 	for i in now.size():
 		if balls.size() <= i:
@@ -126,7 +139,7 @@ func tick(district: int) -> void:
 					leave(member.holds)
 			for body in squad.bodies():
 				officers.erase(body)
-			if squad is Captain and not squad.carried.is_empty():
+			if not squad.carried.is_empty():
 				spots.drop(squad.carried)
 			squads.erase(squad)
 			squad.queue_free()
@@ -147,6 +160,12 @@ func tick(district: int) -> void:
 			car.queue_free()
 	_gas_tick()
 	_bullets_tick()
+	_blasts_tick()
+	for spark in _sparks.duplicate():
+		spark.tick(spark.get_meta("place"), spark.global_position.distance_to(here), _camera)
+		if spark.done():
+			_sparks.erase(spark)
+			spark.queue_free()
 	_strike()
 
 
@@ -201,6 +220,35 @@ func _bullets_tick() -> void:
 			_player.shot_from = bullet["to"]
 
 
+func burst(at: Vector3) -> void:
+	# FUN_0050DED0
+	var blast := Blast.new()
+	add_child(blast)
+	blast.setup(at, Assets.json("enemies")["effects"])
+	_blasts.append(blast)
+
+
+func spark(at: Vector3) -> void:
+	# FUN_0050CC20: the current stays for a while where a stream ends
+	var left := Spark.new()
+	add_child(left)
+	left.setup(Assets.json("enemies")["effects"])
+	left.lasts = SPARK_LASTS
+	left.global_position = at
+	left.set_meta("place", at)
+	_sparks.append(left)
+
+
+func _blasts_tick() -> void:
+	for blast in _blasts.duplicate():
+		var before: Vector3 = blast.middle()
+		blast.tick()
+		blast.set_meta("before", before if before != Vector3.INF else blast.middle())
+		if blast.done:
+			_blasts.erase(blast)
+			blast.queue_free()
+
+
 func _gas_tick() -> void:
 	for gas in _shells.duplicate():
 		gas.tick()
@@ -235,6 +283,19 @@ func _strike() -> void:
 				continue
 			parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
 			_player.struck = {"code": 5, "own": ball["now"], "own_was": ball["was"], "was": near - (car.at - car.was), "moved": car.at - car.was, "pace": (car.at - car.was).length()}
+	for blast in _blasts:
+		var middle := blast.middle()
+		for ball in balls if middle != Vector3.INF else []:
+			if middle.distance_to(ball["now"]) >= Blast.RADIUS + float(ball["radius"]) or not _player.struck.is_empty() and _player.struck.get("code", 0) != BLOWN:
+				continue
+			parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
+			var before: Vector3 = blast.get_meta("before")
+			_player.struck = {"code": BLOWN, "own": ball["now"], "own_was": ball["was"], "was": before, "moved": middle - before, "pace": middle.distance_to(before)}
+	for squad in squads:
+		if (squad.kind == Squad.SHOCKERS or squad.kind in Squad.SPRAYERS) and squad.members.any(func(m: Officer) -> bool: return m.shocks(balls)):
+			_player.shocked = true
+	if _sparks.any(func(s: Spark) -> bool: return s.touches(balls, s.global_position.distance_to(_player.global_position))):
+		_player.shocked = true
 	if not parts.is_empty():
 		_player.struck["part"] = parts[0] if parts.count(parts[0]) == parts.size() else 1
 

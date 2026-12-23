@@ -2,6 +2,8 @@ class_name Figure
 extends RefCounted
 # The motions of a model as poses of its bones, one a frame.
 
+static var _known := {}
+
 var _player: AnimationPlayer
 var _skel: Skeleton3D
 var _cache: Dictionary = {}
@@ -14,6 +16,16 @@ func bind(model: Node3D) -> void:
 	_skel = _skeleton_in(model)
 	if _player:
 		_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+
+
+## The figure of a model that many are made of: its poses are read once.
+static func of(model: Node3D, file: String, frames: Array) -> Figure:
+	var figure := Figure.new()
+	figure.bind(model)
+	if not _known.has(file):
+		_known[file] = figure.sample(frames)
+	figure.use(_known[file])
+	return figure
 
 
 func skeleton() -> Skeleton3D:

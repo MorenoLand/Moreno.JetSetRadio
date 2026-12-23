@@ -81,6 +81,8 @@ const MODE_SHAKE := 6                         # FUN_004DD7E0, brought down by th
 const MODE_PIT := 7                           # FUN_004DB990, in a pit
 const PIT_TICKS := 30
 const MODE_END := 5                          # FUN_004D36A0 and FUN_004E3790, the pose at the end of a mission
+const OVER_GAS := 0x9D                         # what is laid over the motions while he coughs, and while he shakes (FUN_004EA150)
+const OVER_SHOCK := 0x9E
 const MODE_WALL := 4                          # FUN_004F1220, riding a wall
 const JUMP_NORMAL := 0                        # the kinds of take-off, DAT_009016E8: 0x4C71
 const JUMP_WALL := 1                          # 0x6CB1, off a wall
@@ -139,6 +141,7 @@ var _shake := 0
 var shot := false                   # a bullet has hit the skater, and where
 var shot_from: Vector3
 var gassed := false                 # a cloud of gas has touched the skater since the last tick
+var shocked := false                # current has touched the skater since the last tick
 var struck: Dictionary = {}         # what has touched the skater since the last tick: {own, own_was, was, moved, pace, part}
 var pit: Dictionary = {}            # +0x514: the pit the skater is in, looked up after every tick
 var _pit_ticks := 0                 # +0x53C
@@ -1913,16 +1916,25 @@ func _struck() -> bool:
 	var got := struck
 	var gas := gassed
 	var hit := shot
+	var shock := shocked
 	struck = {}
 	gassed = false
 	shot = false
+	shocked = false
 	if hit and got.is_empty() and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
 		heading = atan2(shot_from.x - global_position.x, shot_from.z - global_position.z)
 		return _thrown(0, 1)
+	if got.is_empty() and shock and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
+		# FUN_004DD390: so does the current, with a shaking of its own
+		_lose(0x30)
+		_tired = 90
+		anim.overlay(OVER_SHOCK, 90)
+		return false
 	if got.is_empty() and gas and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
 		# FUN_004DD230: the gas costs health and tires the skater
 		_lose(0x2C)
 		_tired = 90
+		anim.overlay(OVER_GAS, 90)
 		return false
 	if got.is_empty() or safe > 0 or ending != 0 or not mode in [MODE_GROUND, MODE_AIR, MODE_CRASH] and not (mode == MODE_SHAKE and _shake == 2):
 		return false
@@ -1936,6 +1948,10 @@ func _struck() -> bool:
 	if int(got.get("code", 0)) == 5:
 		heading = facing
 		return _thrown(way, int(got["part"]))
+	if int(got.get("code", 0)) == 7:
+		# FUN_004DCDC0 with the table 0x900944: a blast throws him back or on, never aside
+		heading = facing
+		return _thrown(0 if way in [0, 3] else 6, int(got["part"]), 0x38)
 	_lose(0x24 if holders > 0 and _flies() else 0x20)
 	_sfx(se_fall)
 	heading = facing
@@ -1948,11 +1964,11 @@ func can_be_shot() -> bool:
 	return ending == 0 and (mode == MODE_GROUND and _burst <= 0 or mode == MODE_AIR and not (_long_jump or _special_air) or mode == MODE_CRASH)
 
 
-func _thrown(way: int, part: int) -> bool:
+func _thrown(way: int, part: int, cost := 0x28) -> bool:
 	# FUN_004DCA60 and FUN_004DCB30 with the tables 0x900884 and 0x9008B4: a bullet or a car throws the skater up, back or on, and from
 	# the side it brings him down
 	_end_pipe()
-	_lose(0x28)
+	_lose(cost)
 	_sfx(se_fall)
 	if way in [3, 9] and not _flies():
 		_brake_accel = (speed if way == 3 else -speed) / _sf(0xD4)
@@ -1986,9 +2002,10 @@ func _thrown(way: int, part: int) -> bool:
 func _struck_off() -> bool:
 	# the tables 0x901688 of a rail and 0x908690 of a wall: any hit takes the skater off, and costs nothing
 	var got := struck
-	var felt := shot or gassed or not got.is_empty()
+	var felt := shot or gassed or shocked or not got.is_empty()
 	struck = {}
 	shot = false
+	shocked = false
 	gassed = false
 	return felt and safe <= 0 and ending == 0
 

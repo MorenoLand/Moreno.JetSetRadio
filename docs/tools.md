@@ -120,7 +120,7 @@ python tools/missions.py
 
 ## enemies.py
 
-Writes the enemies on foot, those who stand at fixed posts, the vehicles parked there, the car that drives with its smoke, the flyers with the flames of their packs, the captain, and the clouds of the gas: one model per kind with its
+Writes the enemies on foot, those who stand at fixed posts, the vehicles parked there, the car that drives with its smoke, the flyers with the flames of their packs, the captain, those who blow up, shock or spray with their effects, and the clouds of the gas: one model per kind with its
 motions (`assets/models/enemies/`) and `assets/enemies.json` with the length of
 every motion, the parts it moves, the numbers a squad goes by and its formations for one to five members.
 
