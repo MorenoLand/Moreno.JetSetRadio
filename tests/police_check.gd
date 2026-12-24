@@ -40,13 +40,15 @@ func _run() -> void:
 		await _load(0, "1")
 		await _hunt()
 		_bump()
-		_drown()
 		for kind: String in ["1", "3"]:
 			_kind(kind)
 		_shooters()
 		for kind in [26, 27, 28, 29]:
 			_post(kind)
 		_road()
+		_stage.free()
+		await _load(14, "2")
+		_drown()
 		_stage.free()
 	if only in ["", "gunmen", "dogs", "charges", "snipers"]:
 		await _load(0, "1")
@@ -166,9 +168,9 @@ func _bump() -> void:
 
 
 func _drown() -> void:
-	# a pit of the first district: the skater falls in, comes back at the place of the pit and stands up
+	# a pit of the second stage: the skater falls in, comes back at the place of the pit and stands up
 	var player: Skater = _stage._skater
-	var back: Dictionary = Assets.json("pits")["1"]["0"]
+	var back: Dictionary = Assets.json("pits")["2"]["0"]
 	var health: int = _stage._health
 	_expect("the street is no pit", _stage._pits.at(Vector3(back["place"][0], back["place"][1], back["place"][2]), 0).is_empty(), true)
 	player.reset_motion()
@@ -275,12 +277,13 @@ func _walks(member: int) -> void:
 			_stage._camera.global_position = first + Vector3(0.0, 9000.0, 0.0)
 			var reached := []
 			var edge := 0
-			var hums := {}
+			var hums := {true: 0, false: 0}
 			for i in 4000:
 				var before := captain.state
 				police.tick(-1)
 				edge += 1 if captain._aloft and captain.speed > 0.0 else 0
-				hums[captain.speed != 0.0] = hums.get(captain.speed != 0.0, 0) + int(police.voices.speaks(captain, Captain.ENGINE_VOICE) != (captain.speed != 0.0))
+				police.voices.camera.global_position = captain.at + Vector3(0.0, 30.0, 60.0)
+				hums[captain.speed != 0.0] += int(police.voices.speaks(captain, Captain.ENGINE_VOICE) != (captain.speed != 0.0))
 				if captain.state == Captain.AT_PLACE and before != Captain.AT_PLACE:
 					reached.append(posmod(captain._place, places.size()))
 				if reached.size() > mini(places.size(), 4):
