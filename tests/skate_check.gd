@@ -212,6 +212,14 @@ func _mirrors() -> void:
 	for i in 4:
 		_stage._camera.look_at_from_position(at + Vector3(0.0, 9.0, 24.0).rotated(Vector3.UP, i * PI / 2.0), at + Vector3.UP * 2.0)
 		await _picture("mirror%d" % i)
+	var block := MeshInstance3D.new()
+	block.mesh = BoxMesh.new()
+	block.mesh.size = Vector3(8.0, 2.0, 8.0)
+	_stage.add_child(block)
+	Shadows.casts(block, true)
+	block.global_position = at + Vector3(0.0, 40.0, 0.0) - Vector3(_stage._light.way.x, 0.0, _stage._light.way.z) / absf(_stage._light.way.y) * 40.0
+	_stage._camera.look_at_from_position(at + Vector3(0.0, 30.0, 24.0), at)
+	await _picture("water")
 
 
 func _picture(name: String) -> void:

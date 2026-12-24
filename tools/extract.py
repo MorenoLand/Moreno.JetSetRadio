@@ -82,6 +82,11 @@ class Pictures:
 CLEAR, SHEER = 20, 0.1
 
 
+def _fades(g):
+    """Whether corners of a group are clear by their colour."""
+    return any(c[3] < 255 for c in g["colors"])
+
+
 def _clear(p):
     """0 for a strip that hides what is behind it, 1 for one its picture makes clear, 2 for one that is clear all over."""
     return 0 if not p.alpha else 1 if (p.diffuse >> 24) == 255 else 2
@@ -151,7 +156,7 @@ def _prims(builder, pictures, used, groups):
             mask = has_alpha
             used.add(bound)
         # cut-out cards (bicycles, leaves, grilles) are seen from both sides; the game does not cull them
-        sheer = blend == 1 and bound is not None and pictures.sheer(*bound)
+        sheer = blend == 1 and (_fades(g) or bound is not None and pictures.sheer(*bound))
         mat = builder.material(image, (1.0, 1.0, 1.0, 1.0), double or mask, mask, blend == 2, unlit=not any(lit), name="sheer" if sheer else None)
         out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"], "normals": g["normals"] if any(lit) else None,
                     "indices": g["indices"], "joints": g.get("joints"), "material": mat})
@@ -548,7 +553,7 @@ def export_gallery(bindings, pictures, out_dir, file_name, blob, models_of, item
             image = builder.image(bound, png)
             mask = has_alpha
         out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"], "indices": g["indices"],
-                    "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, name="sheer" if blend and bound and pictures.sheer(*bound) else None)})
+                    "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, name="sheer" if blend and (_fades(g) or bound and pictures.sheer(*bound)) else None)})
     builder.add_mesh("stage", out)
     os.makedirs(os.path.join(out_dir, "models"), exist_ok=True)
     path = os.path.join(out_dir, "models", file_name)
