@@ -3,7 +3,7 @@
     python tools/extract.py [--stage NAME ...] [--game DIR] [--exe DIR] [--out DIR] [--flip-z]
 
 --game   the unpacked package (default build/xbla)
---exe    the folder written by xex.py and manifest.py (default build/exe)
+--exe    the folder with jetsetradio.exe and what manifest.py wrote (default build/exe)
 --out    the assets folder (default assets)
 --stage  stage geometry to export as assets/models/stage<NAME>.glb: 1 2 3 5 6 last (default: 1 2 3 5 6)
 --flip-z mirror the geometry on the Z axis
@@ -44,10 +44,10 @@ BACKDROP_EXTENT = 3000.0   # trees larger than this are exported as a separate n
 # come from do not cover them (the guess for the dome of stage 1 was a car). Stage 5 and the shell of stage 1 are
 # filled in at run time or untextured, and keep what the tables give.
 SKY_LISTS = {
-    "1": {0x8CCE2EBC: 0x82CB6328},
-    "2": {0x8CC93634: 0x82CC6108, 0x8CC93454: 0x82CC6100},
-    "3": {0x8CCC5AF4: 0x82CD6D90, 0x8CCC7B98: 0x82CD6D90},
-    "6": {0x8CC3D9B8: 0x82C9C698},
+    "1": {0x8CCE2EBC: 0x82A498},
+    "2": {0x8CC93634: 0x83ACB8, 0x8CC93454: 0x83ACB0},
+    "3": {0x8CCC5AF4: 0x84C470, 0x8CCC7B98: 0x84C470},
+    "6": {0x8CC3D9B8: 0x80FC98},
 }
 
 
@@ -320,8 +320,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
     car_trees = {}
     at_times = {name: {} for name in AT_TIMES.get(stem, {}).values()}
     # the objects some missions put there and take away: a node per bit and way
-    code = open(os.path.join(exe, "jetsetradio.exe"), "rb").read()
-    swapped = [row for row in layout.swaps(stem.upper(), bindings.image, data, lambda at: struct.unpack_from("<I", code, collision.exe_offset(at))[0])
+    swapped = [row for row in layout.swaps(stem.upper(), bindings.image, data)
                if row[0] != last and row[3].root in objs]
     swap_groups = {"%s_%d" % (way, bit): {} for _, bit, way, _ in swapped}
     leaving = {(number, layout.key(p)): swap_groups["%s_%d" % (way, bit)] for number, bit, way, p in swapped if way == "off"}
@@ -357,9 +356,9 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
         models_at, lists_at, kinds, _ = traffic.TABLES[stem]
         image = bindings.image
         for kind in range(kinds):
-            model = struct.unpack_from(">I", image, models_at + 4 * kind - 0x82000000)[0]
+            model = image.u32(models_at + 4 * kind)
             model = 0x8C000000 | (model & 0x01FFFFFF) if 0x20000000 <= model < 0x22000000 else model
-            header = struct.unpack_from(">I", image, lists_at + 4 * kind - 0x82000000)[0]
+            header = image.u32(lists_at + 4 * kind)
             if model in objs:
                 traffic_groups[kind] = {}
                 parts = ninja.tree_nodes(objs, model)

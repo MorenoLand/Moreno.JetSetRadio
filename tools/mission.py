@@ -26,23 +26,22 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 DATA_BASE = 0x8CDE0000
 SET_BASE = 0x8CDE6000
-IMAGE_BASE = 0x82000000
 
 # Executable tables that turn a vehicle type into a model: (high detail model table, texture list table, entries).
 # Every stage has a few more tables behind these (low detail model, a second set); stage 2 uses one model for all.
 VEHICLE_TABLES = {
-    "1": (0x82D7EBC0, 0x82D7EC50, 18),
-    "3": (0x82CD02D8, 0x82CDCC18, 13),
-    "5": (0x82C9EA50, 0x82CA5C60, 18),
-    "6": (0x82C93A18, 0x82C9CEF0, 18),
+    "1": (0x8F8328, 0x8F83B8, 18),
+    "3": (0x845588, 0x8522F8, 13),
+    "5": (0x812218, 0x819810, 18),
+    "6": (0x806A80, 0x8104F0, 18),
 }
-SINGLE_VEHICLE = {"2": (0x82D7FD64, 0x82D80094)}
+SINGLE_VEHICLE = {"2": (0x8F94CC, 0x8F97FC)}
 
 
 def vehicle_model(image, stage, kind):
     """(object address in the host form, list header) for a vehicle type, or None."""
     def u32(a):
-        return struct.unpack_from(">I", image, a - IMAGE_BASE)[0]
+        return image.u32(a)
     if stage in SINGLE_VEHICLE:
         model, lists = SINGLE_VEHICLE[stage]
         return u32(model), u32(lists)
@@ -59,29 +58,25 @@ def vehicle_model(image, stage, kind):
 # Stage 1's list table is shorter than its model table (no type past it has a model) and stages 5 and 6 share a table
 # of 18 characters that they count as types 59 and up.
 PEOPLE_TABLES = {
-    "1": (0x82D92A68, 0x82D92B40, 45, 24, 0),
-    "2": (0x82D92C30, 0x82D92D10, 56, 56, 0),
-    "3": (0x82D92E80, 0x82D92F70, 60, 60, 0),
-    "5": (0x82D930D0, 0x82D93118, 18, 18, 59),
-    "6": (0x82D930D0, 0x82D93118, 18, 18, 59),
+    "1": (0x90C0C0, 0x90C198, 45, 24, 0),
+    "2": (0x90C288, 0x90C368, 56, 56, 0),
+    "3": (0x90C4D8, 0x90C5C8, 60, 60, 0),
+    "5": (0x90C728, 0x90C770, 18, 18, 59),
+    "6": (0x90C728, 0x90C770, 18, 18, 59),
 }
 
 # Executable tables of the walk cycles: one motion pointer per variant, each into the ENEMY member the stage's people
 # models come from. Every stage holds the same 25 cycles (the tables differ, the motions are copies). A record whose
 # variant byte is 0x19 or over is not spawned, so the table is read that far.
 MOTION_TABLES = {
-    "1": 0x82D92BA0,
-    "2": 0x82D92DF0,
-    "3": 0x82D93060,
-    "5": 0x82D93160,
-    "6": 0x82D93160,
+    "1": 0x90C1F8,
+    "2": 0x90C448,
+    "3": 0x90C6B8,
+    "5": 0x90C7B8,
+    "6": 0x90C7B8,
 }
-SPEED_TABLE = 0x82D96DE0       # (float speed, ushort sound, ushort interval) per variant
+SPEED_TABLE = 0x9107D0       # (float speed, ushort sound, ushort interval) per variant
 VARIANTS = 0x19
-
-
-def _image_u32(image, address):
-    return struct.unpack_from(">I", image, address - IMAGE_BASE)[0]
 
 
 def people(image, stage):
@@ -91,9 +86,9 @@ def people(image, stage):
     models, lists, count, list_count, base = PEOPLE_TABLES[stage]
     out = []
     for t in range(count):
-        o = _image_u32(image, models + 4 * t)
+        o = image.u32(models + 4 * t)
         if 0x20000000 <= o < 0x22000000:
-            out.append((base + t, o, _image_u32(image, lists + 4 * t) if t < list_count else None))
+            out.append((base + t, o, image.u32(lists + 4 * t) if t < list_count else None))
     return out
 
 
@@ -111,7 +106,7 @@ def walk_motions(image, stage, blob):
     import motion
     out = []
     for variant in range(VARIANTS):
-        p = _image_u32(image, MOTION_TABLES[stage] + 4 * variant)
+        p = image.u32(MOTION_TABLES[stage] + 4 * variant)
         p = 0x8C000000 | (p & 0x01FFFFFF) if 0x20000000 <= p < 0x22000000 else None
         out.append(motion.read(blob, p, 11) if p else None)
     return out
@@ -119,7 +114,7 @@ def walk_motions(image, stage, blob):
 
 def walk_speeds(image):
     """[(speed, sound, interval)] per variant: the distance one update covers, and the sound of the walk."""
-    return [struct.unpack_from(">fHH", image, SPEED_TABLE + 8 * v - IMAGE_BASE) for v in range(VARIANTS)]
+    return [struct.unpack_from("<fHH", image.data, image.place(SPEED_TABLE + 8 * v)) for v in range(VARIANTS)]
 
 
 class Person:
@@ -248,7 +243,7 @@ def spawns(data, mission):
 
 
 # The slot a mission block names at +8 is the stage the mission belongs to: an index into the executable's mission
-# table `0x82D82E38`, which holds the first MISSIONDATA member of each stage (0, 12, 24, 36, 40, 46, 52 for
+# table `0x8FC938`, which holds the first MISSIONDATA member of each stage (0, 12, 24, 36, 40, 46, 52 for
 # STAGE1.AFS up to STAGE6.AFS and the last stage), and the blocks of every member of a stage name that stage's slot.
 # This release has no STAGE4 (slot 3), and the port builds no last stage (slot 6).
 SLOTS = {0: "1", 1: "2", 2: "3", 4: "5", 5: "6"}

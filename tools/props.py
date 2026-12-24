@@ -42,10 +42,11 @@ import collision
 import layout
 import motion
 import ninja
+import program
 import source
 import traffic
 
-HULLS = {"1": 0x82D7EA28, "2": 0x82D816B0, "3": 0x82CCFCD0, "5": 0x82C9E7F8, "6": 0x82C93838}
+HULLS = {"1": 0x8F8190, "2": 0x8FAE18, "3": 0x844F80, "5": 0x811FC0, "6": 0x8068A0}
 # addresses in the executable: the zone list of the stage, its table of neighbours, and the sizes of the groups of blocks
 ZONES = {"1": (0x8F6784, 0x827338, (5, 17, 7, 22, 0, 12)), "2": (0x8F8788, 0x834948, (48, 14, 19, 17, 0, 16)),
          "3": (0x843B8C, 0x847120, (6, 6, 4, 4, 14, 12)), "5": (0x810C9C, 0x814808, (71,)), "6": (0x806154, 0x80B530, (81,))}
@@ -168,7 +169,7 @@ TYPES = {"1": _stage1(), "2": _stage2(), "3": _stage3(), "5": _stage5(), "6": _s
 
 
 class Shapes:
-    """The collision trees of a blob of big-endian objects."""
+    """The collision trees of a blob of objects."""
 
     def __init__(self, data, base):
         self.data, self.base = data, base
@@ -178,7 +179,7 @@ class Shapes:
         return 0x8C000000 | (address & 0x01FFFFFF)
 
     def words(self, address, form):
-        return source.unpack_from("" + form, self.data, self.at(address) - self.base)
+        return source.unpack_from(form, self.data, self.at(address) - self.base)
 
     def shapes(self, address):
         out = []
@@ -202,9 +203,9 @@ class Shapes:
         elif shape == 6:
             points, records, _, count = self.words(data, "IIHH")
             for k in range(count):
-                strip, flags, triangles, mask, surface = self.words(records + 0x24 * k + 0x18, "I4H")
+                strip, counted, mask, surface = self.words(records + 0x24 * k + 0x18, "IIHH")
                 corners = [ninja.transform_point(m, self.words(points + 12 * i, "3f")) for tri in
-                           collision.strip_triangles(self.words(strip, "%dh" % (triangles + 2)), flags) for i in tri]
+                           collision.strip_triangles(self.words(strip, "%dh" % ((counted & 0xFFFF) + 2)), counted >> 16) for i in tri]
                 out.append(["mesh", mask, surface, [round(v, 3) for c in corners for v in c]])
 
     def _shapes(self, address, matrix, out):
@@ -217,25 +218,24 @@ class Shapes:
 
 
 class Stage(Shapes):
-    """The prop tables of one stage, read from its archive and the two executables."""
+    """The prop tables of one stage, read from its archive and the program."""
 
     def __init__(self, stage, game, exe):
         self.stage, self.game = stage, game
         name, member = layout.STAGE_ARCHIVES[stage]
         super().__init__(afs.Archive(os.path.join(source.folder(game), name)).read(member), layout.BLOB_BASE)
-        self.image = open(os.path.join(exe, "image.bin"), "rb").read()
-        self.program = open(os.path.join(exe, "jetsetradio.exe"), "rb").read()
+        self.image = program.load(exe)
         self.objects = ninja.find_objects(self.blob)
         self.places = layout.read(stage, self.image, self.data, families=layout.FAMILIES[stage][-1:], rootless=True)
         self.places = [p for p in self.places if p.root or TYPES[stage].get(p.id, {}).get("do") == "holder"]
 
     def program_words(self, address, count, kind="I"):
-        return struct.unpack_from("<%d%s" % (count, kind), self.program, collision.exe_offset(address))
+        return struct.unpack_from("<%d%s" % (count, kind), self.image.data, self.image.place(address))
 
     def hull(self, kind):
         """The shapes of a type in the space of the placement: ["box", eight corners], ["ball", centre, radius] and
         ["mesh", mask, surface type, nine floats a triangle]."""
-        return self.shapes(struct.unpack_from(">I", self.image, HULLS[self.stage] + 4 * kind - 0x82000000)[0])
+        return self.shapes(self.image.u32(HULLS[self.stage] + 4 * kind))
 
     def car_hulls(self):
         return [self.shapes(address) for address in self.program_words(*CAR_HULLS[self.stage])]
@@ -341,7 +341,7 @@ def export(game, exe, out_dir, stage):
         kinds[p.id] = kind
     zones, near = s.zones()
     held = s.holders()
-    swapped = {layout.key(p): bit for _, bit, way, p in layout.swaps(stage, s.image, s.data, lambda at: s.program_words(at, 1)[0], [len(layout.FAMILIES[stage]) - 1])
+    swapped = {layout.key(p): bit for _, bit, way, p in layout.swaps(stage, s.image, s.data, [len(layout.FAMILIES[stage]) - 1])
                if way == "off"}
     away = {n: swapped[layout.key(p)] for n, p in enumerate(s.places) if layout.key(p) in swapped}
     places = [[p.id] + [round(v, 4) for v in p.pos] + list(p.rot) + [round(v, 4) for v in p.scl] + [held[n]] + p.blocks

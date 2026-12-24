@@ -26,7 +26,7 @@ import spots
 TURN = 2.0 * math.pi / 65536.0
 
 # Character ids, as the garage and the game number them. The names are the English roster of the executable
-# (a table of 15 string pointers at 0x82D846D8; the last five are "???"); the last six ids are the rivals.
+# (a table of 15 string pointers at 0x8FE150; the last five are "???"); the last six ids are the rivals.
 SKATERS = ["beat", "gum", "tab", "combo", "slate", "piranha", "cube", "mew", "yoyo", "garam",
            "rival10", "love_shockers", "noise_tank", "goji", "pots", "poison_jam"]
 LABELS = ["BEAT", "GUM", "TAB", "COMBO", "SLATE", "PIRANHA", "CUBE", "MEW", "YO-YO", "GARAM",

@@ -27,7 +27,7 @@ The unpacked game has these parts:
 
 ## xex.py
 
-Unpacks an XEX2 executable: decrypts it, decompresses it and checks the result.
+Unpacks an XEX2 executable: decrypts it, decompresses it and checks the result. Only the analysis in Ghidra needs it.
 
 ```
 python tools/xex.py build/xbla/default.xex --out build/exe
@@ -45,10 +45,10 @@ code. The exit code is 0 only if all of those pass. The per-page digests stored 
 
 ## manifest.py
 
-Reads the archive partition tables and the load lists out of the unpacked image (see [formats.md](formats.md)).
+Reads the archive partition tables and the load lists out of the PC executable (see [formats.md](formats.md)).
 
 ```
-python tools/manifest.py build/exe/image.bin --out build/exe
+python tools/manifest.py build/exe/jetsetradio.exe --out build/exe
 ```
 
 | Output | Contents |
@@ -56,7 +56,7 @@ python tools/manifest.py build/exe/image.bin --out build/exe
 | `partitions.tsv` | slot, partition number, archive name, member count |
 | `load_lists.tsv` | list address, record index, partition, member, destination, base address, descriptor, count, type, tag, flags |
 
-The addresses it reads are those of the retail executable; it stops with an error if the image looks different.
+The tools read all their tables from this executable by address; this one stops with an error if it looks different.
 
 ## afs.py, pvr.py
 

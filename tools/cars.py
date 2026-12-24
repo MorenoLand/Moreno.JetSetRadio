@@ -19,24 +19,20 @@ import rig
 import source
 import texbind
 
-# in the memory image: the models and the texture lists of the wrecks and of the flat cars, and how many kinds there are
-WRECKS = {"1": (0x82D7EC98, 0x82D7ED28, 9), "3": (0x82CD0340, 0x82CDCC40, 10), "5": (0x82C9EAE0, 0x82CA5CA0, 17)}
-FLATS = {"1": (0x82D7ED70, 0x82D7EE00, 9), "3": (0x82CD03A8, 0x82CDCC68, 10)}
+# in the program: the models and the texture lists of the wrecks and of the flat cars, and how many kinds there are
+WRECKS = {"1": (0x8F8400, 0x8F8490, 9), "3": (0x8455F0, 0x852320, 10), "5": (0x8122A8, 0x819850, 17)}
+FLATS = {"1": (0x8F84D8, 0x8F8568, 9), "3": (0x845658, 0x852348, 10)}
 # in the program: the solids of the flat cars, and whether a kind reacts to a blast, to a tank, to fire, and rocks when it is touched;
 # the tables of the stages 5 and 6 that are not here are never written, so they are 0. A kind
 # without a model has nothing but its solid
 REACTS = {"1": (0x8F85F8, 0x8F8640, 0x8F8688, 0x8F86D0, 0x8F8718, 9), "3": (0x8456F4, 0x84571C, 0x845744, 0x84576C, 0x845794, 10),
           "5": (0, 0x812380, 0, 0, 0x8123C8, 18), "6": (0, 0, 0, 0, 0x806BE8, 17)}
 JUMPS = {"1": 0x8F76BC, "3": 0x8457BC, "5": 0x81111C}
-# {name: (model, motion) in the program, the texture list in the image}; the puff has no pictures
-EFFECTS = {"1": {"spark": (0x8F7954, 0x8F8760, 0x82D7EFFC), "puff": (0x8F8774, 0x8F8778, 0)},
-           "3": {"spark": (0x8457C0, 0x8457C4, 0x82CD6CCC), "puff": (0x8457D0, 0x8457D4, 0)},
-           "5": {"spark": (0x81123C, 0x811324, 0x82CA5CE0), "puff": (0x8115DC, 0x81172C, 0)}}
-FLAMES = {"1": 0x82D7F018, "3": 0x82CDCC90}
-
-
-def word(image, address):
-    return struct.unpack_from(">I", image, address - texbind.BASE)[0]
+# {name: (model, motion) and the texture list in the program}; the puff has no pictures
+EFFECTS = {"1": {"spark": (0x8F7954, 0x8F8760, 0x8F8764), "puff": (0x8F8774, 0x8F8778, 0)},
+           "3": {"spark": (0x8457C0, 0x8457C4, 0x84C3AC), "puff": (0x8457D0, 0x8457D4, 0)},
+           "5": {"spark": (0x81123C, 0x811324, 0x819890), "puff": (0x8115DC, 0x81172C, 0)}}
+FLAMES = {"1": 0x8F8780, "3": 0x852370}
 
 
 def host(address):
@@ -60,7 +56,7 @@ def remains(image, stage, stand):
         for name, tables, wanted in (("wreck", WRECKS, how["blast"] or how["fire"]), ("flat", FLATS, how["tank"])):
             if wanted and stage in tables and kind < tables[stage][2]:
                 model, listed, _ = tables[stage]
-                out["%s_%d" % (name, kind)] = (host(word(image, model + 4 * kind)), word(image, listed + 4 * kind))
+                out["%s_%d" % (name, kind)] = (host(image.u32(model + 4 * kind)), image.u32(listed + 4 * kind))
     return out
 
 
@@ -68,7 +64,7 @@ def effect(bindings, pictures, stand, stage, name, out_dir):
     tree, move, listed = EFFECTS[stage][name]
     root = host(stand.program_words(tree, 1)[0])
     nodes = ninja.tree_nodes(stand.objects, root)
-    slots = bindings.choose(bindings.header(word(bindings.image, listed)), "STAGE" + stage) if listed else {}
+    slots = bindings.choose(bindings.header(bindings.image.u32(listed)), "STAGE" + stage) if listed else {}
 
     def picture(number):
         bound = slots.get(number)
@@ -84,7 +80,7 @@ def effect(bindings, pictures, stand, stage, name, out_dir):
 
 
 def flames(bindings, pictures, stage, out_dir):
-    slots = bindings.choose(bindings.header(word(bindings.image, FLAMES[stage])), "STAGE" + stage) if stage in FLAMES else {}
+    slots = bindings.choose(bindings.header(bindings.image.u32(FLAMES[stage])), "STAGE" + stage) if stage in FLAMES else {}
     files = ["images/cars/stage%s_flame%d.png" % (stage, n) for n in sorted(slots)]
     for n, file in zip(sorted(slots), files):
         with open(os.path.join(out_dir, file), "wb") as f:

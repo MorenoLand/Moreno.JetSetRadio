@@ -1,6 +1,6 @@
 class_name Sound
 extends Node
-# Music and effects. One music voice, a few effect voices; streams are read from assets/audio as they are asked for.
+# Music and effects. One music voice, a few effect voices; streams are read from the archives of the game (archives.gd) as they are asked for, the banks from assets/audio.
 #
 # The music is started by the numbers of the game; which one a screen or a stage starts is read from its code.
 
@@ -85,8 +85,11 @@ func _stream(relative: String) -> AudioStream:
 		return _cache[relative]
 	var path := Assets.path(relative)
 	var stream: AudioStream = null
-	if FileAccess.file_exists(path):
-		stream = _load_wav(path) if path.ends_with(".wav") else AudioStreamOggVorbis.load_from_file(path)
+	if path.ends_with(".wav"):
+		stream = _load_wav(path) if FileAccess.file_exists(path) else null
+	else:
+		var bytes := Archives.sound(relative)
+		stream = AudioStreamOggVorbis.load_from_buffer(bytes) if not bytes.is_empty() else AudioStreamOggVorbis.load_from_file(path) if FileAccess.file_exists(path) else null
 	_cache[relative] = stream
 	return stream
 

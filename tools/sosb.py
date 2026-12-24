@@ -26,7 +26,7 @@ The ADPCM is the usual 4-bit kind of the sound chip of the original machine: low
 starts at 127 and is multiplied by 230 230 230 230 307 409 512 614 over 256 after each nibble.
 
 `--export` writes the common bank, the banks of the characters and those of the stages to assets/audio/sfx/ (identical sounds once)
-and assets/audio/sfx.json. The executable has a table of 78 pointers at 0x82D79938, one per sound list, in the
+and assets/audio/sfx.json. The executable has a table of 78 pointers at 0x8F27F0, one per sound list, in the
 order the game numbers them: list 0 is the common bank, the first bank of each character (16 sounds, loaded
 as bank 1) and the second one (15 sounds, bank 2) follow. Sounds 0 to 9 and 14 are the same in all of them.
 """
@@ -114,7 +114,7 @@ def write_wav(path, sound):
         w.writeframes(struct.pack("<%dh" % len(sound.pcm), *[int(max(-32768, min(32767, v * gain))) for v in sound.pcm]))
 
 
-LIST_TABLE = 0x82D79938
+LIST_TABLE = 0x8F27F0
 LISTS = 78
 # the banks of the streets, by the list the stage loads (the numbers of the stage tables, FUN_004BCC70)
 STAGE_LISTS = {"1": 61, "2": 60, "3": 59, "5": 73, "6": 74}
@@ -130,7 +130,7 @@ def export(game, exe, out_dir, archive="E_SND_SE.AFS"):
     import afs
     import manifest
     import program
-    img = manifest.Image(os.path.join(exe, "image.bin"))
+    img = program.load(exe)
     by_address = dict(manifest.read_load_lists(img))
     arc = afs.Archive(os.path.join(source.folder(game), archive))
     # the sound list numbers: 0 is the common bank; the first banks of the characters (flag 1) and the second
@@ -142,7 +142,7 @@ def export(game, exe, out_dir, archive="E_SND_SE.AFS"):
         sosb = [r for r in records if manifest.tag_text(r[6]) == "SOSB"]
         if not sosb:
             continue
-        member, bank = sosb[0][1], sosb[0][7] >> 24
+        member, bank = sosb[0][1], sosb[0][7] & 0xFF
         if k == 0:
             common = member
         elif 6 <= member <= 35 and bank == 1:
@@ -155,8 +155,8 @@ def export(game, exe, out_dir, archive="E_SND_SE.AFS"):
     garage = {}
     for k in GARAGE_LISTS:
         r = next(r for r in by_address[img.u32(LIST_TABLE + 4 * k)] if manifest.tag_text(r[6]) == "SOSB")
-        garage[str(r[7] >> 24)] = r[1]
-    listed = program.Program(os.path.join(exe, "jetsetradio.exe")).i32(ENEMY_LISTS, ENEMY_KINDS)
+        garage[str(r[7] & 0xFF)] = r[1]
+    listed = img.i32(ENEMY_LISTS, ENEMY_KINDS)
     enemies = {str(kind): next(r[1] for r in by_address[img.u32(LIST_TABLE + 4 * k)] if manifest.tag_text(r[6]) == "SOSB") for kind, k in enumerate(listed) if k >= 0}
     members = sorted({common} | set(enemies.values()) | set(garage.values()) | {m for c in characters for m in c.values()} | set(stages.values()))
     os.makedirs(os.path.join(out_dir, "audio", "sfx"), exist_ok=True)

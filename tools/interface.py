@@ -32,19 +32,19 @@ import texbind
 # --- garage (see docs/screens.md) ----------------------------------------------------------------------------
 GARAGE_BASE = 0x8C800000
 GARAGE_HOST = 0x20800000
-GARAGE_ROOM_LIST = 0x82D62650        # patch array: texture list of the room
+GARAGE_ROOM_LIST = 0x8DD488        # patch array: texture list of the room
 GARAGE_SHADOWS = 0x238                # the bodies that cast their shadows, by character; 10 to 13 have none (0x8F65DC)
-GARAGE_OBJECTS = 0x82D7CDFC          # per character: slot of its tree
-GARAGE_PLACEMENTS = 0x82D7CDC0       # slot of its object record (where it stands)
-GARAGE_LISTS = 0x82D7CD48            # patch array: texture list of the character
-GARAGE_IDLE_A = 0x82D7CEB0           # slots of the two idle motions
-GARAGE_IDLE_B = 0x82D7CEEC
-GARAGE_CAMERA_POSITION = 0x82CEB368  # per selection slot: slot of an object record (camera position)
-GARAGE_CAMERA_TARGET = 0x82CEB3A4
-GARAGE_ORDER = 0x82CEB3E0            # per character: its selection slot
-GARAGE_PLATES = 0x82CEB2F0           # per character: slot of its name plate sprite
-GARAGE_TAGS = 0x82CEB32C             # per character: slot of its small name tag sprite
-GARAGE_SHEET_LIST = 0x82D62890       # patch array: the six garage sheets
+GARAGE_OBJECTS = 0x8F6564          # per character: slot of its tree
+GARAGE_PLACEMENTS = 0x8F6528       # slot of its object record (where it stands)
+GARAGE_LISTS = 0x8F64B0            # patch array: texture list of the character
+GARAGE_IDLE_A = 0x8F6618           # slots of the two idle motions
+GARAGE_IDLE_B = 0x8F6654
+GARAGE_CAMERA_POSITION = 0x8611C4  # per selection slot: slot of an object record (camera position)
+GARAGE_CAMERA_TARGET = 0x861200
+GARAGE_ORDER = 0x86123C            # per character: its selection slot
+GARAGE_PLATES = 0x86114C           # per character: slot of its name plate sprite
+GARAGE_TAGS = 0x861188             # per character: slot of its small name tag sprite
+GARAGE_SHEET_LIST = 0x8DD6E8       # patch array: the six garage sheets
 CHARACTERS = 15
 GARAGE_MAIN_PATHS = (0x08, 0x0C)     # the camera along the stops of the first screen, the second one while the other town is new
 GARAGE_CHALLENGE_PATH = 0x19C
@@ -52,12 +52,12 @@ GARAGE_CHALLENGE_PLACE = 0x9C        # where the one stands who wants to join
 GARAGE_GREETING = 0x2BC              # per character: the motion after the choice and the camera that goes with it
 GARAGE_GREETING_PATH = 0x314
 GARAGE_DANCE = 0x2E8
-GARAGE_GUESTS = {"uptown": (0x82D62644, 0x264, 0), "guest_a": (0x82D62724, 0xA0, 0xAC), "guest_b": (0x82D6273C, 0xA4, 0xB0),
-                 "guest_c": (0x82D6262C, 0xA8, 0xB4)}          # what else can be in the room: texture list, tree, motion
+GARAGE_GUESTS = {"uptown": (0x8DD47C, 0x264, 0), "guest_a": (0x8DD55C, 0xA0, 0xAC), "guest_b": (0x8DD574, 0xA4, 0xB0),
+                 "guest_c": (0x8DD464, 0xA8, 0xB4)}          # what else can be in the room: texture list, tree, motion
 GARAGE_GUEST_PLACE = 0x98            # where the first two guests are, a little beside this record
 GARAGE_WAITING = 0x1C0               # the notice over the map while somebody wants to join
 GARAGE_TEXTS = 0x34C
-GARAGE_RADIO, GARAGE_DIAL_TURN = {"radio": (0x82D62748, 0x340), "dial": (0x82D62754, 0x344)}, 0x348
+GARAGE_RADIO, GARAGE_DIAL_TURN = {"radio": (0x8DD580, 0x340), "dial": (0x8DD58C, 0x344)}, 0x348
 SONG_NAMES, SONG_ARTISTS, SONGS = 0x860FA0, 0x861018, 27
 GARAGE_PICTURES = (0x360, 0x364, 0x368, 0x36C, 0x370, 0x374, 0x384, 0x388, 0x38C, 0x390, 0x3A0, 0x3A4, 0x3DC, 0x414, 0x418, 0x474, 0x478, 0x47C, 0x480,
                    0x488, 0x49C, 0x4A4, 0x4B8, 0x4BC, 0x4C0, 0x4C4, 0x4C8, 0x4CC, 0x4D0, 0x4D4, 0x4D8, 0x4DC, 0x4E0, 0x4E4)
@@ -71,13 +71,13 @@ MARKS = {"town": ((0xB8, 0x140, 0x170), (0xBC, 0x144, 0x174), (0xC0, 0x144, 0x17
 
 # --- title ---------------------------------------------------------------------------------------------------
 TITLE_BASE = 0x8CF00000
-RECORDS_BASE, RECORDS_HOST, RECORDS_TABLES = 0x8CF00000, 0x20F00000, 0x82CEC5C0
+RECORDS_BASE, RECORDS_HOST, RECORDS_TABLES = 0x8CF00000, 0x20F00000, 0x862440
 TITLE_TREES = (0x04, 0x08, 0x0C, 0x10)
 TITLE_MOTIONS = (0x14, 0x18, 0x1C, 0x20)
 TITLE_CAMERA_PATH = 0x00
 TITLE_CAMERA_SETUP = 0x24
-TITLE_TREE_LIST = 0x82D8FF6C          # patch array used for the trees
-TITLE_SHEET_LIST = 0x82D8FF4C         # record used for the sprites
+TITLE_TREE_LIST = 0x9092D4          # patch array used for the trees
+TITLE_SHEET_LIST = 0x9092B0         # record used for the sprites
 
 # --- loading -------------------------------------------------------------------------------------------------
 LOADING_BASE = 0x8CF70000
@@ -259,11 +259,11 @@ def export_records(game, bindings, pictures, out_dir):
     """The parts of the records page, a file each: they are shown, moved and played one by one (FUN_00480D30)."""
     sc = scene.Scene(game, bindings, pictures, "E_SYSOPTION.AFS", 1, RECORDS_BASE, scene.LANGUAGE)
     slots = bindings.choose(next(h for h, s in bindings.slots.items() if any(c[0] == "SYSOPTION.AFS" for cs in s.values() for c in cs)), "SYSOPTION")
-    words = struct.unpack_from(">132I", bindings.image, RECORDS_TABLES - texbind.BASE)
-    floats = struct.unpack_from(">132f", bindings.image, RECORDS_TABLES - texbind.BASE)
+    words = [bindings.image.u32(RECORDS_TABLES + 4 * n) for n in range(132)]
+    floats = struct.unpack("<132f", struct.pack("<132I", *words))
     rows = lambda first, count: [w - RECORDS_HOST for w in words[first:first + count]]
     info = {"ground": rows(0, 1), "opening": rows(2, 17), "groups": rows(38, 5), "tabs": rows(64, 20), "single": rows(50, 3), "double": rows(54, 4),
-            "scroll": list(floats[59:64]), "first": list(words[85:90]), "faces": rows(112, 16), "arrows": [0x194, 0x19C], "frames": {}}
+            "scroll": list(floats[59:64]), "first": list(words[85:90]), "faces": rows(116, 16), "arrows": [0x194, 0x19C], "frames": {}}
     clips = {}
     for trees, motions in ((info["opening"], rows(20, 17)), (info["groups"], rows(44, 5)), (info["tabs"], rows(90, 20)), (info["arrows"], [0x198, 0x1A0])):
         for tree, clip in zip(trees, motions):

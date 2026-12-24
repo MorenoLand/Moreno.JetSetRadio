@@ -30,21 +30,22 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import layout
+import program
 import source
 
 BLOB_BASE = 0x8CB00000
 TABLES = {
     # stage: (model table, list table, number of types, route table)
-    "1": (0x82D7D27C, 0x82D7D72C, 9, 0x82D7EBA0),
-    "2": (0x82D81918, 0x82D81928, 4, 0x82D7FB94),
-    "3": (0x82CD01D8, 0x82CDCBE8, 12, 0x82CD0238),
-    "5": (0x82C9E908, 0x82CA5C20, 16, 0x82C9E988),
-    "6": (0x82C93958, 0x82C9CEB0, 16, 0x82DE71D0),
+    "1": (0x8F69E4, 0x8F6E94, 9, 0x8F8308),
+    "2": (0x8FB080, 0x8FB090, 4, 0x8F92FC),
+    "3": (0x845488, 0x8522C8, 12, 0x8454E8),
+    "5": (0x8120D0, 0x8197D0, 16, 0x812150),
+    "6": (0x8069C0, 0x8104B0, 16, 0),
 }
 
-# FUN_00411170: two trains of four carriages that go by once, tree, list of pictures (in the console's program), routes, solids and what hits
+# FUN_00411170: two trains of four carriages that go by once, tree, list of pictures , routes, solids and what hits
 # the skater. The motions keep the carriages in line behind the first
-TRAINS = {"5": (0x20C0CB10, 0x82DEEC28, (0x20C5C8C8, 0x20C5CA14), 0x20C427DC, 0x20C419B4)}
+TRAINS = {"5": (0x20C0CB10, 0x944D78, (0x20C5C8C8, 0x20C5CA14), 0x20C427DC, 0x20C419B4)}
 
 ROUTES = {"1": 8, "2": 1, "3": 4, "5": 2, "6": 0}
 
@@ -62,7 +63,7 @@ def read(image, game, stage="1"):
     data = afs.Archive(os.path.join(root, name)).read(member)
 
     def u(va):
-        return struct.unpack_from(">I", image, va - 0x82000000)[0]
+        return image.u32(va)
 
     def b(a):
         return source.unpack_from("I", data, a - BLOB_BASE)[0]
@@ -101,7 +102,7 @@ def main(argv):
         return 0
     game = argv[argv.index("--game") + 1] if "--game" in argv else "build/xbla"
     exe = argv[argv.index("--exe") + 1] if "--exe" in argv else "build/exe"
-    image = open(os.path.join(exe, "image.bin"), "rb").read()
+    image = program.load(exe)
     for stage in sorted(TABLES):
         info = read(image, game, stage)
         print("stage %s: %d routes" % (stage, len(info["paths"])))

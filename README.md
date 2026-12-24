@@ -10,8 +10,8 @@ stage are not there yet.
 ## What is here
 
 - `tools/stfs.py` unpacks the Xbox 360 package.
-- `tools/xex.py` unpacks the game executable into a memory image and function table.
-- `tools/manifest.py` reads the archive partition tables and load lists from that image.
+- `tools/manifest.py` reads the archive partition tables and load lists from the PC executable.
+- `tools/xex.py` unpacks the console executable into a memory image and function table, for analysis only.
 - `tools/afs.py`, `tools/pvr.py`, `tools/ninja.py` and `tools/glb.py` read archives, textures and models and write glTF.
 - `tools/texbind.py` works out which pack texture goes into which slot of a texture list.
 - `tools/layout.py` reads where each object of a stage is placed; `tools/mission.py` reads where the missions put vehicles.
@@ -29,10 +29,12 @@ See [docs/tools.md](docs/tools.md) for usage.
 
 Python 3.11 or newer and Redot 26.2. The tools use the standard library only.
 
+The tables come from the executable of the PC release: copy `jetsetradio.exe` to `build/exe`. The archives can come from either
+release. Without the console package leave out the first line and give every tool that takes it `--game "path/to/PC release"`.
+
 ```
 python tools/stfs.py "path/to/package" --extract build/xbla
-python tools/xex.py build/xbla/default.xex --out build/exe
-python tools/manifest.py build/exe/image.bin --out build/exe
+python tools/manifest.py build/exe/jetsetradio.exe --out build/exe
 python tools/extract.py
 python tools/interface.py
 python tools/skaters.py
@@ -79,6 +81,8 @@ These write into `build/` and `assets/`, which are ignored by git. Then open thi
 Arguments after `--` for testing: `--screen=title|garage|loading|stage`, `--stage=N`, `--character=ID`, `--keys=confirm@1.5,...`
 (presses), `--hold=up@4` (holds an action from then on), `--shot=PATH --wait=SECONDS`, `--spawn=X,Y,Z[,YAW]`, `--debug` (starts with F1 on), `--trace`
 (prints the skater's position every half second). Setting `JETSET_ASSETS` to a folder uses the exported files from there.
+Music, voices and the menu sounds are read from the archives of the game in `build/xbla`; `JETSET_GAME` is the folder of another release,
+console or PC.
 
 ## Viewer
 

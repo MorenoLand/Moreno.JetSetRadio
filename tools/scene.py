@@ -56,7 +56,7 @@ class Scene:
         return self.blob.u32(self.base + offset)
 
     def exe(self, va):
-        return struct.unpack_from(">I", self.bindings.image, va - texbind.BASE)[0]
+        return self.bindings.image.u32(va)
 
     # --- sprites -------------------------------------------------------------------------------------------
 

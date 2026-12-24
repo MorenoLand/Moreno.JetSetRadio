@@ -21,17 +21,17 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
+import program
 import pvr
 import source
 
-BASE = 0x82000000
-IMAGE_END = 0x83400000
+BASE, IMAGE_END = 0x618000, 0xE1A000      # the sections with data
 MEMORY = (0x8C000000, 0x8E000000)
 
 
 class Bindings:
     def __init__(self, exe_dir, game_dir):
-        self.image = open(os.path.join(exe_dir, "image.bin"), "rb").read()
+        self.image = program.load(exe_dir)
         self.root = source.folder(game_dir)
         self.names = {}
         with open(os.path.join(exe_dir, "partitions.tsv")) as f:
@@ -53,7 +53,7 @@ class Bindings:
         self._resolve()
 
     def u32(self, va):
-        return struct.unpack_from(">I", self.image, va - BASE)[0]
+        return self.image.u32(va)
 
     def descriptor(self, va, kind):
         """[(address, [(list header, slot), ...]), ...] of one descriptor."""
@@ -150,8 +150,8 @@ class Bindings:
         run of pointers by taking the one under which most entries land on a list header.
         """
         host = {0x20000000 | (a & 0x01FFFFFF): a for a in objects}
-        n = len(self.image) // 4
-        words = struct.unpack(">%dI" % n, self.image[:n * 4])
+        words = [w for _, part in self.image.data_words() for w in part]
+        n = len(words)
         headers = set(self.slots)
         spots = [i for i, w in enumerate(words) if w in host]
         runs, run = [], []

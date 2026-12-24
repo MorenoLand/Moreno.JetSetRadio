@@ -1,6 +1,6 @@
-"""Read the archive partition tables and the load lists from the unpacked executable image.
+"""Read the archive partition tables and the load lists from the program.
 
-    python tools/manifest.py build/exe/image.bin --out build/exe
+    python tools/manifest.py build/exe/jetsetradio.exe --out build/exe
 
 Writes partitions.tsv (one row per language slot and partition) and load_lists.tsv
 (one row per load record). The addresses used are those of the retail executable.
@@ -9,8 +9,10 @@ import os
 import struct
 import sys
 
-BASE = 0x82000000
-LANGUAGE_TABLES = 0x82D69300   # six pointers to partition tables
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import program
+
+LANGUAGE_TABLES = 0x8E21B8   # six pointers to partition tables
 SLOTS = 6
 PARTITIONS = 82                # rows per table, each {name pointer, member count}
 LIST_END = 0x52                # partition field that ends a load list
@@ -21,37 +23,13 @@ class ManifestError(Exception):
     pass
 
 
-class Image:
-    def __init__(self, path):
-        with open(path, "rb") as f:
-            self.data = f.read()
-        self.words = struct.unpack_from(">%dI" % (len(self.data) // 4), self.data, 0)
-
-    def u32(self, va):
-        return struct.unpack_from(">I", self.data, va - BASE)[0]
-
-    def string(self, va):
-        off = va - BASE
-        if not 0 <= off < len(self.data):
-            return None
-        raw = self.data[off:self.data.index(b"\0", off)]
-        if not 0 < len(raw) < 64 or any(c < 32 or c > 126 for c in raw):
-            return None
-        return raw.decode("ascii")
-
-    def sections(self):
-        """Name -> (first word index, end word index) for the PE sections."""
-        pe = struct.unpack_from("<I", self.data, 0x3C)[0]
-        count, = struct.unpack_from("<H", self.data, pe + 6)
-        opt_size, = struct.unpack_from("<H", self.data, pe + 20)
-        out = {}
-        at = pe + 24 + opt_size
-        for _ in range(count):
-            name = self.data[at:at + 8].split(b"\0")[0].decode("latin1")
-            size, rva = struct.unpack_from("<II", self.data, at + 8)
-            out[name] = (rva // 4, (rva + size) // 4)
-            at += 40
-        return out
+def name_at(img, va):
+    """The name at an address, None when there is none."""
+    try:
+        name = img.text(va)
+    except ValueError:
+        return None
+    return name if 0 < len(name) < 64 and name.isprintable() else None
 
 
 def read_partitions(img):
@@ -61,7 +39,7 @@ def read_partitions(img):
         for part in range(PARTITIONS):
             ptr = img.u32(table + part * 8)
             count = img.u32(table + part * 8 + 4)
-            name = img.string(ptr)
+            name = name_at(img, ptr)
             if name is None:
                 raise ManifestError("unexpected partition table at 0x%08X" % table)
             rows.append((slot, part, name, count))
@@ -79,13 +57,9 @@ def read_load_lists(img):
     Each list is found from its terminator and read backwards, so that an all-zero gap
     in front of a list is never taken for part of it.
     """
-    words = img.words
-    sections = img.sections()
     lists = []
-    for name in (".rdata", ".data"):
-        if name not in sections:
-            raise ManifestError("image has no %s section" % name)
-        lo, hi = sections[name]
+    for start, words in img.data_words():
+        lo, hi = 0, len(words)
         for end in range(lo, hi - RECORD_WORDS):
             if words[end] != LIST_END or any(words[end + 1:end + RECORD_WORDS]):
                 continue
@@ -96,7 +70,7 @@ def read_load_lists(img):
                     break
                 first -= RECORD_WORDS
             if first < end:
-                lists.append((BASE + first * 4, [words[k:k + RECORD_WORDS] for k in range(first, end, RECORD_WORDS)]))
+                lists.append((start + first * 4, [words[k:k + RECORD_WORDS] for k in range(first, end, RECORD_WORDS)]))
     return lists
 
 
@@ -116,7 +90,7 @@ def main(argv):
         print(__doc__)
         return 0
     out_dir = argv[argv.index("--out") + 1] if "--out" in argv else None
-    img = Image(argv[0])
+    img = program.Program(argv[0])
     partitions = read_partitions(img)
     lists = read_load_lists(img)
     records = sum(len(r) for _, r in lists)

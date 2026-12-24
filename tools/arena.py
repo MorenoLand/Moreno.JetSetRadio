@@ -28,7 +28,7 @@ import spots
 import texbind
 
 BASE = 0x8CB00000
-TABLE = 0x82CDE33C                      # the first word of the table; the numbers below are bytes from here
+TABLE = 0x854144                      # the first word of the table; the numbers below are bytes from here
 # name: tree, list of pictures, motions
 MODELS = {"surroundings": (0xAC, 0xA8, (0xB0,)), "record": (0x24, 0x10, (0x38,)),
           "tower0": (0x14, 0x00, (0x28, 0x6C)), "tower1": (0x18, 0x04, (0x2C, 0x70)), "tower2": (0x1C, 0x08, (0x30, 0x74)), "tower3": (0x20, 0x0C, (0x34, 0x78)),
@@ -52,7 +52,7 @@ class Arena:
         self.pictures = extract.Pictures(root)
 
     def word(self, at):
-        return struct.unpack_from(">I", self.bindings.image, TABLE + at - texbind.BASE)[0]
+        return self.bindings.image.u32(TABLE + at)
 
     def address(self, at):
         return self.shapes.at(self.word(at))
