@@ -20,6 +20,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract
 import glb
+import letters
 import motion
 import ninja
 import program
@@ -79,7 +80,10 @@ TITLE_SHEET_LIST = 0x82D8FF4C         # record used for the sprites
 LOADING_BASE = 0x8CF70000
 MARKS_BASE = 0x8C900000                 # the screens of the graffiti: slots of the names, of the pairs title and artist, of the texts and of the pictures
 GRAFFITI_NAMES, GRAFFITI_TITLES, GRAFFITI_TEXTS, GRAFFITI, GRAFFITI_WORDS = 0x04, 0x08, 0x0C, 0x6F, 0x48
-GRAFFITI_PICTURES = (0x14, 0x28, 0x2C, 0x104, 0x108, 0x10C, 0x110, 0x114, 0x118, 0x120, 0x124, 0x128, 0x12C, 0x130, 0x148, 0x14C, 0x154, 0x158, 0x15C, 0x160, 0x164, 0x168, 0x16C, 0x170, 0x174)
+SIGNS = 1                               # the sheet of the wide letters and the buttons
+GRAFFITI_PICTURES = (0x14, 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38, 0x3C, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x58, 0x5C, 0x64, 0x68, 0x6C, 0x70, 0x74, 0x78, 0x7C, 0x80, 0x84, 0x88, 0x8C, 0x90,
+                     0x94, 0x98, 0x9C, 0xA0, 0xA4, 0xA8, 0xAC, 0xB0, 0xB4, 0xB8, 0xBC, 0xC0, 0xC4, 0xC8, 0xCC, 0xD0, 0xD4, 0xD8, 0xDC, 0xE0, 0xE8, 0xEC, 0xF0, 0xF4, 0xF8, 0xFC, 0x100, 0x104, 0x108, 0x10C, 0x110, 0x114, 0x118, 0x120, 0x124, 0x128, 0x12C, 0x130, 0x134, 0x13C, 0x140, 0x144, 0x148, 0x14C, 0x154, 0x158, 0x15C, 0x160, 0x164, 0x168, 0x16C, 0x170, 0x174, 0x17C)
+GRAFFITI_MARKER, GRAFFITI_THUMBS = 0x00, 0xA4      # the tree at the place of the next letter; a pattern of the first of two sheets
 LOADING_FOV = 0x3C71
 LOADING_DISTANCE = 80.0
 
@@ -334,8 +338,13 @@ def export_graffiti(game, bindings, pictures, out_dir):
         first = sc.head(slot)
         return [bytes(sc.data[p - MARKS_BASE:p - MARKS_BASE + 160]).split(b"\0")[0].decode("latin1") for p in (sc.blob.u32(first + 4 * i) for i in range(count))]
     titles = texts(GRAFFITI_TITLES, GRAFFITI * 2)
-    return {"sheets": sheets, "pictures": {"%03x" % slot: hud_picture(sc, slot, sheets) for slot in GRAFFITI_PICTURES}, "names": texts(GRAFFITI_NAMES, GRAFFITI),
-            "titles": [titles[i:i + 2] for i in range(0, len(titles), 2)], "texts": texts(GRAFFITI_TEXTS, GRAFFITI_WORDS)}
+    shown = {"%03x" % slot: hud_picture(sc, slot, sheets) for slot in GRAFFITI_PICTURES}
+    sheet = next(slot for slot, name in sheets.items() if name == shown["%03x" % GRAFFITI_THUMBS][-1]["sheet"])
+    with open(os.path.join(out_dir, "ui", "signs.png"), "wb") as f:
+        f.write(pictures.get("E_FONTMAIN.AFS", 0, SIGNS)[0])
+    return {"sheets": sheets, "pictures": shown, "thumbs": [sheets[sheet], sheets[sheet + 1]], "names": texts(GRAFFITI_NAMES, GRAFFITI),
+            "titles": [titles[i:i + 2] for i in range(0, len(titles), 2)], "texts": texts(GRAFFITI_TEXTS, GRAFFITI_WORDS),
+            **letters.export(pictures, (sc.blob, sc.head(GRAFFITI_MARKER)), out_dir)}
 
 
 def map_sheets(exe):

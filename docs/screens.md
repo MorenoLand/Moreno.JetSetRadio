@@ -81,6 +81,9 @@ notice of slot 0x1C0 as long as somebody waits. Slot 0x34C is a table of 76 text
 | yard | who asks dances (0x2E8 + 4 * id) on the path of slot 0x19C; Combo and Cube come together and take no answer |
 | results (`garage_records.gd`) | 20 tabs, five areas with chapters, races and two kinds of tagging; 12 while chapter 3 is not done. The parts are those of `E_SYSOPTION.AFS`, seen from 450 away |
 | songs (`garage_tunes.gd`) | 27 songs on a radio, playlist 0x89 + n. The dial turns for 82 frames before the name shows; leaving goes back to playlist 1 |
+| graffiti (`garage_graffiti.gd`) | `E_MARKEDIT.AFS` member 1 at `0x8C900000`. The picture for each size out of the 37, 35 and 35 of the game: only those that were found; one that was never sprayed is grey. The choice and what was sprayed are kept with the game |
+| letters of a new graffiti (`graffiti_letters.gd`) | after the size: up to seven letters or katakana are typed, pulled into shape with the stick, moved, sized and turned one by one or together, seen through one of four lenses and covered with one of 128 patterns. What comes of it lies between the two painted layers |
+| painting a new graffiti (`graffiti_painter.gd`) | painting by hand on two layers: 125 colours and five greys, a thin and a thick can by the triggers (`Z` and `C`), erase, clear, enlarge two or four times. The last stroke lies on a layer of its own and can be taken back. A stored picture is a file of `user://graffiti` and comes after those of the game in the list, 23 to a size |
 
 The bars slide in and out as a quarter turn of a sine over 15 ticks. The garage has three sound banks of its own (members 60 to 62 of
 `E_SND_SE.AFS`): effects, greetings, and what those say who ask to join.

@@ -2,7 +2,7 @@ class_name Controls
 extends Object
 # What the keys and the buttons of a pad do, for the pages that list them and the hint of the display. The keys are read from the input map.
 
-const ROWS := [["MOVE", ["up", "left", "down", "right"], "LEFT STICK"], ["JUMP", ["jump"], "A"], ["DASH", ["boost"], "X"], ["SPRAY", ["spray"], "RB"],
+const ROWS := [["MOVE", ["up", "left", "down", "right"], "LEFT STICK"], ["JUMP", ["jump"], "A"], ["DASH", ["boost"], "RT"], ["SPRAY", ["spray"], "LT"],
 		["CAMERA", ["look_left", "look_right", "look_up", "look_down"], "RIGHT STICK"], ["PAUSE", ["pause"], "START"]]
 const KEYS := {"Escape": "ESC"}
 

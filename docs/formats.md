@@ -478,6 +478,18 @@ the number of table entries plus one, a table from UTF-16 code to glyph number p
 `i16` x offset, `u16` advance, `u16` left, top, right, bottom) and the picture (two bytes a pixel: luminance, then
 alpha). The advance of the italic menu font is not the width of a letter: letters are drawn as wide as their rectangle.
 
+## Letters of a graffiti (`FONT3DE.AFS`, `FONT3DJ.AFS`, `FONT3DTEX.AFS`)
+
+One member is one letter: 62 Latin ones (the digits, then the letters, each after its forms with an accent) and 72 katakana. A member
+is loaded at `0x8C800000` and holds five object trees one after the other: the plain shape, then the ones for left, up, right and down.
+Their strips are the same, so that the vertices can be blended by number; the place of the root is not used. A voiced katakana has a second
+object for its mark. The strips name the texture 0, 1 or 2 (face, edge, side) of a pattern; a member of `FONT3DTEX.AFS` is one of the
+128 patterns with these three textures. The game draws the letters without light.
+
+`tools/letters.py` writes them to `ui/letters.bin` (little endian). A part of a letter in `screens.json` says where it begins (`at`) and
+holds `corners` places for each of the five shapes (three floats), `corners` texture coordinates (two floats) and `triangles` times three
+corner numbers (`int32`).
+
 ## Graffiti spots
 
 Each stage archive has a table of six pointers, one for each district of the stage, to null-terminated lists of spot records (its place

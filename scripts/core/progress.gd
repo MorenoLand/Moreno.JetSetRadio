@@ -40,6 +40,8 @@ var round_number := 0
 var done: Array = []
 var characters: Array = []
 var graffiti: Array = []
+var sprayed: Array = []                 # the graffiti that were sprayed at least once
+var chosen: Array = [0, 0, 0]           # the one the player sprays, by size
 var results: Array = []                 # [area table][table][place] = [score, rank, character, picture]
 var percent: Array = [0, 0, 0, 0, 0]
 var way := 0                            # the part of the town that was finished with first: 1 the second area, 2 the third
@@ -53,6 +55,7 @@ func _init() -> void:
 	characters[0] = JOINED
 	graffiti.resize(GRAFFITI)
 	graffiti.fill(false)
+	sprayed = graffiti.duplicate()
 	for first in SIZES:
 		graffiti[first] = true
 	for a in TABLES.size():
@@ -281,7 +284,7 @@ func store() -> void:
 		return
 	var file := FileAccess.open(_path(slot), FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify({"round": round_number, "done": done, "characters": characters, "graffiti": graffiti, "results": results,
+		file.store_string(JSON.stringify({"round": round_number, "done": done, "characters": characters, "graffiti": graffiti, "sprayed": sprayed, "chosen": chosen, "results": results,
 				"percent": percent, "way": way}))
 
 
@@ -312,6 +315,8 @@ static func restore(number: int) -> bool:
 	game.done = saved["done"]
 	game.characters = _whole(saved["characters"])
 	game.graffiti = saved["graffiti"]
+	game.sprayed = saved.get("sprayed", game.sprayed)
+	game.chosen = _whole(saved.get("chosen", game.chosen))
 	game.results = _whole(saved["results"])
 	game.percent = _whole(saved["percent"])
 	game.way = int(saved["way"])

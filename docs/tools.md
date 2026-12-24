@@ -197,6 +197,7 @@ python tools/interface.py
 | `assets/models/radio.glb`, `assets/models/records/*.glb` | the songs page and the parts of the results page of the garage |
 | `assets/models/sheet/` | the boards of the pause, the pieces of the maps and the marks on them, one file each |
 | `assets/ui/<screen>_<n>.png` | the texture sheets of each screen |
+| `assets/ui/letters.bin`, `assets/ui/patterns/` | the letters and the patterns a graffiti can be made of (`tools/letters.py`) |
 | `assets/screens.json` | per screen: trees and their animations, cameras, camera slots, sprites (position, size, texture rectangle) |
 
 The addresses of the executable's tables that tell which tree, texture list and motion belong together are constants at the top
@@ -258,7 +259,7 @@ python tools/audio.py                                      # assets/audio/music,
 `assets/stages.json` (`spots`: district, number, size class, position, the points the skater stands on while spraying, `quad` the triangles of the
 picture and `mark` those of the rivals' mark, each corner with place, texture coordinates, stroke, paint and object). `graffiti.py` writes the
 111 pictures of `E_GRF.AFS` and the five marks as PNG files and `assets/graffiti.json`. In a stage, the skater presses spray near a spot (`C`, `Z` or the
-right shoulder button) and the picture comes up stroke by stroke.
+left trigger) and the picture comes up stroke by stroke.
 
 ## gestures.py
 

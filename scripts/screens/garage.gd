@@ -3,7 +3,7 @@ extends Screen
 # leads over the map of the town or the uptown to the choice of the skater and into the mission. Somebody who wants to join asks as soon
 # as the map is opened. The tables come from tools/interface.py; the steps are the tasks 0x21B, 0x21C, 0x219, 0x22A and 0xA01 of the game.
 
-enum {MAIN, MAP, SELECT, ASK, CHAPTER, LISTS, LEAVES, SONGS}
+enum {MAIN, MAP, SELECT, ASK, CHAPTER, LISTS, LEAVES, SONGS, PAINTS}
 enum {GRAFFITI, NEW_TOWN, TOWN, CHALLENGE, RECORDS, TUNES, SETTINGS}   # the stops
 
 # where on the camera path the stops are, and the frame the path ends with: usually, and while the uptown is new
@@ -91,6 +91,7 @@ var _map: GarageMap
 var _list: ListPage
 var _records: GarageRecords
 var _songs: GarageTunes
+var _paints: GarageGraffiti
 var _across := false
 var _area := 0
 var _mission := 0
@@ -254,6 +255,9 @@ func _begin(mode: int) -> void:
 	if _songs:
 		_songs.queue_free()
 		_songs = null
+	if _paints:
+		_paints.queue_free()
+		_paints = null
 
 
 func _leave(next: Callable) -> void:
@@ -321,6 +325,15 @@ func _open_songs() -> void:
 	canvas.add_child(_songs)
 	canvas.move_child(_songs, 0)
 	_songs.setup(_info, canvas.position.x / canvas.scale.x)
+
+
+func _open_graffiti() -> void:
+	_begin(PAINTS)
+	_paints = GarageGraffiti.new()
+	canvas.add_child(_paints)
+	canvas.move_child(_paints, 0)
+	_paints.closed.connect(func() -> void: _leave(_open_main.bind(GRAFFITI)))
+	_paints.setup(canvas.position.x / canvas.scale.x)
 
 
 func _open_select(rival := false) -> void:
@@ -420,7 +433,7 @@ func _enter_stop() -> void:
 		CHALLENGE: _leave(_open_ask)
 		RECORDS, SETTINGS: _leave(_open_list.bind(_stop))
 		TUNES: _leave(_open_songs)
-		_: Sound.sfx(Sound.BACK)
+		GRAFFITI: _leave(_open_graffiti)
 
 
 func _look_along(path: Dictionary, frame: float) -> void:
@@ -555,6 +568,7 @@ func _physics_process(_delta: float) -> void:
 		MAP: _map.tick()
 		LEAVES: _records.tick()
 		SONGS: _songs.tick()
+		PAINTS: _paints.tick()
 	if _dark == 0.0 and _fading < 0.0:
 		_fading = 0.0
 		if _mode == MAP and _map.notice:
@@ -607,6 +621,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		LISTS: _input_list(event, yes, no)
 		LEAVES: _input_records(event, no)
 		SONGS: _input_songs(way, no)
+		PAINTS: _paints.press(event)
 		SELECT:
 			if _greeting >= 0:
 				if yes:
@@ -711,7 +726,7 @@ func _layout() -> void:
 	match _mode:
 		MAIN: line = str(_info["texts"][LINES[_stop]]).replace("$ba", "(A)")
 		MAP: line = _map.line()
-		SELECT, LISTS, LEAVES, SONGS: line = ""
+		SELECT, LISTS, LEAVES, SONGS, PAINTS: line = ""
 		ASK: line = str(_info["texts"][ASK_LINES.get(int(_asks[0]), ASK_LINE)])
 	_line.text = line
 	_line.position = Vector2((PICTURE.x - line.length() * LETTER) * 0.5, CHAPTER_HEIGHT if _mode == CHAPTER else LINE_HEIGHT + _slide())
@@ -735,7 +750,7 @@ func _draw_front() -> void:
 	if _mode == CHAPTER:
 		_front.draw_rect(Rect2(-margin, 0.0, PICTURE.x + margin * 2.0, PICTURE.y), Color.BLACK)
 		return
-	if _mode in [LISTS, LEAVES, SONGS]:
+	if _mode in [LISTS, LEAVES, SONGS, PAINTS]:
 		return
 	for top in [up.y, PICTURE.y - BAR - up.y]:
 		_front.draw_rect(Rect2(-margin, top, PICTURE.x + margin * 2.0, BAR), Color.BLACK)

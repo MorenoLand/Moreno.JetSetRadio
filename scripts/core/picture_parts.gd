@@ -2,6 +2,11 @@ class_name PictureParts
 # A picture of the game's sheets: a list of parts, each with a place, a size, a colour and a rectangle of a sheet (tools/interface.py).
 
 
+## The same parts in another colour.
+static func tinted(parts: Array, color: int) -> Array:
+	return parts.map(func(part: Dictionary) -> Dictionary: return part.merged({"color": color}, true))
+
+
 static func draw(on: CanvasItem, parts: Array, at := Vector2.ZERO, scale_by := 1.0) -> void:
 	for part in parts:
 		var sheet := Assets.texture(part["sheet"])

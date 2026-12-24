@@ -63,8 +63,8 @@ These write into `build/` and `assets/`, which are ignored by git. Then open thi
 | --- | --- |
 | arrow keys / W A S D, or the left stick | move the cursor, skate |
 | Enter / Space, or A | confirm, jump (a demonstration is skipped with Enter or A) |
-| Shift, or X | boost |
-| C or Z, or the right shoulder button | spray (near a graffiti spot) |
+| Shift, or the right trigger or X | boost |
+| C or Z, or the left trigger or the right shoulder button | spray (near a graffiti spot), or turn the camera behind the skater |
 | Escape / Backspace, or B | back |
 | Escape / P, or Start | pause a mission: the map of the district, the keys (HELP & OPTIONS), back to the garage |
 | Q / E, R / F, right stick, right mouse button | turn the camera in a stage |

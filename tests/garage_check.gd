@@ -143,6 +143,48 @@ func _songs() -> void:
 	_expect("and back to its stop", [_garage._mode, _garage._stop, _garage._songs], [_garage.MAIN, _garage.TUNES, null])
 
 
+func _paints() -> void:
+	await _open(func(game: Progress) -> void:
+		game.done[1] = true
+		for number in [0x25 + 1, 0x25 + 12, 0x4A + 34]:
+			game.graffiti[number] = true
+		game.sprayed[0x25] = true)
+	await _to_stop(_garage.GRAFFITI)
+	var page: GarageGraffiti = _garage._paints
+	await _shot("paints_start")
+	_press("confirm")
+	for step in [["down", 1], ["down", 2], ["down", 2], ["up", 1]]:
+		_press(step[0])
+		_expect("the size", [page.state, page.row], [GarageGraffiti.SIZE, step[1]])
+	await _shot("paints_size")
+	_press("confirm")
+	for step in [["up", 0], ["left", 0], ["right", 1], ["down", 11], ["right", 12], ["down", 22], ["down", 32], ["down", 32], ["right", 33], ["right", 34], ["right", 34]]:
+		_press(step[0])
+		_expect("the mark after " + step[0], page.marks, [0, step[1], 0])
+	_press("confirm")
+	_expect("what was not found is not taken", Progress.game.chosen, [0, 0, 0])
+	for way in ["up", "up", "left", "left"]:
+		_press(way)
+	_press("confirm")
+	_expect("a found one is", [page.marks[1], Progress.game.chosen, Graffiti.picture(1) == Assets.texture(Assets.json("graffiti")["256x128"][12])], [12, [0, 12, 0], true])
+	await _shot("paints_picture")
+	Graffiti.used(1)
+	_expect("sprayed for the first time", [Progress.game.sprayed[0x25 + 12], Progress.game.sprayed[0x25 + 1]], [true, false])
+	await physics_frame
+	Input.action_press("right")
+	_press("right")
+	for wanted in [[14, 13], [1, 14], [2, 14], [1, 15]]:
+		await _ticks(wanted[0])
+		_expect("a held key repeats", page.marks[1], wanted[1])
+	Input.action_release("right")
+	_press("back")
+	_press("back")
+	_expect("back to the start", page.state, GarageGraffiti.START)
+	_press("back")
+	await _calm()
+	_expect("and back to its stop", [_garage._mode, _garage._stop, _garage._paints], [_garage.MAIN, _garage.GRAFFITI, null])
+
+
 func _written(page: GarageRecords) -> Array:
 	return page._letters.get_children().filter(func(line: Node) -> bool: return not line.is_queued_for_deletion() and line.tint != GarageRecords.SHADOW).map(func(line: Node) -> String: return line.text)
 
@@ -226,6 +268,7 @@ func _run() -> void:
 	await _lists()
 	await _records()
 	await _songs()
+	await _paints()
 	for who in [5, 3]:
 		await _open(func(game: Progress) -> void:
 			game.done[1] = true

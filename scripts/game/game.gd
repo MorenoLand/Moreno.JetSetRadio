@@ -141,6 +141,7 @@ func _register_input() -> void:
 	var axes := {
 		"left": [[JOY_AXIS_LEFT_X, -1.0]], "right": [[JOY_AXIS_LEFT_X, 1.0]],
 		"up": [[JOY_AXIS_LEFT_Y, -1.0]], "down": [[JOY_AXIS_LEFT_Y, 1.0]],
+		"boost": [[JOY_AXIS_TRIGGER_RIGHT, 1.0]], "spray": [[JOY_AXIS_TRIGGER_LEFT, 1.0]],
 		"look_left": [[JOY_AXIS_RIGHT_X, -1.0]], "look_right": [[JOY_AXIS_RIGHT_X, 1.0]],
 		"look_up": [[JOY_AXIS_RIGHT_Y, -1.0]], "look_down": [[JOY_AXIS_RIGHT_Y, 1.0]],
 	}

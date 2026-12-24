@@ -216,16 +216,25 @@ static func foe_stream(id: int) -> AudioStream:
 	var file := _foe_file(id)
 	if main == null or file == "":
 		return null
-	var key := "%s on" % file if goes_on(id) else file
+	return _on(file, {} if id < 0 else _banked_as(_foe_bank(id >> 16), id & 0xFFFF)) if goes_on(id) else main._stream("audio/" + file)
+
+
+## The stream of a sound of a bank that turns round until it is ended.
+static func going_on(member: int, number: int) -> AudioStream:
+	var file := of_bank(member, number)
+	return _on(file, _banked_as(member, number)) if main and file != "" else null
+
+
+static func _on(file: String, item: Dictionary) -> AudioStream:
+	var key := "%s on" % file
 	if not main._cache.has(key):
 		var made := main._stream("audio/" + file)
-		if made and goes_on(id):
+		if made:
 			made = made.duplicate()
 			if made is AudioStreamWAV:
-				var turns: Array = _banked_as(_foe_bank(id >> 16), id & 0xFFFF)["loop"]
 				made.loop_mode = AudioStreamWAV.LOOP_FORWARD
-				made.loop_begin = int(turns[0])
-				made.loop_end = int(turns[1])
+				made.loop_begin = int(item["loop"][0])
+				made.loop_end = int(item["loop"][1])
 			else:
 				made.loop = true
 		main._cache[key] = made

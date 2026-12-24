@@ -122,6 +122,7 @@ func start(index: int) -> void:
 		sp["by"] = self
 		_skater.anim.spray(_skater.spray_motion(sp["first"]))
 		var front: Array = sp["data"]["front"]
+		Graffiti.used(Graffiti.SMALL)
 		sprayed = {"at": sp["first"], "front": Vector3(front[0], front[1], front[2])}
 		if _skater.goals:
 			_skater.goals.spray(_skater.global_position)
@@ -311,6 +312,7 @@ func _next_step(sp: Dictionary) -> void:
 	# FUN_004E4440 case 0: the spot is done, there is no can for the next point, or the skater goes to it
 	if int(sp["next"]) >= (sp["data"]["points"] as Array).size():
 		_spots.finish(sp)
+		Graffiti.used(sp["size"])
 		finished.emit()
 		if _skater.goals:
 			_skater.goals.done(Goals.TAG, _skater.global_position)
