@@ -102,10 +102,12 @@ static func _depth(from: Vector3, to: Vector3, radius: float, p: Vector3, q: Vec
 		var pair := Geometry3D.get_closest_points_between_segments(from, to, edge[0], edge[1])
 		gap = minf(gap, pair[0].distance_to(pair[1]))
 	if not through:
-		if before < gap and _inside(on_plane(from, p, n), p, q, r, n):
-			gap = before
-		if absf(after) < gap and _inside(on_plane(to, p, n), p, q, r, n):
-			gap = absf(after)
+		# not the distance from the plane, but from the point put on it: in 32 bits they are not the same
+		for at: Vector3 in [from, to]:
+			var under := on_plane(at, p, n)
+			var away := at.distance_to(under)
+			if away < gap and _inside(under, p, q, r, n):
+				gap = away
 	return single(radius - gap)
 
 
