@@ -81,6 +81,7 @@ var _pause: Pause
 var _pause_from := PAUSE_AGAIN        # the tick from which the game can be paused again
 var _put_away: Array = []              # and is not drawn (FUN_00493AB0, FUN_004BC5C0)
 var _car_templates := {}           # vehicle type -> the mesh instance of the stage file that is copied per parked car
+var _lamp_templates := {}              # vehicle type -> its two lamps, for those that flash them
 var _traffic_templates := {}       # vehicle type -> the mesh instance of the stage file that is copied per car
 var _traffic: Array = []           # driving vehicles: {node, route, frame, speed, end, box, now, was}
 var _traffic_solids := {}          # type -> the solids of its hull
@@ -365,6 +366,12 @@ func _collect_stage(node: Node) -> void:
 		elif n is MeshInstance3D and str(n.name).begins_with("traffic_"):
 			n.visible = false
 			_traffic_templates[int(str(n.name).substr(8))] = n
+		elif n is MeshInstance3D and str(n.name).begins_with("lamp_"):
+			n.visible = false
+			_lamp_templates.get_or_add(int(str(n.name).get_slice("_", 1)), []).append(n)
+		elif n is MeshInstance3D and n.name == "train":
+			n.visible = false
+			_traffic_templates[TRAIN] = n
 		elif n is MeshInstance3D and str(n.name).begins_with("car_"):
 			n.visible = false
 			_car_templates[int(str(n.name).substr(4))] = n
@@ -627,6 +634,7 @@ func _load_mission() -> void:
 	elif int(_mission.rules["type"]) == Mission.LESSON:
 		_skater.goals = Goals.new(_placed()["goals"])
 	add_child(_police)
+	Vehicle.forget()
 	if _mission.replays(true):
 		_replay = Replay.new(self, [_world, data.get("zones"), _sign] + _sky)
 	_police.stage = str(data.get("stage_id", "1"))
@@ -662,7 +670,13 @@ func _mission_event(kind: int, values: Array, number: int) -> void:
 	if kind == Mission.MESSAGE and int(values[2]) == Mission.ENGLISH:
 		_hud_view.say(int(values[0]), values[1])
 	elif kind == Mission.TRAFFIC:
-		_drive(values)
+		_drive(values, number)
+	elif kind == Mission.TRAINS:
+		# FUN_00439A20
+		_drive([TRAFFIC_GONE, TRAIN, "train_%d" % int(values[0]), 0, int(values[2])], -1 - int(values[0]))
+	elif kind == Mission.TRAFFIC_GOES:
+		for car in _traffic.filter(func(one: Dictionary) -> bool: return int(one["event"]) == int(values[0])):
+			_leaves(car)
 	elif kind == Mission.RIVAL:
 		_bring_rival(int(values[0]), int(values[1]))
 	elif kind == Mission.RIVALS_GO:
@@ -705,9 +719,8 @@ func _mission_event(kind: int, values: Array, number: int) -> void:
 	elif kind == Mission.PRACTICE_OVER:
 		_practice = null
 	elif kind == Mission.NO_TRAFFIC:
-		for car in _traffic:
-			(car["node"] as Node3D).queue_free()
-		_traffic.clear()
+		for car in _traffic.filter(func(one: Dictionary) -> bool: return int(one["event"]) >= 0):
+			_leaves(car)
 	if Skater.trace:
 		print("mission event ", kind, " ", values)
 
@@ -1073,14 +1086,21 @@ func _load_cars() -> void:
 # route, type, route, start in ten thousandths, percent of a frame a tick]. Each has the hull of its type, and behind it a box in which a
 # skater can hang on.
 const TRAFFIC_LOOPS := 0
+const TRAFFIC_GONE := 2
+const TRAIN := -1                      # the type of the two trains of FUN_00411170
+const TRAIN_SOUND := 0xC
+const TRAIN_PASSES := 0x2B
 const TRAFFIC_STOPS := 1
 const TRAFFIC_NEAR := 110.0 * 110.0
 
 
-func _drive(values: Array) -> void:
+func _drive(values: Array, number: int) -> void:
+	if _traffic.any(func(car: Dictionary) -> bool: return int(car["event"]) == number):
+		return
 	var kind := int(values[1])
-	var route: Dictionary = Assets.json("stages")[str(data.get("stage_id", "1"))]["traffic"]["paths"][str(int(values[2]))]
-	var made: Dictionary = Assets.json("props/stage" + str(data.get("stage_id", "1")))["vehicles"][kind]
+	var route: Dictionary = Assets.json("stages")[str(data.get("stage_id", "1"))]["traffic"]["paths"][str(values[2]) if kind == TRAIN else str(int(values[2]))]
+	var known: Dictionary = Assets.json("props/stage" + str(data.get("stage_id", "1")))
+	var made: Dictionary = known["train"] if kind == TRAIN else known["vehicles"][kind]
 	var node := Node3D.new()
 	if _traffic_templates.has(kind):
 		node = (_traffic_templates[kind] as MeshInstance3D).duplicate()
@@ -1092,12 +1112,25 @@ func _drive(values: Array) -> void:
 	StageProps.stand(node, _traffic_solids[kind], "traffic %d" % kind)
 	var frame := float(values[3]) * 0.0001 * float(route["frames"])
 	var at := _route_at(route, frame)
-	var car := {"node": node, "route": route, "frame": frame, "speed": float(values[4]) * 0.01, "end": int(values[0]) % 3, "box": made["box"], "now": at, "was": at, "hull": {"now": at, "was": at}}
+	var car := {"node": node, "route": route, "frame": frame, "speed": float(values[4]) * 0.01, "end": int(values[0]) % 3, "box": made.get("box", []), "kind": kind, "event": number, "horn": int(made.get("horn", -1)), "touch": Vehicle.new(kind, made["touch"]), "now": at, "was": at, "hull": {"now": at, "was": at}}
 	node.global_transform = at
 	for body in node.get_children():
 		if body is StaticBody3D:
 			body.set_meta("mover", car["hull"])
+	for lamp: MeshInstance3D in _lamp_templates.get(kind, []):
+		var copy: MeshInstance3D = lamp.duplicate()
+		copy.visible = true
+		copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		copy.position = lamp.position
+		node.add_child(copy)
+		car["touch"].lamps.append(copy)
+	car["touch"].moves(at, at)
+	car["touch"].flare()
 	_traffic.append(car)
+	_police.driving.append(car["touch"])
+	_police.voices.brought[Sound.OWN] = true
+	if kind == TRAIN:
+		_police.voices.say(car["touch"], Sound.OWN << 16 | TRAIN_SOUND)
 
 
 func _route_at(route: Dictionary, frame: float) -> Transform3D:
@@ -1141,9 +1174,10 @@ func _update_traffic() -> void:
 			elif int(car["end"]) == TRAFFIC_STOPS:
 				car["frame"] = last
 			else:
-				(car["node"] as Node3D).queue_free()
-				_traffic.erase(car)
+				_leaves(car)
 				continue
+		car["touch"].moves(car["now"], car["was"])
+		_sounds_of(car, last)
 		# the car is drawn and its box stands where it was at the start of the tick, its hull already where it goes
 		var hull: Dictionary = car["hull"]
 		hull["was"] = hull["now"]
@@ -1153,6 +1187,29 @@ func _update_traffic() -> void:
 			if body is StaticBody3D:
 				(body as StaticBody3D).global_transform = hull["now"]
 	_skater.held = _car_ahead(_skater.hold_point()) if _skater.mode == Skater.MODE_GROUND else {}
+
+
+func _leaves(car: Dictionary) -> void:
+	(car["node"] as Node3D).queue_free()
+	_traffic.erase(car)
+	_police.driving.erase(car["touch"])
+
+
+func _sounds_of(car: Dictionary, last: float) -> void:
+	var voices := _police.voices
+	var touch: Vehicle = car["touch"]
+	var here := _skater.global_position
+	if int(car["kind"]) == TRAIN:
+		# FUN_00410D50: it is heard once more where it will be a second later, near its end
+		var later := _route_at(car["route"], float(car["frame"]) + Vehicle.PASSES).origin
+		if float(car["frame"]) + Vehicle.PASSES >= last or later.distance_squared_to(here) >= Vehicle.PASSES_NEAR:
+			car["passes"] = false
+		elif not car.get("passes", false):
+			car["passes"] = true
+			_group_sound(0x10, TRAIN_PASSES)
+	elif int(car["horn"]) >= 0 and touch.honks(here, voices.speaks(touch)):
+		voices.say(touch, Sound.OWN << 16 | int(car["horn"]))
+	touch.flare()
 
 
 func _car_ahead(point: Vector3) -> Dictionary:

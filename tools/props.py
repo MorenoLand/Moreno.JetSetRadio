@@ -42,6 +42,7 @@ import collision
 import layout
 import motion
 import ninja
+import traffic
 
 HULLS = {"1": 0x82D7EA28, "2": 0x82D816B0, "3": 0x82CCFCD0, "5": 0x82C9E7F8, "6": 0x82C93838}
 # addresses in the executable: the zone list of the stage, its table of neighbours, and the sizes of the groups of blocks
@@ -54,6 +55,9 @@ DOORS = {"1": (0x8276D8, 4), "2": (0x834CD8, 14), "3": (0x848058, 4), "5": (0, 0
 CAR_HULLS = {"1": (0x8F85B0, 18), "2": (0x8FA23C, 1), "3": (0x8456C0, 10), "5": (0x812338, 18), "6": (0x806BA0, 18)}
 # The driving vehicles: how many types, the table of their hulls and the one of the boxes behind them (FUN_0042A2D0)
 VEHICLES = {"1": (9, 0x8F6C24, 0x8F7404), "2": (4, 0, 0), "3": (12, 0x8454F8, 0x845558), "5": (16, 0x812158, 0x8121D8), "6": (0, 0, 0)}
+# What hits the skater (FUN_0049D750) and which of its sounds is the horn; the numbers of stage 5 are never written, so they are 0
+TOUCHES = {"1": (9, 0x8F6D44), "2": (2, 0x8FB088), "3": (12, 0x845528), "5": (16, 0x812198), "6": (0, 0)}
+HORNS = {"1": (2, 0, 1, 0, 0, 0, 0, 2, 1), "2": (1, 1, 1, 1), "3": (0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2), "5": (0,) * 16, "6": ()}
 RANDOM = [600, 800, 1000]
 THROW_A = {"do": "throw", "gain": 1.0, "up": 0.5, "spin": RANDOM, "random": True, "bounce": "kick", "ticks": 60}
 THROW_B = {"do": "throw", "gain": 0.6, "up": 0.5, "spin": RANDOM, "random": True, "bounce": "flat", "ticks": 30}
@@ -215,7 +219,7 @@ class Stage(Shapes):
     """The prop tables of one stage, read from its archive and the two executables."""
 
     def __init__(self, stage, game, exe):
-        self.stage = stage
+        self.stage, self.game = stage, game
         name, member = layout.STAGE_ARCHIVES[stage]
         super().__init__(afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", name)).read(member), layout.BLOB_BASE)
         self.image = open(os.path.join(exe, "image.bin"), "rb").read()
@@ -240,8 +244,31 @@ class Stage(Shapes):
         count, hulls, boxes = VEHICLES[self.stage]
         hulls = self.program_words(hulls, count) if hulls else [0] * count
         boxes = self.program_words(boxes, count) if boxes else [0] * count
-        return [{"hull": self.shapes(hull) if hull else [], "box": [round(v, 4) for v in self.words(box, "39f")] if box else []}
-                for hull, box in zip(hulls, boxes)]
+        known, touches = TOUCHES[self.stage]
+        touches = list(self.program_words(touches, known) if known else ()) + [0] * (count - known)
+        return [{"hull": self.shapes(hull) if hull else [], "box": [round(v, 4) for v in self.words(box, "39f")] if box else [],
+                 "touch": self.shapes(touch) if touch else [], "horn": horn}
+                for hull, box, touch, horn in zip(hulls, boxes, touches, HORNS[self.stage])]
+
+    def train(self):
+        """The solids and the touch boxes of the carriages, in line as the motion has them."""
+        if self.stage not in traffic.TRAINS:
+            return {}
+        line = traffic.read(self.image, self.game, self.stage)["paths"]["train_0"]["line"]
+
+        def strung(address):
+            out = []
+            parts = [address]
+            following = self.words(address + 0x3C, "I")[0]
+            while following:
+                parts.append(following)
+                following = self.words(following + 0x40, "I")[0]
+            for part, at in zip(parts, line):
+                self._shape(part, layout.matrix((0.0, 0.0, at), (0, 0, 0)), out)
+            return out
+
+        hull, touch = traffic.TRAINS[self.stage][3:]
+        return {"hull": strung(hull), "touch": strung(touch)}
 
     def motion(self, name, nodes):
         """A motion by its address, or by the variable of the program that points to it, baked to one key per frame."""
@@ -318,7 +345,7 @@ def export(game, exe, out_dir, stage):
     os.makedirs(os.path.join(out_dir, "props"), exist_ok=True)
     with open(os.path.join(out_dir, "props", "stage%s.json" % stage), "w") as f:
         json.dump({"types": {str(k): v for k, v in sorted(kinds.items())}, "places": places, "zones": zones, "near": near,
-                   "groups": list(ZONES[stage][2]), "doors": s.doors(), "cars": s.car_hulls(), "vehicles": s.vehicles()}, f,
+                   "groups": list(ZONES[stage][2]), "doors": s.doors(), "cars": s.car_hulls(), "vehicles": s.vehicles(), "train": s.train()}, f,
                   separators=(",", ":"))
     return len(places), len(kinds), sum(1 for h in held if h >= 0)
 

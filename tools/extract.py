@@ -303,6 +303,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
                 vehicles += 1
     # the vehicle types of the moving traffic (tools/traffic.py): one template each, copied by the game per car
     traffic_groups = {}
+    lamps = {}
     if stem in traffic.TABLES:
         models_at, lists_at, kinds, _ = traffic.TABLES[stem]
         image = bindings.image
@@ -312,8 +313,22 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
             header = struct.unpack_from(">I", image, lists_at + 4 * kind - 0x82000000)[0]
             if model in objs:
                 traffic_groups[kind] = {}
+                parts = ninja.tree_nodes(objs, model)
+                sides = [o for o, parent in parts if parent == model]
+                # the fifth and the sixth part of a car that has them grow when it sounds its horn (FUN_00429C30)
+                flares = sides[4:6] if len(sides) > 5 else []
                 instances.append((model, None, bindings.header(header) if header else None, False,
-                                  traffic_groups[kind], None))
+                                  traffic_groups[kind], {o.addr for o, _ in parts} - {o.addr for o in flares}))
+                for n, flare in enumerate(flares):
+                    lamps[kind, n] = (tuple(flare.pos), {})
+                    instances.append((model, None, bindings.header(header) if header else None, False, lamps[kind, n][1], {flare.addr}))
+    train_group = {}
+    if stem in traffic.TRAINS:
+        tree, header, *_ = traffic.TRAINS[stem]
+        tree = 0x8C000000 | (tree & 0x01FFFFFF)
+        line = traffic.read(bindings.image, game, stem)["paths"]["train_0"]["line"]
+        for (o, _), at in zip(ninja.tree_nodes(objs, tree), line):
+            instances.append((tree, _shift(at - o.pos[2]), header, False, train_group, {o.addr}))
     for r in ninja.find_roots(objs):
         if r not in placed_roots:
             instances.append((r, None, None, bool(placements), None, None))
@@ -432,6 +447,12 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
         builder.add_node(name, mesh=builder.mesh(name, prims_for(groups)))
     for kind, groups in traffic_groups.items():
         builder.add_node("traffic_%d" % kind, mesh=builder.mesh("traffic_%d" % kind, prims_for(groups)))
+    for (kind, n), (at, groups) in lamps.items():
+        for g in groups.values():
+            g["positions"] = [tuple(p[k] - at[k] for k in range(3)) for p in g["positions"]]
+        builder.add_node("lamp_%d_%d" % (kind, n), mesh=builder.mesh("lamp_%d_%d" % (kind, n), prims_for(groups)), translation=at)
+    if train_group:
+        builder.add_node("train", mesh=builder.mesh("train", prims_for(train_group)))
     for kind, groups in car_groups.items():
         builder.add_node("car_%d" % kind, mesh=builder.mesh("car_%d" % kind, prims_for(groups)))
     if placements:
@@ -553,6 +574,11 @@ def export_cast(bindings, pictures, game, out_dir, stem):
                     out.append(("people", "models/stage%s_people.glb" % stem, tris, n))
                 break
     return out
+
+
+def _shift(z):
+    """The matrix that moves along z."""
+    return [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, z], [0.0, 0.0, 0.0, 1.0]]
 
 
 def _color(word, diffuse, textured, use_alpha):

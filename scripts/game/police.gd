@@ -33,6 +33,7 @@ var squads: Array[Squad] = []
 var posts: Array[Post] = []
 var charges: Array[Charges] = []
 var heard: Array[Vector3] = []         # where something blew up a tick ago (0xDD7840)
+var driving: Array[Vehicle] = []        # the traffic
 var cars: Array[Interceptor] = []
 var air: Array[Helicopter] = []
 var officers: Array = []               # everybody who can touch the player: Officer or Guard
@@ -176,7 +177,8 @@ func tick(district: int) -> void:
 				zones = graph
 				break
 	box = zones.box_of(here) if zones else -1
-	if squads.is_empty() and posts.is_empty() and cars.is_empty() and air.is_empty() and charges.is_empty() and _missiles.is_empty() and _waves.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty() and _pieces.is_empty() and _rounds.is_empty():
+	if squads.is_empty() and posts.is_empty() and cars.is_empty() and air.is_empty() and charges.is_empty() and _missiles.is_empty() and _waves.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty() and _pieces.is_empty() and _rounds.is_empty() \
+			and not driving.any(func(v: Vehicle) -> bool: return v.near(here)):
 		voices.tick()
 		return
 	if trail.is_empty():
@@ -462,7 +464,7 @@ func _gas_tick() -> void:
 func _strike() -> void:
 	# FUN_0051B8A0 and FUN_004999F0: the bodies of those who stand, walk or leap touch the player, and the fist of a stretched arm
 	var parts: Array = []
-	for car: Node3D in cars + posts.filter(func(p: Post) -> bool: return p is Tank):
+	for car: Object in cars + posts.filter(func(p: Post) -> bool: return p is Tank) + driving.filter(func(v: Vehicle) -> bool: return v.near(_player.global_position)):
 		# FUN_004FCAA0: a car throws whoever it touches (code 5)
 		for ball in balls:
 			if car.meets(ball["now"], float(ball["radius"])) == Vector3.INF or not _player.struck.is_empty() and _player.struck.get("code", 0) != 5:

@@ -35,6 +35,8 @@ its film and songs, and the leaderboards.
 `end_check.gd` ends missions in loaded stages, won and lost: the place of the pose, the title, the count of the bonuses, what is offered
 and where it leads; also the ranks and the tunes. `-- --shots=FOLDER` saves pictures here too.
 
+`traffic_check.gd` stands in the way of a car and of a train, and looks at the horn, the lamps, the fall and the end of their way.
+
 `replay_check.gd` has the last three seconds shown once more and looks for the old places in their order.
 
 `practice_check.gd` makes every move of the practice in its order, and plays the first one in the stage.
