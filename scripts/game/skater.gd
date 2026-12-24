@@ -185,6 +185,7 @@ var _anchor_normal := Vector3.ZERO  # +0x154
 var _ride_left := 0                 # +0xF0 on a wall: ticks of riding left
 var _ride_normal := Vector3.ZERO    # the wall that is ridden, facing out
 var _air_motion := 0                # +0x200
+var _bumped_wall := false           # a glancing hit at a wall has taken the tick
 var _tired := 0                     # +0x5D4: ticks the skater is slowed for after a hit
 var _crash_motion := 0
 var _rail_side := false              # +0x1E0: which side of its heading the rail was when the skater came onto it
@@ -565,9 +566,9 @@ func _air_hit(code: int) -> void:
 	match code:
 		2, 3:
 			speed *= _sf(0xC8)
-			_tired = anim.frames_of(93 if code == 2 else 94)
-			motion_goal = 93 if code == 2 else 94
-			_skid_latch = true
+			var motion := 93 if code == 2 else 94
+			_tired = anim.frames_of(motion)
+			anim.overlay(int(anim.definition(motion)["anim"]), _tired)
 		4, 6:
 			speed *= -_sf(0xCC) if code == 4 else _sf(0xCC)
 			motion_goal = 92
@@ -972,9 +973,13 @@ func _ground_tick(press: bool) -> void:
 	# FUN_004ED060: every state first takes the step the tick before has prepared, and leaves the rest when that ends the state.
 	# FUN_004EEA60: a press of the jump button takes off, anything else is the movement of FUN_004EDFF0
 	# On its first tick (+0x90) nothing is ready yet
+	_bumped_wall = false
 	if seen:
 		_ground_move(false)
 	if mode != MODE_GROUND or _struck():
+		return
+	if _bumped_wall:
+		_boost_count(true, _stick_mag, pad.boost_held())
 		return
 	_ground_ticks += 1
 	if holders > 2:
@@ -1208,14 +1213,11 @@ func _wall_reaction(met: Array, moved: Vector3) -> void:
 
 
 func _bump(motion: int) -> void:
-	# FUN_004EDB20 and FUN_004EDBE0: a glancing hit at speed takes half of it, and tires the skater for as long
-	# as the motion plays
+	# FUN_004EDB20 and FUN_004EDBE0: a glancing hit at speed takes half of it and ends the tick. The motion of it is laid over the others
 	speed *= _sf(0xB0)
+	_bumped_wall = true
 	_combo_over(false)
-	motion_goal = motion
-	_skid_latch = true
-	_braking = false
-	_tired = anim.frames_of(motion)
+	anim.overlay(int(anim.definition(motion)["anim"]), anim.frames_of(motion))
 	_hits(3)
 
 
@@ -2080,8 +2082,8 @@ func _accelerate(aim: float, mag: float) -> void:
 
 func _boost_press(mag: float) -> void:
 	# FUN_004EEA60: a push on the boost button with the stick all the way over starts a burst, unless the last
-	# one is still cooling down (the zones where the boost is off are not carried)
-	if pad.boost_pressed() and mag > STICK_FULL and not anim.mirror and _burst_cool == 0 and not _trick_zone():
+	# one is still cooling down. On stairs there is none
+	if pad.boost_pressed() and mag > STICK_FULL and not anim.mirror and _burst_cool == 0 and not STAIR_TYPES.has(_surface):
 		_burst = BURST_FRAMES
 		_burst_cool = BURST_FRAMES
 		move = Practice.DASH
