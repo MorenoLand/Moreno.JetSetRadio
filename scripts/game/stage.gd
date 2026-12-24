@@ -239,6 +239,7 @@ func _ready() -> void:
 	_police.spots = _spots
 	_police.dropped.connect(_drop_item)
 	_tagger = Tagger.new(_skater, _spots)
+	_tagger.camera.others = _police.places
 	_tagger.heard.connect(_sfx)
 	_tagger.heard.connect(func(sound: String) -> void:
 		if _practice and sound == Sound.TAG_SMALL:
@@ -1546,6 +1547,8 @@ func _physics_process(delta: float) -> void:
 		_arena.tick(false)
 	if not _tagger.tag.is_empty():
 		_tagger.tick()
+		if _tagger.tag.is_empty():
+			_chase.snap()
 		_tricks.tick()
 		_update_traffic()
 		_skater.animate()
@@ -1640,6 +1643,19 @@ func _update_camera(delta: float) -> void:
 		for sky in _sky:
 			sky.global_position = _camera.global_position
 		return
+	if not _tagger.tag.is_empty():
+		var view := _tagger.camera
+		var sprayed: Dictionary = _spots.list[_tagger.tag["spot"]]
+		view.tick(sprayed, _skater)
+		view.watch(sprayed, _skater.global_position)
+		_camera.position = view.eye
+		if view.eye.distance_to(view.look) > 0.001:
+			_camera.look_at(view.look)
+		_camera.rotate_object_local(Vector3.BACK, -view.roll)
+		_camera.fov = Assets.vertical_fov(view.fov)
+		for sky in _sky:
+			sky.global_position = _camera.global_position
+		return
 	var swing := Input.get_vector("look_left", "look_right", "look_down", "look_up").x * (-1.0 if Settings.on(Settings.INVERT_X) else 1.0)
 	_chase.tick(-swing * 2.2 * delta if absf(swing) > 0.01 else 0.0)
 	_camera.position = _chase.eye_shown
@@ -1691,14 +1707,7 @@ func _path_camera() -> void:
 
 
 func _path_vector(channel: String) -> Vector3:
-	var keys: Array = _path[channel]
-	var n := 0
-	while n + 1 < keys.size() and float(keys[n + 1][0]) <= _path_frame:
-		n += 1
-	var value := func(key: Array) -> Vector3: return Vector3(key[1], key[2], key[3]) if key.size() > 2 else Vector3(key[1], 0.0, 0.0)
-	if n + 1 >= keys.size() or float(keys[n][0]) >= _path_frame:
-		return value.call(keys[n])
-	return value.call(keys[n]).lerp(value.call(keys[n + 1]), (_path_frame - float(keys[n][0])) / (float(keys[n + 1][0]) - float(keys[n][0])))
+	return SprayCamera.at_frame(_path[channel], _path_frame)
 
 
 func debug_changed() -> void:

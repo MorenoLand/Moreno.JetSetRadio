@@ -118,9 +118,7 @@ def cameras(character):
     at = blob.u32(blob.u32(blob.base + 8) + 0x88)
     while blob.u32(at + 4 * len(out)):
         c = motion.read_camera(blob, blob.u32(blob.u32(at + 4 * len(out)) + 4))
-        out.append({"frames": c.frames, "position": [[f] + [round(x, 4) for x in v] for f, v in c.position],
-                    "target": [[f] + [round(x, 4) for x in v] for f, v in c.target],
-                    "roll": [[f, round(a * TURN, 6)] for f, a in c.roll], "fov": [[f, round(a * TURN, 6)] for f, a in c.fov]})
+        out.append(motion.camera_keys(c))
     return out
 
 

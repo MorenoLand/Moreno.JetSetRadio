@@ -58,6 +58,7 @@ func move(sp: Dictionary, frame: Transform3D, open: bool) -> void:
 	# FUN_004A6DA0
 	var sd: Dictionary = sp["data"]
 	sp["open"] = open and not sp["tagged"]
+	sp["carried"] = frame
 	sp["sides"] = sd["volume"].map(func(v: Array) -> Plane: return Plane((frame.basis * Vector3(v[3], v[4], v[5])).normalized(), frame * Vector3(v[0], v[1], v[2])))
 	var points: Array = sp.get_or_add("points", sd["points"])
 	sd["points"] = points.map(func(p: Array) -> Array:

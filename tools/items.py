@@ -117,6 +117,7 @@ def export(game, out_dir):
 SKATES = {"heavy": (0x8C8E9A14, 0x8C8EB8E8), "star": (0x8C8E3878, 0x8C8EB990), "hiss": (0x8C8EA058, 0x8C8EC9F0), "ring": (0x8C8E44E4, 0x8C8EF8F4),
           "sparks": (0x8C8E6E14, 0x8C8EB500), "dust": (0x8C8E17D8, 0x8C8EAD08), "sign0": (0x8C8E66C4, None), "sign1": (0x8C8E649C, None), "sign2": (0x8C8E6274, None),
           "shock0": (0x8C8E5A04, None), "shock1": (0x8C8E5ABC, None)}
+SPRAY_VIEWS = (0x8C8FA0C0, 17)                   # the camera motions of the spraying (0x901160), about the skater in the turn of the spot
 SHOCKS = range(0x14, 0x1C)                       # the lists of pictures the current goes through, one picture each
 
 
@@ -148,6 +149,9 @@ def skates(game, out_dir):
         out[name] = m.frames if m else 0
     name, address, move = MOVING[2]                  # the cloud of a can has a model of its own
     out[name] = motion.read(blob, move, len(ninja.tree_nodes(objs, address))).frames
+    table, count = SPRAY_VIEWS
+    with open(os.path.join(out_dir, "spray_views.json"), "w") as f:
+        json.dump([motion.camera_keys(motion.read_camera(blob, blob.u32(blob.u32(table + 4 * i) + 4))) for i in range(count)], f, separators=(",", ":"))
     with open(os.path.join(out_dir, "skates.json"), "w") as f:
         json.dump(out, f)
     return out

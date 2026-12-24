@@ -11,7 +11,7 @@ func _initialize() -> void:
 
 func _expect(what: String, got: Variant, wanted: Variant) -> void:
 	_failed += 0 if str(got) == str(wanted) else 1
-	print("%s %s: %s%s" % ["ok  " if str(got) == str(wanted) else "FAIL", what, got, "" if str(got) == str(wanted) else " instead of %s" % wanted])
+	print("%s %s: %s%s" % ["ok  " if str(got) == str(wanted) else "FAIL", what, got, "" if str(got) == str(wanted) else " instead of %s" % str(wanted)])
 
 
 func _run() -> void:

@@ -7,16 +7,19 @@ of pointers to the spots of the district. The missions name a spot by its distri
 
     +0x000  u32   size class: 1 (a small spot: no points, no strokes), 2 (a square one, three points) or 3 (a wide one, seven)
     +0x004  f32 x3  position
+    +0x010  i32 x3  how it is turned, 65536 to the circle
     +0x01C  f32 x3  scale (1, 1, 1)
     +0x034  f32 x3  the front vector: out of the wall, the way the skater does not face
     +0x040  f32 x3  where the marker of the spot turns
     +0x04C  f32 x3  the scale of the marker
     +0x058  f32 x3 x6  a point on each of the six sides of the spot's volume (the skater tags from inside it)
     +0x0A0  f32 x3 x6  the normals of those sides, pointing outwards
-    +0x0E8  u32   bit mask of the pictures that may be drawn here
+    +0x0E8  u32   bit mask of the camera motions (tools/items.py) the spraying may be shown with; each step takes one
     +0x0EC  ptr   array of 0x20 byte records, `count` at +0x0F0: where the skater stands, one record after the other, while
                   the picture is sprayed (the first three floats are the position)
-    +0x0F4  ptr   array of 0xB0 byte records, `count` at +0x0F8 (the strokes)
+    +0x0F4  ptr   array of 0xB0 byte records, `count` at +0x0F8: cameras that show who comes near. A volume like that of the spot
+                  (points at +0x00, normals at +0x48), the eye at +0x90, the angle of view at +0xA8 and at +0xAC the seconds it
+                  takes from the one who stands in the volume back to the skater
     +0x0FC  ptr   object tree: the frame of the spot and the triangles the picture is drawn on
     +0x100  ptr   the paint: a tree of `{list, child, sibling}` beside the object tree. Its lists have a word for each vertex of the
                   object, `step << 16 | paint`: a vertex is clear before that much of that step is sprayed and covered 32 later
@@ -67,9 +70,14 @@ def read(blob, objs, off, district, number):
     f = lambda o: struct.unpack_from(">f", d, o)[0]
     level = struct.unpack_from(">I", d, off)[0]
     a, c1, b, c2, tree = struct.unpack_from(">5I", d, off + 0xEC)
+    turned = layout.matrix((0.0, 0.0, 0.0), struct.unpack_from(">3i", d, off + 0x10), [f(off + 0x1C + 4 * k) for k in range(3)])
     spot = {"district": district, "number": number, "level": level, "pos": [f(off + 4 + 4 * k) for k in range(3)], "mask": struct.unpack_from(">I", d, off + 0xE8)[0],
             "points": [[f(a - blob.base + 0x20 * i + 4 * k) for k in range(3)] for i in range(c1)], "quad": [], "mark": [], "frame": [],
             "volume": [[f(off + at + 12 * k + 4 * j) for at in (0x58, 0xA0) for j in range(3)] for k in range(6)],
+            "turn": [[round(v, 5) for v in ninja.transform_point(turned, axis)] for axis in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))],
+            "watch": [{"volume": [[round(f(b - blob.base + 0xB0 * i + at + 12 * k + 4 * j), 4) for at in (0, 0x48) for j in range(3)] for k in range(6)],
+                       "eye": [round(f(b - blob.base + 0xB0 * i + 0x90 + 4 * k), 4) for k in range(3)], "fov": struct.unpack_from(">i", d, b - blob.base + 0xB0 * i + 0xA8)[0],
+                       "seconds": round(f(b - blob.base + 0xB0 * i + 0xAC), 4)} for i in range(c2)],
             "front": [f(off + 0x34 + 4 * j) for j in range(3)], "marker": [f(off + 0x40 + 4 * k) for k in range(6)]}
     nodes, prims = ninja.read_tree(blob, objs, tree)
     worlds = ninja.world_matrices(nodes)

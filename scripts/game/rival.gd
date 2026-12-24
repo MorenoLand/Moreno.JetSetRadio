@@ -97,7 +97,8 @@ func tick(player: Vector3, go := false) -> void:
 	if touched > 0 and tagger.tag.is_empty():
 		skater.pushed(touched)
 	touched = 0
-	if tagger.tag.is_empty():
+	var sprays := not tagger.tag.is_empty()
+	if not sprays:
 		skater.tick(_camera.yaw)
 		if race:
 			tagger.spray()
@@ -106,9 +107,11 @@ func tick(player: Vector3, go := false) -> void:
 	skater.animate()
 	skater.show_orientation()
 	_trails.tick()
-	if skater.pad.spray_pressed():
+	# the camera of the spraying leaves off behind the skater (FUN_004D1680)
+	if skater.pad.spray_pressed() or sprays and tagger.tag.is_empty():
 		_camera.snap()
-	_camera.tick()
+	if tagger.tag.is_empty():
+		_camera.tick()
 
 
 func _steer(player: Vector3, go: bool) -> void:

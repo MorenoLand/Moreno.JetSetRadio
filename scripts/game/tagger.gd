@@ -20,6 +20,7 @@ var cans := 0                          # spray cans carried (the game starts a m
 var score := 0
 var tag: Dictionary = {}               # the spot being sprayed
 var sprayed := {}                      # the small spot whose motion is playing: its place and the way it faces
+var camera := SprayCamera.new()
 var rivals: Array = []                 # the skaters with a piece on the back
 var view: GestureView                  # shows what is asked for
 var _skater: Skater
@@ -138,6 +139,7 @@ func start(index: int) -> void:
 	_skater.flat = Vector3.ZERO
 	_skater.speed = 0.0
 	_skater.velocity = Vector3.ZERO
+	camera.begin(sp, _skater.global_position)
 	_place_at_point()
 
 
@@ -149,6 +151,7 @@ func _place_at_point() -> void:
 	_skater.global_position = Vector3(pts[step][0], pts[step][1], pts[step][2])
 	_skater.heading = float(sp["face"])
 	_skater.rotation.y = _skater.heading
+	camera.step(sp)
 	tag["state"] = 0
 	tag["k"] = 0
 	tag["fast"] = 0

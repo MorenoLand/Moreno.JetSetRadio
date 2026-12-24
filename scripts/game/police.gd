@@ -271,6 +271,11 @@ func tick(district: int) -> void:
 	voices.tick()
 
 
+## Where everybody is that the camera of a large spot shows (FUN_004A7180).
+func places() -> Array:
+	return (officers + cars + air + posts + driving).filter(func(one: Object) -> bool: return one.get("hidden") != true).map(func(one: Object) -> Vector3: return one.get("at"))
+
+
 static func follow(kept: Array, now: Array, hull: Array) -> void:
 	for i in now.size():
 		if kept.size() <= i:

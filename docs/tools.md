@@ -243,6 +243,7 @@ skaters leave in the air and on the ground and the signs over their heads, with 
 ```
 python tools/items.py
 ```
+It also writes `spray_views.json`, the camera motions a large spot is sprayed with.
 
 ## sosb.py
 
@@ -293,7 +294,7 @@ python tools/arena.py                # assets/models/arena/<name>.glb and assets
 
 ## spots.py / graffiti.py
 
-`spots.py` finds the graffiti spots of the stages (their layout is in the header of the tool); `extract.py` writes them to
+`spots.py` finds the graffiti spots of the stages (their layout is in the header of the tool), with the cameras that watch them; `extract.py` writes them to
 `assets/stages.json` (`spots`: district, number, size class, position, the points the skater stands on while spraying, `quad` the triangles of the
 picture and `mark` those of the rivals' mark, each corner with place, texture coordinates, stroke, paint and object). `graffiti.py` writes the
 111 pictures of `E_GRF.AFS` and the five marks as PNG files and `assets/graffiti.json`. In a stage, the skater presses spray near a spot (`C`, `Z` or the

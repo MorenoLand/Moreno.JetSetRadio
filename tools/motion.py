@@ -36,6 +36,7 @@ Camera motions of the scenes are a different, plainer layout (`read_camera`):
 with 16-byte keys {frame, x, y, z} for position and target and 8-byte keys {frame, angle} for roll and view.
 """
 import bisect
+import math
 import struct
 
 
@@ -118,6 +119,14 @@ class Camera:
         self.target = target
         self.roll = roll              # [(frame, angle)]
         self.fov = fov
+
+
+def camera_keys(c):
+    """A camera motion as it is exported: the keys of each channel by frame, counted from the first, the angles in radians."""
+    turn = 2.0 * math.pi / 65536.0
+    flat = lambda keys: [[f - keys[0][0]] + [round(x, 4) for x in v] for f, v in keys]
+    angles = lambda keys: [[f - keys[0][0], round(a * turn, 6)] for f, a in keys]
+    return {"frames": c.frames, "position": flat(c.position), "target": flat(c.target), "roll": angles(c.roll), "fov": angles(c.fov)}
 
 
 def read_camera(blob, ptr):
