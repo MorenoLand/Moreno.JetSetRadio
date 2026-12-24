@@ -37,6 +37,9 @@ func _run() -> void:
 	await _streaks()
 	await _strokes()
 	await _boosts()
+	await _signs()
+	await _marks()
+	await _hits()
 	print("skate_check: ", "ok" if _failed == 0 else "%d failed" % _failed)
 	quit(0 if _failed == 0 else 1)
 
@@ -101,6 +104,78 @@ func _boosts() -> void:
 		if i == 4:
 			await _picture("boost")
 	_expect("two strips while it boosts", sizes, [[1, 0], [2, 2], [3, 2], [3, 2], [3, 2], [2, 2], [1, 0], [0, 0]])
+
+
+func _still() -> void:
+	var one: Skater = _stage._skater
+	one.global_position = _stands
+	one.speed = 0.0
+	one.anim.motion = 0
+	one.anim.marks = 0
+	one.show_orientation()
+	for i in 120:
+		_stage._trails.tick()
+
+
+func _signs() -> void:
+	# the picture that can be sprayed here grows over the head and goes away again
+	_still()
+	var effects: SkateEffects = _stage._trails
+	var sizes := []
+	for size in 3:
+		effects.sign_wanted = func() -> int: return size
+		for i in 14:
+			effects.tick()
+		sizes.append(effects._signs.map(func(m: SkateModel) -> bool: return m.visible))
+		await _picture("sign%d" % size)
+	_expect("one sign for each size", sizes, [[true, false, false], [false, true, false], [false, false, true]])
+	effects.sign_wanted = func() -> int: return -1
+	sizes = []
+	for i in 7:
+		effects.tick()
+		sizes.append(snappedf(effects._sign_size, 0.01))
+	_expect("which gets small again", sizes, [0.83, 0.67, 0.5, 0.33, 0.17, 0.0, 0.0])
+
+
+func _marks() -> void:
+	# the marks of a motion say what is there: sparks on a rail, sparks and dust of a brake, paint
+	var effects: SkateEffects = _stage._trails
+	var one: Skater = _stage._skater
+	for what: Array in [["paint", SkateEffects.SPRAYS], ["grind", SkateEffects.GRINDS], ["brake", SkateEffects.BRAKES], ["dust", SkateEffects.DUST_LEFT | SkateEffects.DUST_RIGHT]]:
+		_still()
+		one.speed = 3.0 * Skater.TICK
+		var seen := []
+		for i in 9:
+			one.anim.marks = what[1] if i < 6 else 0
+			one.global_position += Vector3(sin(one.heading), 0.0, cos(one.heading)) * 1.5
+			effects.tick()
+			seen.append([effects._spray.visible, effects._grinds.any(_shows), effects._brakes.any(_shows), effects._dust.any(func(d: Dictionary) -> bool: return d["shows"]), effects._once.size()])
+			if i == 5:
+				await _picture(what[0])
+		var n: int = ["paint", "grind", "brake", "dust"].find(what[0])
+		_expect(what[0] + " while it is marked", seen[5].slice(0, 4), range(4).map(func(k: int) -> bool: return k == n))
+		_expect("and not after", [seen[8].slice(0, 4), seen[8][4]], [[false, false, false, false], 2 if n == 3 else 0])
+
+
+func _shows(model: SkateModel) -> bool:
+	return model.visible
+
+
+func _hits() -> void:
+	var effects: SkateEffects = _stage._trails
+	for what: Array in [["heavy", 15, 1], ["star", 8, 1], ["shock", 90, 0], ["blast", 15, 1], ["gas", 6, 1]]:
+		_still()
+		_stage._skater._feel(what[0])
+		var most := 0
+		var last := 0
+		for i in 130:
+			effects.tick()
+			most = maxi(most, effects._once.size())
+			last = i + 1 if effects._once.size() or not effects._shock.is_empty() else last
+			if i == 4:
+				await _picture(what[0])
+		_expect(what[0] + " shows and ends", [most, last > 0, last < 100], [what[2], true, true])
+	_expect("a heavy blow makes the camera nod", _stage._skater.wobble, 9.0)
 
 
 func _picture(name: String) -> void:

@@ -16,8 +16,10 @@ picture of the XTFE block that follows it (member 17). The game's pickup code pi
 
 A motion is 29 frames of a turn about the vertical axis; the second one starts a little further round.
 """
+import json
 import math
 import os
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -27,6 +29,7 @@ import glb
 import interface
 import motion
 import ninja
+import pvr
 import rig
 import scene
 
@@ -110,6 +113,46 @@ def export(game, out_dir):
     return path, counts
 
 
+# what the skater leaves in the air and on the ground (0x901008..0x9010F0): object, motion and what is drawn with a picture
+SKATES = {"heavy": (0x8C8E9A14, 0x8C8EB8E8), "star": (0x8C8E3878, 0x8C8EB990), "hiss": (0x8C8EA058, 0x8C8EC9F0), "ring": (0x8C8E44E4, 0x8C8EF8F4),
+          "sparks": (0x8C8E6E14, 0x8C8EB500), "dust": (0x8C8E17D8, 0x8C8EAD08), "sign0": (0x8C8E66C4, None), "sign1": (0x8C8E649C, None), "sign2": (0x8C8E6274, None),
+          "shock0": (0x8C8E5A04, None), "shock1": (0x8C8E5ABC, None)}
+SHOCKS = range(0x14, 0x1C)                       # the lists of pictures the current goes through, one picture each
+
+
+def skates(game, out_dir):
+    arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "PLAYER.AFS"))
+    blob, pack = ninja.Blob(arc.read(16), BASE), arc.read(17)
+    objs = ninja.find_objects(blob)
+    textures = list(pvr.iter_textures(pack))
+    word = lambda at: struct.unpack_from(">I", pack, at)[0]
+    places = [place[0] for place in pvr.locate(pack)]
+    out = {"shocks": []}
+    os.makedirs(os.path.join(out_dir, "models", "skates"), exist_ok=True)
+    os.makedirs(os.path.join(out_dir, "images", "skates"), exist_ok=True)
+    for n, number in enumerate(SHOCKS):
+        t = textures[places.index(word(word(word(12) + 4 * number) + 8))]
+        out["shocks"].append("images/skates/shock%d.png" % n)
+        with open(os.path.join(out_dir, out["shocks"][-1]), "wb") as f:
+            f.write(pvr.png_bytes(t[3], t[4], pvr.decode(t[1], t[2], t[3], t[4], t[5])))
+    with open(os.path.join(out_dir, out["shocks"][0]), "rb") as f:
+        look = "picture", f.read(), True
+    for name, (address, move) in SKATES.items():
+        builder = glb.Builder()
+        order = rig.add_skinned_tree(builder, blob, objs, address, lambda n: look, name)
+        nodes = ninja.tree_nodes(objs, address)
+        m = motion.read(blob, move, len(nodes)) if move else None
+        if m:
+            rig.add_motions(builder, nodes, [m], {o.addr: node for o, node in order})
+        builder.save(os.path.join(out_dir, "models", "skates", name + ".glb"))
+        out[name] = m.frames if m else 0
+    name, address, move = MOVING[2]                  # the cloud of a can has a model of its own
+    out[name] = motion.read(blob, move, len(ninja.tree_nodes(objs, address))).frames
+    with open(os.path.join(out_dir, "skates.json"), "w") as f:
+        json.dump(out, f)
+    return out
+
+
 def main(argv):
     if "-h" in argv or "--help" in argv:
         print(__doc__)
@@ -117,6 +160,7 @@ def main(argv):
     game = argv[argv.index("--game") + 1] if "--game" in argv else "build/xbla"
     out_dir = argv[argv.index("--out") + 1] if "--out" in argv else "assets"
     path, counts = export(game, out_dir)
+    print("skates:", skates(game, out_dir))
     for name, tris, frames in counts:
         print("%s: %d triangles, %d frames" % (name, tris, frames))
     print(path)

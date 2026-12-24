@@ -85,6 +85,11 @@ func offers() -> bool:
 	return tag.is_empty() and cans > 0 and _skater.ending == 0 and at_spot()
 
 
+## The size of the picture that can be sprayed here (FUN_004CCF00), -1 for none and -2 while one is sprayed.
+func sign_size() -> int:
+	return -2 if not tag.is_empty() else int(_spots.list[_within()]["size"]) if cans > 0 and _within() >= 0 else -1
+
+
 func at_spot() -> bool:
 	return _within() >= 0 or rivals.any(func(rival: Rival) -> bool: return rival.in_reach(_skater.global_position))
 

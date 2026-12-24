@@ -158,6 +158,11 @@ line, kept where they were on the screen, so it hangs on the camera (`streak.gd`
 every push of a skate leaves a black line on the ground, darker the more the skater leans, which goes away after three seconds
 (`skate_lines.gd`). Rivals only have the strips of the boost.
 
+The rest are small models that move by themselves (`tools/items.py`, `skate_model.gd`, `skate_effects.gd`). The marks of a motion call them:
+sparks on a rail and while braking, dust at the wheels, paint from the can. Water has rings instead of dust. A heavy blow has a burst and
+makes the camera nod, a light one a star, gas four puffs at the mouth, the current sixteen pictures in turn. In front of a spot that can be
+sprayed, a balloon with the chosen graffiti of its size comes up over the head of the player, as long as there is paint.
+
 ## Sound
 
 The title has no music, only a talk of the DJ (157). The garage plays playlist 0, the save slots 1, a stage in free play one of the two of

@@ -173,6 +173,7 @@ func _ready() -> void:
 	add_child(_camera)
 	_camera.current = true
 	_trails = SkateEffects.new(_skater, _camera)
+	_trails.sign_wanted = func() -> int: return _tagger.sign_size() if _tagger else -1
 	add_child(_trails)
 	_suns = light_scene(env, _camera)
 	_environment = env
@@ -1617,8 +1618,9 @@ func _update_camera(delta: float) -> void:
 	var swing := Input.get_vector("look_left", "look_right", "look_down", "look_up").x * (-1.0 if Settings.on(Settings.INVERT_X) else 1.0)
 	_chase.tick(-swing * 2.2 * delta if absf(swing) > 0.01 else 0.0)
 	_camera.position = _chase.eye_shown
-	if _chase.look_shown.distance_to(_chase.eye_shown) > 0.001:
-		_camera.look_at(_chase.look_shown)
+	var look := _chase.look_shown + Vector3.UP * 5.0 * sin(TAU * _skater.wobble / Skater.WOBBLE)
+	if look.distance_to(_chase.eye_shown) > 0.001:
+		_camera.look_at(look)
 		if _chase.roll != 0:
 			_camera.rotate_object_local(Vector3(0.0, 0.0, 1.0), Skater.bams_rad(_chase.roll))
 	_camera.fov = CAM_FOV

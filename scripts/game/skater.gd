@@ -10,6 +10,7 @@ extends CharacterBody3D
 # tools/motions.py): a motion number picks a slot of the character file, and the slot is what the clip files hold.
 # It has no shape of its own: the movement tests the stage with rays and spheres (WorldProbe), as the game's player code does.
 signal hurt(amount: int)
+signal felt(what: String)              # what a hit shows on the skater: heavy, blast, shock, star or gas
 signal sank(back: Dictionary)          # a pit has taken the skater, who comes back there
 
 const TICK := 30.0                     # the PC main loop ticks 30 times a second (32 ms frame limiter)
@@ -65,6 +66,7 @@ const RAIL_TYPES := [3, 15, 19, 20, 57, 58, 59, 60]   # the surfaces of mask 4 t
 const CORNER_RAIL_TYPES := [15, 20, 22, 58, 60]
 const GRIND_MOTIONS := [22, 26, 30, 34, 38, 42]       # the six ways of standing on a rail (DAT_00904620)
 const MOTION_BRAKE := 11
+const WOBBLE := 9.0
 const MOTION_SKID_HOP := 15
 const MOTION_STOP := 16                       # FUN_004ED700 and a landing with no speed
 const MOTION_FALL_SLOW := 13                  # the skid stop and the landing by the speed: under 0.925926 a frame
@@ -191,6 +193,8 @@ var _behind := false                  # behind a car, but too far off to hang on
 var _let_go := false                  # +0x4E8: let go of a car, which holds again once the probe has left it
 var _hold_at := Vector3.ZERO          # +0x4F4
 var doorways: Doorways
+var wobble := 0.0                     # +0x870: after a heavy blow the camera nods
+var sprays_at := Vector3.INF          # +0x2A0: where the paint of a small spot goes
 var moved_on := Vector3.ZERO          # +0x820: how far a doorway passed in the last tick has moved the skater
 var _move_on := Vector3.ZERO          # and one passed in this tick will
 var _hold_heading := 0.0              # +0x4F0
@@ -547,6 +551,7 @@ func _air_hit(code: int) -> void:
 			launch_camera = 0
 			motion_goal = 84 if code == 5 else 87
 			_lose(0x40)
+			_feel("heavy")
 
 
 func _crash_air_tick() -> void:
@@ -1142,6 +1147,7 @@ func _crash(wall: Vector3, pace: float) -> void:
 	_crash_motion = motion_goal
 	if motion_goal != 79:
 		_lose(0x40)
+		_feel("heavy")
 	_hits(3 if motion_goal == 79 else 4)
 
 
@@ -1652,6 +1658,7 @@ func _crash_down() -> void:
 	motion_goal = 77
 	_crash_motion = motion_goal
 	_lose(0x3C)
+	_feel("heavy")
 	_noise(7)
 	if tricks:
 		Achievements.give(Achievements.FALL)
@@ -1859,6 +1866,7 @@ func _lean_step() -> void:
 
 ## The motion of the arms for a small spot, by where it is from the skater (FUN_004CD5B0).
 func spray_motion(at: Vector3) -> int:
+	sprays_at = at
 	var to := (tilt * Basis(Vector3.UP, heading)).inverse() * (at - global_position)
 	var side := angle_bams(atan2(-to.x, to.z))
 	var beside := absi(side) > 0x4000 and Vector2(to.x, to.z).length() > 5.0
@@ -2055,18 +2063,21 @@ func _struck() -> bool:
 	shot = false
 	shocked = false
 	if hit and got.is_empty() and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
+		felt.emit("star")
 		heading = atan2(shot_from.x - global_position.x, shot_from.z - global_position.z)
 		return _thrown(0, 1)
 	if got.is_empty() and shock and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
 		# FUN_004DD390: so does the current, with a shaking of its own
 		_lose(0x30, false)
 		cry(12)
+		felt.emit("shock")
 		_tired = 90
 		anim.overlay(OVER_SHOCK, 90)
 		return false
 	if got.is_empty() and gas and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
 		# FUN_004DD230: the gas costs health and tires the skater
 		_lose(0x2C, false)
+		felt.emit("gas")
 		_tired = 90
 		anim.overlay(OVER_GAS, 90)
 		return false
@@ -2079,6 +2090,8 @@ func _struck() -> bool:
 	var way := (3 if along >= 0.0 else 9) if against else (6 if along > 0.0 else 0)
 	var towards := Vector3(got["was"]) - Vector3(got["own_was"])
 	var facing := atan2(towards.x, towards.z) if way in [0, 3] else atan2(-towards.x, -towards.z)
+	if int(got.get("code", 0)) != 10 or _bumped <= 0:
+		_feel({5: "heavy", 7: "blast", 9: "heavy"}.get(int(got.get("code", 0)), "star"))
 	if int(got.get("code", 0)) == 5:
 		heading = facing
 		return _thrown(way, int(got["part"]))
@@ -2185,6 +2198,7 @@ func _hit_motion(part: int, way: int, fast: bool, hard: bool, light := false) ->
 		_crash_motion = motion_goal
 		if motion_goal == 83:
 			_lose(0x40)
+			_feel("heavy")
 	elif part == 0 or way < 9:
 		speed *= 0.5
 		motion_goal = 95 if part == 0 else 96
@@ -2203,9 +2217,30 @@ func _held_tick() -> void:
 		if _drain == 0:
 			_lose(0x24)
 	mended = maxi(mended - 1, 0)
+	wobble = maxf(wobble - 1.0, 0.0)
 	_clock += 1
 	if pulse:
 		pulse.show(safe, mended, _clock)
+
+
+func _feel(what: String) -> void:
+	# FUN_004E23A0: a heavy blow also makes the camera nod
+	wobble = WOBBLE if what in ["heavy", "blast"] else wobble
+	felt.emit(what)
+
+
+## The name of the trick on the rail (+0x3DC, +0x3E0).
+func grind_name() -> int:
+	return int(Assets.json("skaters")["skaters"][character]["tricks"][0][_grind_variant])
+
+
+func bursts() -> bool:
+	return _burst > 0
+
+
+## The way the skater goes on the ground under the feet (+0x168 to +0x170).
+func ground_basis() -> Basis:
+	return Basis(Vector3.RIGHT, bams_rad(_tilt_pitch)) * Basis(Vector3.BACK, bams_rad(_tilt_roll)) * Basis(Vector3.UP, heading)
 
 
 func _lose(offset: int, cries := true) -> void:

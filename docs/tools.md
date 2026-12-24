@@ -235,7 +235,9 @@ The character ids and the order of the containers come from the load lists in th
 Writes `assets/models/items.glb`: the two spray cans (`can0`, `can1`), the health items (`item_b0`, `item_b1`) and the soul
 (`item_c`) with their spin (`spin0` ... `spin4`); `marker0.glb` and `marker1.glb`, the arrow over a spot and over one a mission has marked;
 and `spray.glb`, the cloud at a can; `exit.glb`, the arrow at a way out; `gestures/gesture<N>.glb` and `gestures/missed<N>.glb`, the sign of each
-gesture of the spraying and what becomes of it after a miss. `piece0` and `piece1` are the cans somebody throws.
+gesture of the spraying and what becomes of it after a miss. `piece0` and `piece1` are the cans somebody throws. `skates/` holds what the
+skaters leave in the air and on the ground and the signs over their heads, with the frames of each in `skates.json`; the pictures of the current go to
+`images/skates/`.
 
 ```
 python tools/items.py
