@@ -34,9 +34,12 @@ var _blink := 0.0
 var _mix := 0.0               # 0 = logo as in the intro, 1 = logo as in the menu
 
 
+const MENU_TUNE := 3
+
+
 func _ready() -> void:
 	Sound.silence()
-	Sound.talk(157)      # the call of the station; the title has no music
+	Sound.talk(157)      # the call of the station; the music begins with the menu
 	var info := Assets.screen("title")
 	_make_views()
 	_build_3d(info)
@@ -219,6 +222,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			Phase.WAIT:
 				_phase = Phase.MENU
 				Sound.sfx(Sound.CONFIRM)
+				# FUN_004BDC80
+				Sound.tune(MENU_TUNE)
 				_show_menu()
 			Phase.MENU:
 				_choose()

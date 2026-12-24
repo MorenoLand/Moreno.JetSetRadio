@@ -122,6 +122,7 @@ func _fire(place: Vector3, angle: int) -> void:
 		_police.fire(_muzzle, _sure)
 		if not _fire_light.on:
 			_fire_light.start()
+			_police.voices.say(self, 0xA0003)
 	if _plays(1):
 		_wait -= 1
 		if _wait > 0:

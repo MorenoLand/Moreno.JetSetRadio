@@ -445,6 +445,7 @@ func _crouch_tick() -> void:
 	_touched = false
 	_aloft = true
 	_fly()
+	squad.police.voices.tell(self, squad.kind, EnemyVoices.ATTACKS)
 
 
 func _shoot_tick() -> void:
@@ -486,6 +487,7 @@ func _leap_tick() -> void:
 		_enter(5)
 		speed = 0.0
 		_lying = true
+		squad.police.voices.tell(self, squad.kind, EnemyVoices.ATTACKS if squad.kind == Squad.BOMBERS else EnemyVoices.FALLS)
 
 
 func _lie_tick() -> void:
@@ -717,6 +719,7 @@ func _animate() -> void:
 		if _motion == 21:
 			squad.fire(at, _aim)
 			_fire_light.start()
+			squad.police.voices.say(self, 0x1000C)
 	elif _fade > 0.0:
 		_fade = maxf(_fade - FADE, 0.0)
 	else:

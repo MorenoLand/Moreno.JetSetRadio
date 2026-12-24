@@ -8,6 +8,8 @@ const MUSIC := "audio/music/"
 const EFFECTS := "audio/sounds/"
 const VOICES := 6
 const SHARED := "sounds/e_se_seq_e_se%03d.ogg"
+const SHARED_GO_ON := [0, 1, 2, 3, 4, 5, 6, 12, 13, 14, 15, 18]     # those of the shared ones that go on until they are ended (0x81C638)
+const COMMON := 32                     # asked for as a kind of enemy: the bank every stage has
 # how far a sound is heard, the parts of that at which it is quiet and still loud, and the levels between (0x81A798, FUN_00596C80)
 const HEARD := 1000.0
 const QUIET_FROM := 0.5
@@ -28,13 +30,6 @@ const TAG_EMPTY := "sys_se_e_s011.ogg"
 const TAG_DONE := "sys_se_e_s012.ogg"
 const TAG_SMALL := "sys_se_e_s013.ogg"
 
-# the effects of the stage. The renders e_se000 to e_se018 turned out to be the events of the common bank (a dog, gunfire ...),
-# not the skater's own sounds, so nothing is played for these until the right programs are found (see docs/screens.md).
-const JUMP := "sfx/sfx_701bdd2a64.wav"   # provisional: sounds 7, 5, 1 and 6 of the character bank, picked by length
-const LAND := "sfx/sfx_5ab2d630cb.wav"
-const FALL := "sfx/sfx_8c573c9d2f.wav"
-const BOOST := "sfx/sfx_4ed33103cf.wav"
-
 static var main: Sound
 
 var _music: AudioStreamPlayer
@@ -42,6 +37,7 @@ var _talk: AudioStreamPlayer
 var _voices: Array = []
 var _next := 0
 var _cache: Dictionary = {}
+static var _banked: Dictionary = {}
 var _playing := ""
 var _playlist: Array = []
 var _queue_index := 0
@@ -144,11 +140,16 @@ func effect(name: String) -> void:
 
 ## The file of a sound of a bank (tools/sosb.py), by the member of the archive the bank is and the number in it.
 static func of_bank(member: int, number: int) -> String:
-	for item in Assets.json("audio/sfx").get("sounds", []):
-		for use in item["uses"]:
-			if int(use[0]) == member and int(use[1]) == number:
-				return "sfx/" + str(item["file"])
-	return ""
+	var item := _banked_as(member, number)
+	return "" if item.is_empty() else "sfx/" + str(item["file"])
+
+
+static func _banked_as(member: int, number: int) -> Dictionary:
+	if _banked.is_empty():
+		for item: Dictionary in Assets.json("audio/sfx").get("sounds", []):
+			for use in item["uses"]:
+				_banked[Vector2i(int(use[0]), int(use[1]))] = item
+	return _banked.get(Vector2i(member, number), {})
 
 
 func voice(index: int) -> void:
@@ -182,16 +183,50 @@ static func sfx(name: String) -> void:
 
 ## A sound of the enemies (FUN_0050AA50): below 0 one of those they share, or else the kind times 0x10000 and the number in its bank.
 static func foe(id: int, gain := 1.0) -> AudioStreamPlayer:
-	var made: Dictionary = Assets.json("audio/sfx").get("enemies", {})
-	var file := SHARED % (id & 0xFFFF) if id < 0 else of_bank(int(made.get(str(id >> 16), -1)), id & 0xFFFF)
+	var file := _foe_file(id)
 	return main._play_stream(main._stream("audio/" + file), gain) if main and file != "" else null
 
 
-## How loud something is so far away while a scene is on (FUN_00417620).
-static func loudness(far: float) -> float:
-	if far >= HEARD * (1.0 - QUIET_FROM):
+static func _foe_file(id: int) -> String:
+	return SHARED % (id & 0xFFFF) if id < 0 else of_bank(_foe_bank(id >> 16), id & 0xFFFF)
+
+
+static func _foe_bank(kind: int) -> int:
+	var made: Dictionary = Assets.json("audio/sfx")
+	return int(made.get("common", -1) if kind == COMMON else made.get("enemies", {}).get(str(kind), -1))
+
+
+## Whether a sound of the enemies goes on until it is ended.
+static func goes_on(id: int) -> bool:
+	return (id & 0xFFFF) in SHARED_GO_ON if id < 0 else _banked_as(_foe_bank(id >> 16), id & 0xFFFF).get("looping", false)
+
+
+## The stream of a sound of the enemies for a player of its own, turning round where the bank says when it goes on.
+static func foe_stream(id: int) -> AudioStream:
+	var file := _foe_file(id)
+	if main == null or file == "":
+		return null
+	var key := "%s on" % file if goes_on(id) else file
+	if not main._cache.has(key):
+		var made := main._stream("audio/" + file)
+		if made and goes_on(id):
+			made = made.duplicate()
+			if made is AudioStreamWAV:
+				var turns: Array = _banked_as(_foe_bank(id >> 16), id & 0xFFFF)["loop"]
+				made.loop_mode = AudioStreamWAV.LOOP_FORWARD
+				made.loop_begin = int(turns[0])
+				made.loop_end = int(turns[1])
+			else:
+				made.loop = true
+		main._cache[key] = made
+	return main._cache[key]
+
+
+## How loud something is so far away (FUN_00417620).
+static func loudness(far: float, carries := HEARD) -> float:
+	if far >= carries * (1.0 - QUIET_FROM):
 		return QUIET
-	var level := FULL if far <= HEARD * LOUD_TO else (FULL - LOW) * (HEARD * (1.0 - QUIET_FROM) - far) / (HEARD * (1.0 - QUIET_FROM - LOUD_TO)) + LOW
+	var level := FULL if far <= carries * LOUD_TO else (FULL - LOW) * (carries * (1.0 - QUIET_FROM) - far) / (carries * (1.0 - QUIET_FROM - LOUD_TO)) + LOW
 	return (level + 127.0) / 255.0
 
 
@@ -218,6 +253,10 @@ static func music(name: String, loop: bool = true) -> void:
 static func tune(number: int) -> void:
 	if main:
 		main.play_tune(number)
+
+
+static func plays() -> bool:
+	return main != null and main._playing != ""
 
 
 static func silence() -> void:

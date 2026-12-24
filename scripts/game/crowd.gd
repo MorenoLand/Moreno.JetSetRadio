@@ -47,8 +47,8 @@ var _clock := 0
 
 class Person:
 	var node: Node3D
-	var bones: Array = []
-	var scales: Array = []
+	var figure: Skeleton3D
+	var bones: Array = []              # in the order the motion keys them: the root first, then its parts
 	var kind := 0
 	var walk := 0
 	var falls := false                 # byte 2 of the record
@@ -125,18 +125,16 @@ func tick(on: Array, player: Skater, camera: Camera3D) -> void:
 
 
 func _make(record: Array) -> Person:
-	var template: Node3D = _templates.get(int(record[0]))
+	var template: Skeleton3D = _templates.get(int(record[0]))
 	if template == null or int(record[1]) >= _walks.size() or record[6].is_empty():
 		return null
 	var person := Person.new()
 	person.node = Node3D.new()
-	var model: Node3D = template.duplicate()
-	model.visible = true
-	person.node.add_child(model)
+	person.figure = template.duplicate()
+	person.figure.visible = true
+	person.node.add_child(person.figure)
 	add_child(person.node)
-	# the objects of the model in the order the motion keys them: the root first, then its parts
-	person.bones = [model] + model.get_children()
-	person.scales = person.bones.map(func(part: Node3D) -> Vector3: return part.scale)
+	person.bones = range(person.figure.get_bone_count()).map(func(i: int) -> int: return person.figure.find_bone("people_%d_%d" % [int(record[0]), i]))
 	person.kind = int(record[0])
 	person.walk = int(record[1])
 	person.falls = int(record[2]) != 0
@@ -331,14 +329,14 @@ func _pose(person: Person) -> void:
 	var parts: Array = person.motion["nodes"]
 	for k in mini(person.bones.size(), parts.size()):
 		var part: Dictionary = parts[k]
-		var bone: Node3D = person.bones[k]
+		var bone: int = person.bones[k]
 		# a keyed channel replaces the value of the object; the rest pose stays where the motion has no keys
 		var a: Variant = part.get("ang")
 		if a != null and person.frame < a.size():
-			bone.basis = Basis.from_euler(Vector3(a[person.frame][0], a[person.frame][1], a[person.frame][2]) / 65536.0 * TAU, EULER_ORDER_ZYX) * Basis.from_scale(person.scales[k])
+			person.figure.set_bone_pose_rotation(bone, Quaternion(Basis.from_euler(Vector3(a[person.frame][0], a[person.frame][1], a[person.frame][2]) / 65536.0 * TAU, EULER_ORDER_ZYX)))
 		var p: Variant = part.get("pos")
 		if p != null and person.frame < p.size():
-			bone.position = Vector3(p[person.frame][0], p[person.frame][1], p[person.frame][2])
+			person.figure.set_bone_pose_position(bone, Vector3(p[person.frame][0], p[person.frame][1], p[person.frame][2]))
 		var s: Variant = part.get("scl")
 		if s != null and person.frame < s.size():
-			bone.scale = Vector3(s[person.frame][0], s[person.frame][1], s[person.frame][2])
+			person.figure.set_bone_pose_scale(bone, Vector3(s[person.frame][0], s[person.frame][1], s[person.frame][2]))

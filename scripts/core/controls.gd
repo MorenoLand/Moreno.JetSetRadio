@@ -1,0 +1,31 @@
+class_name Controls
+extends Object
+# What the keys and the buttons of a pad do, for the pages that list them and the hint of the display. The keys are read from the input map.
+
+const ROWS := [["MOVE", ["up", "left", "down", "right"], "LEFT STICK"], ["JUMP", ["jump"], "A"], ["DASH", ["boost"], "X"], ["SPRAY", ["spray"], "RB"],
+		["CAMERA", ["look_left", "look_right", "look_up", "look_down"], "RIGHT STICK"], ["PAUSE", ["pause"], "START"]]
+const KEYS := {"Escape": "ESC"}
+
+
+static func keys_of(action: String) -> Array:
+	return InputMap.action_get_events(action).filter(func(event: InputEvent) -> bool: return event is InputEventKey).map(func(event: InputEventKey) -> String:
+		# the letter on the key of this keyboard; without a display there is no layout to ask
+		var code := event.keycode if event.keycode != KEY_NONE else event.physical_keycode if DisplayServer.get_name() == "headless" else DisplayServer.keyboard_get_keycode_from_physical(event.physical_keycode)
+		var name := OS.get_keycode_string(code)
+		return KEYS.get(name, name.to_upper()))
+
+
+## The rows as [what it does, the keys, the button of a pad].
+static func rows() -> Array:
+	return ROWS.map(func(row: Array) -> Array:
+		var keys: Array = keys_of(row[1][0]) if row[1].size() == 1 else row[1].map(func(action: String) -> String: return keys_of(action).back())
+		return [row[0], " ".join(keys) if row[1].size() > 1 else " / ".join(keys), row[2]])
+
+
+## How an action is asked for: the button while a pad is there, else its first key.
+static func name_of(action: String) -> String:
+	if not Input.get_connected_joypads().is_empty():
+		for row: Array in ROWS:
+			if row[1] == [action]:
+				return row[2]
+	return keys_of(action).front()

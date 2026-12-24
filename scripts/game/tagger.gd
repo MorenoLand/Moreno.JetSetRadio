@@ -21,6 +21,7 @@ var score := 0
 var tag: Dictionary = {}               # the spot being sprayed
 var sprayed := {}                      # the small spot whose motion is playing: its place and the way it faces
 var rivals: Array = []                 # the skaters with a piece on the back
+var view: GestureView                  # shows what is asked for
 var _skater: Skater
 var _spots: Spots
 
@@ -69,9 +70,19 @@ func spray() -> void:
 		if rival.in_reach(_skater.global_position):
 			_spray_back(rival)
 			return
-	var near := _spots.near(_skater.global_position)
-	if near >= 0 and (_skater.mode == Skater.MODE_GROUND or (_spots.list[near]["data"]["points"] as Array).is_empty()):
+	var near := _within()
+	if near >= 0:
 		start(near)
+
+
+func _within() -> int:
+	var near := _spots.near(_skater.global_position)
+	return near if near >= 0 and (_skater.mode == Skater.MODE_GROUND or (_spots.list[near]["data"]["points"] as Array).is_empty()) else -1
+
+
+## Whether the spray button would paint something where the skater is.
+func offers() -> bool:
+	return tag.is_empty() and cans > 0 and _skater.ending == 0 and (_within() >= 0 or rivals.any(func(rival: Rival) -> bool: return rival.in_reach(_skater.global_position)))
 
 
 func _spray_back(rival: Rival) -> void:
@@ -81,6 +92,8 @@ func _spray_back(rival: Rival) -> void:
 		return
 	cans -= 1
 	score += BACK_SCORE
+	view.fly(BACK_SCORE)
+	_skater.cry(0)
 	heard.emit(Sound.TAG_SMALL)
 	_skater.anim.spray(_skater.spray_motion(rival.back()))
 	rival.press()
@@ -98,6 +111,8 @@ func start(index: int) -> void:
 		# a small spot is sprayed in passing: one can, and it is done Spots.SMALL_TICKS later (FUN_004E3920)
 		cans -= 1
 		score += SMALL_SCORE
+		view.fly(SMALL_SCORE)
+		_skater.cry(0)
 		heard.emit(Sound.TAG_SMALL)
 		sp["count"] = Spots.SMALL_TICKS
 		sp["by"] = self
@@ -131,6 +146,10 @@ func _place_at_point() -> void:
 	tag["paint"] = 0.0
 	var start: Array = Assets.json("gestures").get("start", [128])
 	_skater.motion_goal = int(start[randi() % start.size()])
+	var table: Dictionary = Assets.json("gestures")
+	var seq: Dictionary = table["sequences"][tag["size"]][tag["chain"]]
+	var asked: Array = (seq["list"] as Array).slice(0, int(seq["count"]))
+	view.ask(asked, asked.map(func(g: float) -> int: return int(table["gestures"][int(g)][5])))
 
 
 func _gesture_motion(g: int) -> int:
@@ -183,7 +202,7 @@ func _gesture() -> int:
 			if _angle_diff(a, cur) <= 0 or _angle_diff(b, cur) >= 0:
 				return 1
 			_skater.motion_goal = _gesture_motion(gid)
-			tag["k"] = int(tag["k"]) + 1
+			_gesture_done(count)
 			if int(tag["k"]) < count:
 				return 1
 			return 2
@@ -203,17 +222,30 @@ func _gesture() -> int:
 		return 3
 	if kind == 1:
 		if _angle_diff(e, prev) <= 0 and _angle_diff(e, cur) >= 0:
-			tag["k"] = int(tag["k"]) + 1
+			_gesture_done(count)
 			tag["state"] = 0
 			if count <= int(tag["k"]):
 				return 2
 	elif kind == 2:
 		if _angle_diff(e, prev) >= 0 and _angle_diff(e, cur) <= 0:
-			tag["k"] = int(tag["k"]) + 1
+			_gesture_done(count)
 			tag["state"] = 0
 			if count <= int(tag["k"]):
 				return 2
 	return 1
+
+
+func _gesture_done(count: int) -> void:
+	# FUN_004E3EA0: a cry at every gesture, another one at the last of the spot
+	tag["k"] = int(tag["k"]) + 1
+	var points: Array = _spots.list[tag["spot"]]["data"]["points"]
+	_skater.cry(randi() % 2 if int(tag["k"]) >= count and int(tag["step"]) + 1 >= points.size() else 7 + randi() % 3)
+
+
+## The skater turns away from the spot (FUN_004E3D30).
+func leave() -> void:
+	tag = {}
+	view.leave()
 
 
 func tick() -> void:
@@ -222,10 +254,10 @@ func tick() -> void:
 	_skater.flat = Vector3.ZERO
 	_skater.speed = 0.0
 	if _skater.pad.spray_pressed():
-		tag = {}
+		leave()
 		return
 	if _skater.pad.jump_pressed():
-		tag = {}
+		leave()
 		_skater.start_jump()
 		return
 	if _skater.anim.ended:
@@ -255,11 +287,13 @@ func tick() -> void:
 		sp["next"] = int(tag["step"]) + 1
 		(sp["decal"] as Paint).cover(int(sp["next"]), 0.0, Graffiti.picture(sp["size"]))
 		heard.emit(Sound.TAG_DONE if int(sp["next"]) >= (sp["data"]["points"] as Array).size() else Sound.TAG_STEPS[mini(int(tag["chain"]), Sound.TAG_STEPS.size() - 1)])
+		view.done(int(tag["fast"]))
 		tag["pause"] = DONE_TICKS
 		tag["chain"] = int(tag["chain"]) + 1
 		tag["step"] = int(sp["next"])
 	elif result == 3:
 		heard.emit(Sound.TAG_MISSED)
+		view.missed()
 		tag["pause"] = MISSED_TICKS
 		tag["chain"] = 0
 		_skater.motion_goal = 133
@@ -276,9 +310,9 @@ func _next_step(sp: Dictionary) -> void:
 		finished.emit()
 		if _skater.goals:
 			_skater.goals.done(Goals.TAG, _skater.global_position)
-		tag = {}
+		leave()
 	elif cans < 1:
 		heard.emit(Sound.TAG_EMPTY)
-		tag = {}
+		leave()
 	else:
 		_place_at_point()

@@ -35,6 +35,8 @@ var motion := -1
 var mirror := false
 var frame := 0.0
 var ended := false
+var marks := 0                         # of the motion that shows: 1 grinds, 0x80 sprays
+var stepped := false                   # a foot came down
 var slot := -1
 var turned := 0.0
 var reversed := false
@@ -171,6 +173,9 @@ func tick() -> void:
 func _handler() -> Dictionary:
 	var def := definition(motion)
 	var rate := float(def["rate"])
+	var was := int(frame)
+	marks = 0
+	stepped = false
 	match int(def["kind"]):
 		0:
 			return _looped(int(def["anim"]), rate)
@@ -182,7 +187,9 @@ func _handler() -> Dictionary:
 			_advance(slot_of(anim), rate, false)
 			return pose
 		3, 4:
-			return _skate(int(def["kind"]), rate)
+			var pose := _skate(int(def["kind"]), rate)
+			stepped = _step(was, false)
+			return pose
 		5:
 			return _looped(ANIM_MIRROR_COAST if mirror else ANIM_GRIND, rate)
 		6:
@@ -191,14 +198,24 @@ func _handler() -> Dictionary:
 			var pose := _still(int(def["anim"]))
 			progress = frame / maxf(_frames(slot_of(int(def["anim"]))), 1.0)
 			ended = _finish(slot_of(int(def["anim"])), rate)
+			marks = int(_anims[int(def["anim"])]["root"])
 			return pose
 		8:
-			return _stairs_down()
+			var pose := _stairs_down()
+			stepped = _step(was, false)
+			return pose
 		9:
 			var pose := _still(ANIM_STAIRS)
 			_advance(slot_of(ANIM_STAIRS), _stair_rate(), false)
+			stepped = _step(was, true)
 			return pose
 	return {}
+
+
+func _step(was: int, one: bool) -> bool:
+	# the tables 0x9017F8 and 0x901814: one foot is down from frame 1 to 17, the other from 14 to 2
+	var now := int(frame)
+	return (was < 1 or was > 17) and now >= 1 and now <= 17 or not one and was >= 3 and was <= 13 and (now < 3 or now > 13)
 
 
 func _looped(anim: int, rate: float) -> Dictionary:
@@ -254,6 +271,7 @@ func _sequence(def: Dictionary, rate: float) -> Dictionary:
 	# FUN_004EB3A0: a clip, and the clip that follows it, blended between where the first stopped and its first frame
 	var first := int(def["anim"])
 	var second := int(def["anim_b"])
+	marks = int(_anims[first if _stage == 0 else second]["root"])
 	if _stage == 0:
 		var pose := _still(first)
 		progress = frame / maxf(_frames(slot_of(first)), 1.0)

@@ -34,8 +34,7 @@ func _ready() -> void:
 			lines.append(_text(strings, 119))
 		"options":
 			title.text = _text(strings, 5)
-			for i in [167, 168, 169, 170, 176, 217]:
-				lines.append(_text(strings, i))
+			_list_keys()
 		"bonus":
 			title.text = _text(strings, 6)
 			lines.append(_text(strings, 197))
@@ -49,6 +48,19 @@ func _ready() -> void:
 		item.position = Vector2(40.0, y)
 		canvas.add_child(item)
 		y += 14.0 if lines.size() > 12 else 26.0
+
+
+func _list_keys() -> void:
+	var rows := Controls.rows()
+	for i in rows.size():
+		for k in 3:
+			var item := BitmapText.new()
+			item.font = "regular16"
+			item.text = rows[i][k]
+			item.text_scale = 0.5
+			item.tint = Color(1.0, 0.95, 0.2) if k == 0 else Color.WHITE
+			item.position = Vector2([40.0, 270.0, 450.0][k], 120.0 + 26.0 * i)
+			canvas.add_child(item)
 
 
 func _text(strings: Array, index: int) -> String:

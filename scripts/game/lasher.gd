@@ -39,6 +39,7 @@ var _links_was: PackedVector3Array
 var _steps: PackedVector3Array
 var _glow: PackedFloat32Array
 var _touches: Array = []               # the links that touch: {now, was}
+var _shouted := false
 var _to_roof: Vector3
 var _flight: Vector3
 var _rise := 0.0                       # +0xEC
@@ -101,6 +102,7 @@ func _act() -> void:
 			hidden = false
 			if _wakes():
 				state = AWAKES
+				police.voices.say(self, 0x150000, 0, true)
 				_clip = STARTS
 		AWAKES:
 			if _clip != STARTS:
@@ -140,7 +142,10 @@ func _act() -> void:
 			if _clip != LIFTS:
 				state = LASHES
 				_ticks = 0
+				police.voices.say(self, 0x150005, 0, true)
 			_ticks += 1
+			if _ticks == UNROLLS_AFTER:
+				police.voices.say(self, 0x150004, 0, true)
 			if _ticks - 1 > UNROLLS_AFTER:
 				_long = mini(_long + UNROLLS_BY, LINKS - 1)
 		LASHES:
@@ -178,6 +183,9 @@ func _act() -> void:
 		FLIES:
 			# FUN_0053EAD0
 			_fly()
+			if not _shouted and _rise < 0.0 and not police.voices.speaks(self):
+				_shouted = true
+				police.voices.say(self, 0x150002)
 			if not _aloft:
 				state = LANDS
 				_clip = SETTLES
@@ -237,6 +245,8 @@ func _spring() -> void:
 	turn = Officer.bearing(_flight)
 	_fly()
 	state = FLIES
+	_shouted = false
+	police.voices.say(self, 0x150001, 0, true)
 
 
 func _fly() -> void:
@@ -263,6 +273,7 @@ func _swing() -> void:
 		_links.fill(end)
 		_links_was.fill(end)
 		return
+	var fastest := 0
 	for n in range(1, LINKS):
 		_links_was[n] = _links[n]
 		var step := on + _steps[n] * FOLLOWS_BY[0] + _steps[n + 1] * FOLLOWS_BY[1] + _steps[n + 2] * FOLLOWS_BY[2]
@@ -278,7 +289,10 @@ func _swing() -> void:
 		_links[n] = next
 		if n < _long:
 			_glow[n] = minf(_steps[n].length() * GLOWS_BY, 1.0)
+			fastest = n if _steps[n].length() > _steps[fastest].length() * float(fastest > 0) else fastest
 	var frame := Transform3D(Basis(Vector3.UP, rotation.y), at)
+	if fastest > 0 and _steps[fastest].length() * GLOWS_BY > 1.0:
+		police.voices.feed(EnemyVoices.LASHES, frame * _links[fastest])
 	for n in range(1, _long, TOUCH_EVERY):
 		if (frame * _links[n]).distance_to(player.global_position) < Officer.STRIKES:
 			_touches.append({"now": frame * _links[n], "was": frame * _links_was[n]})

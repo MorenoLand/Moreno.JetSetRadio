@@ -1,6 +1,7 @@
 class_name Gunman
 extends Officer
 # One of those who come down by parachute (FUN_0052E390) and shoot from where they stand.
+const GUN_VOICE := 1
 const SINKS := 1.38889
 const GLIDES := 0.925926
 const TOUCHES := 0.648148
@@ -75,6 +76,7 @@ func _acts() -> bool:
 		CROUCH:
 			# FUN_0052DF20
 			_load()
+			squad.police.voices.say(self, 0x7000C)
 			_enter(AIMING)
 			state = AIMS
 			_wild = true
@@ -83,6 +85,7 @@ func _acts() -> bool:
 			_aims()
 		LOWERS:
 			# FUN_0052E310
+			squad.police.voices.hush(self, GUN_VOICE)
 			if _motion == FIRING:
 				_enter(LOWERING)
 			elif _motion != LOWERING:
@@ -135,6 +138,7 @@ func _aims() -> void:
 			_enter(FIRING)
 			_frame = 0.0
 			_fire_light.start()
+			squad.police.voices.say(self, 0x7000D, GUN_VOICE)
 		_left -= 1
 		_ticks = int(_numbers["pause"])
 		if _left < 1:

@@ -19,6 +19,7 @@ var _rail := {}
 var _met := false                      # flag 1
 var _frame := 0.0
 var _frames: Array
+var voices: EnemyVoices
 var _player: Skater
 var _figure := Figure.new()
 var _paints: Array = []
@@ -82,6 +83,7 @@ func _way() -> Vector3:
 func _run() -> void:
 	# FUN_0050B370 and FUN_0050AD70
 	_frame = fmod(_frame + 1.0, float(_frames[0]))
+	voices.feed(EnemyVoices.RAILS, at)
 	if not _rail.is_empty():
 		var line := _player._rail_line(_rail, Officer.toward(yaw))
 		at = line[0]
@@ -94,6 +96,7 @@ func _run() -> void:
 		_around.global_position = _player.global_position
 		_around.visible = true
 		_player.swept()
+		voices.say(self, 0x160006, 0, true)
 	elif _rail.is_empty():
 		_does = ENDS
 

@@ -116,6 +116,8 @@ func _advance(from: Vector3, through: Vector3) -> void:
 	_pitch = Skater.rotate_bams(_pitch, Skater.angle_bams(-atan2(to.y, Vector2(to.x, to.z).length())), TURN)
 	_turn = Skater.rotate_bams(_turn, Officer.bearing(to), TURN)
 	_at[0] = from
+	if police:
+		police.voices.feed(EnemyVoices.STREAMS, from)
 	_way[0] = Basis.from_euler(Vector3(float(_pitch), float(_turn), 0.0) / 65536.0 * TAU) * Vector3(0.0, 0.0, PACE)
 	_size[0] = (randf() + 1.0) * 0.5
 	_shape[0] = 2 if randf() >= 0.5 else 0

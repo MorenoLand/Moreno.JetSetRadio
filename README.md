@@ -62,11 +62,11 @@ These write into `build/` and `assets/`, which are ignored by git. Then open thi
 | Input | Action |
 | --- | --- |
 | arrow keys / W A S D, or the left stick | move the cursor, skate |
-| Enter / Space, or A | confirm, jump |
+| Enter / Space, or A | confirm, jump (a demonstration is skipped with Enter or A) |
 | Shift, or X | boost |
 | C or Z, or the right shoulder button | spray (near a graffiti spot) |
 | Escape / Backspace, or B | back |
-| Escape / P, or Start | pause a mission: the map of the district, back to the garage |
+| Escape / P, or Start | pause a mission: the map of the district, the keys (HELP & OPTIONS), back to the garage |
 | Q / E, R / F, right stick, right mouse button | turn the camera in a stage |
 | arrow keys in the garage | travel between its stops; STREET leads over the map to the skater and into the mission (with F1 on the map offers everything) |
 | F1 | debug: text strip, zone volumes, what the skater ran into |

@@ -23,6 +23,7 @@ const ON_MAP := [23, 24, 25]
 const BLOWN := 7                       # the kinds of a hit: a blast, and a heavy blow
 const SMASHED := 9
 const BUMPED := 10                     # somebody who only runs into him
+const BLASTS := [EnemyVoices.SHARED + 0x10, 0xD0003, 0xF0003, 0xA0002]     # FUN_0050D5A0
 const WOKE := 1
 const DONE := 2
 
@@ -52,6 +53,7 @@ var stage := "1"
 var leaps: Array = []                  # the marks roofs are left from (event 0x26): {at, near, to}
 var spots: Spots
 var escape := Escape.new()
+var voices := EnemyVoices.new()
 var _shells: Array[Gas] = []
 var _bullets: Array = []
 var _blasts: Array[Blast] = []
@@ -69,6 +71,8 @@ func setup(placed: Dictionary, player: Skater, camera: Camera3D, character: Dict
 	_camera = camera
 	_hull = character["hull"]
 	add_child(escape)
+	add_child(voices)
+	voices.setup(placed.get("groups", []), camera)
 	_points = character["points"]
 	for district in placed.get("zones", []):
 		_graphs.append(district.map(func(graph: Dictionary) -> Zones: return Zones.new(graph)))
@@ -138,6 +142,7 @@ func sweep(from: Vector3, angle: int) -> void:
 	# FUN_0050B490
 	var wave := RailWave.new()
 	add_child(wave)
+	wave.voices = voices
 	wave.setup(Assets.json("enemies")[str(CASTER)], _player, from, angle)
 	_waves.append(wave)
 
@@ -172,6 +177,7 @@ func tick(district: int) -> void:
 				break
 	box = zones.box_of(here) if zones else -1
 	if squads.is_empty() and posts.is_empty() and cars.is_empty() and air.is_empty() and charges.is_empty() and _missiles.is_empty() and _waves.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty() and _pieces.is_empty() and _rounds.is_empty():
+		voices.tick()
 		return
 	if trail.is_empty():
 		trail.resize(TRAIL)
@@ -261,6 +267,7 @@ func tick(district: int) -> void:
 		# FUN_00508410: nobody of it is left
 		if not _groups[event].is_empty() and _groups[event].all(func(s: Variant) -> bool: return not is_instance_valid(s) or s.gone):
 			_signs[event] |= DONE
+	voices.tick()
 
 
 func _crash() -> void:
@@ -305,6 +312,7 @@ func shoot(from: Vector3, aim: int) -> void:
 	add_child(gas)
 	gas.player = _player
 	gas.probe = _probe()
+	gas.voices = voices
 	gas.setup(from, aim, clouds[(2 if stage == "2" else 0) + randi() % 2])
 	_shells.append(gas)
 
@@ -367,19 +375,22 @@ func _bullets_tick() -> void:
 			_player.shot_from = bullet["to"]
 
 
-func burst(at: Vector3) -> void:
+## Something blows up; `by` is what: anything, a missile of either helicopter, a shell of a tank.
+func burst(at: Vector3, by := 0) -> void:
 	# FUN_0050DED0
 	var blast := Blast.new()
 	add_child(blast)
 	blast.setup(at, Assets.json("enemies")["effects"])
+	voices.say(blast, BLASTS[by])
 	_blasts.append(blast)
 
 
-func launch(from: Vector3, to: Vector3, made: Dictionary) -> void:
+func launch(from: Vector3, to: Vector3, made: Dictionary, by: int) -> void:
 	# FUN_005167C0
 	var missile := Missile.new()
 	add_child(missile)
 	missile.setup(self, _player, from, to, made)
+	missile.by = by
 	_missiles.append(missile)
 
 
@@ -395,7 +406,7 @@ func _rounds_tick() -> void:
 		if shell["met"] or shell["ticks"] > ROUND_LASTS:
 			_rounds.erase(shell)
 			if shell["met"]:
-				burst(shell["at"])
+				burst(shell["at"], BLASTS.size() - 1)
 			continue
 		if shell["ticks"] >= 0:
 			var hit := _probe().ground(shell["at"], shell["at"] + shell["step"], 3)

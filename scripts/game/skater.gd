@@ -77,6 +77,11 @@ const MODE_GROUND := 0                        # the state of the player code: FU
 const MODE_AIR := 1                           # FUN_004E6770, from a take-off or the end of the ground
 const MODE_CRASH := 2                         # FUN_004DACC0, thrown back by a wall
 const MODE_GRIND := 3                         # FUN_004E6130, riding a rail
+const HARD_GROUND := [16, 17, 47, 48, 40, 41, 33, 34, 56]     # kinds of ground a landing sounds different on (0x90043C)
+const SOFT_RAILS := [3, 15]                    # 0x900384
+const FENCE := 18                             # 0x900434
+const STEPS := [10, -1, -1, -1, -1, 14, 10, -1, -1, 10, 10, -1, -1, -1, 10, -1, 10, 10, -1, -1, -1, -1, -1, 16, 16, 16, 16, -1, -1, -1, 10, 13, 10, 10, 10, 16, 16, 16, 16,
+		10, 10, 10, 16, 16, 16, 16, 10, 10, 10, 16, 16, 16, 16, 10, 10, 10, 10]     # the sound of a foot by the kind of ground (0x908190)
 const MODE_SHAKE := 6                         # FUN_004DD7E0, brought down by three
 const MODE_PIT := 7                           # FUN_004DB990, in a pit
 const PIT_TICKS := 30
@@ -166,9 +171,8 @@ var _crash_air := false              # thrown out of the air: it falls first
 var _balls := PackedVector3Array()   # +0x4A8, +0x4B4, +0x4C0: where the spheres of the body were a tick ago
 var _met: Array = [[], []]           # +0x4D8, +0x4DC: what the first two and the last of them met
 var blocker := ""                  # what the skater last ran into (shown with F1)
-var se_jump := ""                   # the character's sounds, picked as the player code does (see _bank_sound)
-var se_land := ""
-var se_fall := ""
+var _loops: Array[AudioStreamPlayer] = [AudioStreamPlayer.new(), AudioStreamPlayer.new()]
+var _wall_met := -1                 # the kind of the wall that was met last
 var ending := 0                         # 1 once the mission is won, -1 once it is lost
 var _rail_free := true               # +0x1EC = 0: the ground ray of a skater in the air sees rails as well
 var carried := Vector3.ZERO           # +0x82C: how far the floor (a moving car) or the pull of a held car moves the skater in a tick
@@ -220,9 +224,8 @@ func setup(number: int, figure: Node3D, on_types: bool) -> void:
 	probe.world = get_world_3d()
 	probe.body = get_rid()
 	probe.typed = on_types
-	se_jump = _bank_sound(9)
-	se_land = _bank_sound(12)
-	se_fall = _bank_sound(11)
+	for player in _loops:
+		add_child(player)
 	model = figure
 	if model:
 		add_child(model)
@@ -305,24 +308,42 @@ func _make_ready() -> void:
 	_step_pace = speed / TICK
 
 
-func _sfx(sound: String) -> void:
+## The skater calls out: a line of the voice (the banks of +0xAC, by the character).
+func cry(number: int) -> void:
+	var characters: Array = Assets.json("audio/sfx").get("characters", [])
+	if not silent and character >= 0 and character < characters.size():
+		Sound.sfx(Sound.of_bank(int(characters[character]["voice"]), number))
+
+
+func _noise(number: int) -> void:
+	# a sound of the skates and the body (+0xB0): the bank every stage has
 	if not silent:
-		Sound.sfx(sound)
+		Sound.sfx(Sound.of_bank(int(Assets.json("audio/sfx").get("common", 5)), number))
 
 
-func _bank_sound(index: int) -> String:
-	# sound `index` of the character: the player code asks for (character, number); 9 is in the shared part of the
-	# character's banks, 11 and 12 are lines of the voice bank
-	var listing: Dictionary = Assets.json("audio/sfx")
-	var characters: Array = listing.get("characters", [])
-	if character < 0 or character >= characters.size():
-		return ""
-	for member in [characters[character]["voice"], characters[character]["effects"]]:
-		for sound in listing.get("sounds", []):
-			for use in sound["uses"]:
-				if int(use[0]) == int(member) and int(use[1]) == index:
-					return "sfx/" + sound["file"]
-	return ""
+func _hits(plain: int) -> void:
+	# FUN_004EF4F0 with FUN_004EFE30 and FUN_004EFEF0: running into a wall, a fence has a sound of its own
+	cry(5 + randi() % 2)
+	_noise(5 if _wall_met == FENCE else plain)
+
+
+func _loop(at: int, number: int) -> void:
+	# the end of FUN_004EB830: what goes on while the motion grinds or sprays
+	var player := _loops[at]
+	if number < 0 or silent:
+		player.stop()
+	elif not player.playing:
+		player.stream = Sound.foe_stream((Sound.COMMON << 16) + number)
+		player.play()
+
+
+func _move_sounds() -> void:
+	# FUN_004F0020, FUN_004F01F0 and FUN_004F02C0
+	var step: int = STEPS[_surface] if _surface >= 0 and _surface < STEPS.size() else -1
+	if anim.stepped and step >= 0:
+		_noise(step)
+	_loop(0, -1 if anim.marks & 1 == 0 else 1 if _surface in SOFT_RAILS else 2)
+	_loop(1, 0 if anim.marks & 0x80 != 0 or anim.spraying() else -1)
 
 
 func _load_physics() -> void:
@@ -439,6 +460,7 @@ func _air_walls(met: Array, moved: Vector3) -> int:
 	var touch := WorldProbe.first_of(met, AIR_WALLS, AIR_WALLS)
 	if touch.is_empty():
 		return 0
+	_wall_met = int(touch["type"])
 	if _drift != Vector3.ZERO:
 		# FUN_004D5C60: the drift goes into the speed
 		var ahead := Vector3(sin(heading), 0.0, cos(heading))
@@ -477,7 +499,7 @@ func _air_walls(met: Array, moved: Vector3) -> int:
 func _air_hit(code: int) -> void:
 	# the reactions of FUN_004E6770 (table 00901738)
 	_end_pipe()
-	_sfx(se_fall)
+	_hits(4 if code in [5, 7] else 3)
 	match code:
 		2, 3:
 			speed *= _sf(0xC8)
@@ -527,7 +549,7 @@ func _crash_air_tick() -> void:
 		vy = 0.0
 		_brake_accel = -speed / _sf(0xD4)
 		motion_goal = 86 if motion_goal == 87 else 89
-		_sfx(se_land)
+		_noise(3)
 		return
 	var code := _air_walls(_met, moved)
 	if code >= 4 and code <= 7:
@@ -540,6 +562,7 @@ func _crash_air_tick() -> void:
 func _start_wall_ride() -> void:
 	# FUN_004F13F0: the ride lasts 15 ticks (the shared block +0x98) with no fall, on the side the skater is on
 	mode = MODE_WALL
+	_noise(18)
 	_ride_left = _si(0x98)
 	vy = 0.0
 	_launch = 0
@@ -1026,6 +1049,7 @@ func _wall_reaction(met: Array, moved: Vector3) -> void:
 	if touch.is_empty():
 		blocker = ""
 		return
+	_wall_met = int(touch["type"])
 	var n: Vector3 = touch["normal"]
 	blocker = "wall %s" % str(n.snapped(Vector3.ONE * 0.01))
 	var along := _way_along(touch, moved)
@@ -1051,7 +1075,7 @@ func _bump(motion: int) -> void:
 	_skid_latch = true
 	_braking = false
 	_tired = anim.frames_of(motion)
-	_sfx(se_fall)
+	_hits(3)
 
 
 func _crash(wall: Vector3, pace: float) -> void:
@@ -1076,7 +1100,7 @@ func _crash(wall: Vector3, pace: float) -> void:
 	_crash_motion = motion_goal
 	if motion_goal != 79:
 		_lose(0x40)
-	_sfx(se_fall)
+	_hits(3 if motion_goal == 79 else 4)
 
 
 func _crash_tick() -> void:
@@ -1200,7 +1224,7 @@ func start_jump(kind: int = JUMP_NORMAL) -> void:
 	_make_ready()
 	if goals:
 		goals.jump(global_position, _long_jump)
-	_sfx(se_jump)
+	_noise(9)
 	if trace:
 		print("trace jump at ", global_position, " kind ", kind, " speed ", snappedf(speed / TICK, 0.001), " heading ", snappedf(rad_to_deg(heading), 1.0), " launch ", _launch, " motion ", motion_goal)
 
@@ -1241,6 +1265,7 @@ func _pipe_launch() -> void:
 	# it turns up to face the ramp and the camera looks from the ramp's side
 	var along := tilt * Vector3(sin(heading), 0.0, cos(heading)) * (speed / TICK)
 	vy = maxf(along.y, _cf(0xFC))
+	cry(randi() % 2)
 	_air_motion = 58 + randi() % 2
 	motion_goal = _air_motion
 	var frames: int = anim.frames_of(_air_motion)
@@ -1337,7 +1362,7 @@ func _sink() -> void:
 	motion_goal = 90
 	_skid_latch = false
 	launch_camera = 0
-	_lose(0x44)
+	_lose(0x44, false)
 
 
 func _pit_tick() -> void:
@@ -1526,6 +1551,8 @@ func _land(hit: Dictionary, met: Array, moved: Vector3) -> void:
 	_wall_reaction(met, moved)
 	if mode != MODE_GROUND:
 		return
+	# FUN_004EFC20
+	_noise(8 if _surface in HARD_GROUND else 6)
 	if from_pipe and PIPE_TYPES.has(_surface):
 		# FUN_004E6950: coming down on a curved ramp turns the vertical speed into the speed along it
 		speed = drop * TICK
@@ -1543,7 +1570,6 @@ func _land(hit: Dictionary, met: Array, moved: Vector3) -> void:
 	if motion != 0:
 		motion_goal = motion
 		_skid_latch = true
-		_sfx(se_land)
 	else:
 		motion_goal = MOTION_IDLE
 		_skid_latch = false
@@ -1712,6 +1738,7 @@ func _skid_stop() -> void:
 	else:
 		motion_goal = MOTION_FALL_FAST
 		_brake_accel = -speed / (SKID_DIVISOR[3] if speed >= 2.77778 * TICK else SKID_DIVISOR[4])
+		_noise(12)
 
 
 func _lean_step() -> void:
@@ -1927,13 +1954,14 @@ func _struck() -> bool:
 		return _thrown(0, 1)
 	if got.is_empty() and shock and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
 		# FUN_004DD390: so does the current, with a shaking of its own
-		_lose(0x30)
+		_lose(0x30, false)
+		cry(12)
 		_tired = 90
 		anim.overlay(OVER_SHOCK, 90)
 		return false
 	if got.is_empty() and gas and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
 		# FUN_004DD230: the gas costs health and tires the skater
-		_lose(0x2C)
+		_lose(0x2C, false)
 		_tired = 90
 		anim.overlay(OVER_GAS, 90)
 		return false
@@ -1960,7 +1988,7 @@ func _struck() -> bool:
 		_bumped = _si(0x0)
 	else:
 		_lose(0x24 if holders > 0 and _flies() else 0x20)
-		_sfx(se_fall)
+	_noise(4)
 	heading = facing
 	_hit_motion(int(got["part"]) - 1, way, absf(speed) > 1.38889 * TICK, float(got["pace"]) > 0.462963, int(got.get("code", 0)) == 10)
 	return mode == MODE_CRASH and not _crash_air
@@ -1982,7 +2010,7 @@ func _thrown(way: int, part: int, cost := 0x28) -> bool:
 	# the side it brings him down
 	_end_pipe()
 	_lose(cost)
-	_sfx(se_fall)
+	_noise(3 if cost == 0x28 else 4)
 	if way in [3, 9] and not _flies():
 		_brake_accel = (speed if way == 3 else -speed) / _sf(0xD4)
 		speed = -speed if way == 3 else speed
@@ -2071,10 +2099,13 @@ func _held_tick() -> void:
 			_lose(0x24)
 
 
-func _lose(offset: int) -> void:
+func _lose(offset: int, cries := true) -> void:
 	# FUN_004DC5A0: a number of the character's block is what it costs, and the next loss of a held one waits
 	safe = _si(0x0)
 	hurt.emit(_ci(offset))
+	if cries:
+		# FUN_004EF6D0
+		cry(3 + randi() % 2)
 
 
 func _clip_done() -> bool:
@@ -2104,6 +2135,7 @@ func animate() -> void:
 			speed = -speed
 			_brake_accel = -_brake_accel
 	anim.tick()
+	_move_sounds()
 	if _skid_latch and anim.ended:
 		_skid_latch = false
 

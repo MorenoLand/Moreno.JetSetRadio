@@ -297,9 +297,11 @@ func _shoot() -> void:
 	if _shots == int(post.numbers["shots"]):
 		_arms = 15 if _arms == 14 else 18
 		_fire_light.start()
+		post.police.voices.say(self, 0x80004)
 	_shots -= 1
 	_wait = int(post.numbers["pause"])
 	if _shots < 1:
+		post.police.voices.hush(self)
 		shoots = false
 		_asked = false
 		_sure = false
@@ -335,6 +337,8 @@ func _play() -> void:
 		_sway = _forward(SWAY, _sway, true)[0]
 	_figure.show(pose)
 	_play_flame()
+	if _flame >= 0:
+		post.police.voices.feed(EnemyVoices.FLIERS, at)
 
 
 func _play_body() -> void:

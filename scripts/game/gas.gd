@@ -14,6 +14,7 @@ static var _poses := {}
 var state := FLIES
 var player: Skater
 var probe: WorldProbe
+var voices: EnemyVoices
 var _way: Vector3
 var _rise: float
 var _ticks := 0
@@ -60,6 +61,7 @@ func tick() -> void:
 			global_position = hit["position"]
 			state = BURSTS
 			visible = true
+			voices.say(self, 0x1000D)
 		elif _ticks > LONGEST:
 			state = GONE
 	elif state == BURSTS:

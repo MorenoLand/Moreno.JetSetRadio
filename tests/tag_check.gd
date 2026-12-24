@@ -54,6 +54,7 @@ func _spray(index: int, level: int) -> void:
 		var table: Dictionary = Assets.json("gestures")
 		var points: int = sp["data"]["points"].size()
 		used = points + 1
+		_expect("signs of class %d" % level, _stage._gestures._arrows.map(func(arrow: Dictionary) -> int: return arrow["gesture"]), _asked(table))
 		await _miss(table)
 		for step in points:
 			var seq: Dictionary = table["sequences"][_stage._tagger.tag["size"]][step]
@@ -71,6 +72,16 @@ func _spray(index: int, level: int) -> void:
 	_expect("class %d done" % level, sp["tagged"], true)
 	_expect("cans of class %d" % level, cans - _stage._tagger.cans, used)
 	_expect("points of class %d" % level, _stage._tagger.score - score, wanted)
+	for i in 200:
+		if _stage._gestures.pending() == 0:
+			break
+		await physics_frame
+	_expect("the points of class %d have come to the score" % level, [_stage._gestures.pending(), _stage._gestures._arrows.size(), _stage._hud_view.score], [0, 0, _stage._tagger.score])
+
+
+func _asked(table: Dictionary) -> Array:
+	var seq: Dictionary = table["sequences"][_stage._tagger.tag["size"]][_stage._tagger.tag["chain"]]
+	return seq["list"].slice(0, int(seq["count"])).map(func(n: float) -> int: return int(n))
 
 
 func _miss(table: Dictionary) -> void:

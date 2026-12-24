@@ -50,6 +50,8 @@ var _clip := Control.new()
 var _message := BitmapText.new()
 var _number := BitmapText.new()
 var _notice := BitmapText.new()
+var _hint := BitmapText.new()
+var hint := ""                          # the button that does something here
 var _state := 0                               # of the message: 0 none, 1 the lamp flashes, 2 the text runs, 3 it stays
 var _voice := 0
 var _wait := 0
@@ -66,7 +68,9 @@ func _init() -> void:
 	_clip.add_child(_message)
 	add_child(_number)
 	add_child(_notice)
-	for text in [_message, _number, _notice]:
+	add_child(_hint)
+	_hint.centered = true
+	for text in [_message, _number, _notice, _hint]:
 		text.font = "font24"
 		text.pitch = LETTER
 
@@ -144,6 +148,8 @@ func _draw() -> void:
 	draw_set_transform(origin, 0.0, Vector2(s, s))
 	_radio(origin, s)
 	_slide(origin, s)
+	_hint.text = hint
+	_put(_hint, origin, s, Vector2(320.0, 436.0))
 
 
 func _picture(name: String, index: int, at: Vector2, scale_by := 1.0) -> void:

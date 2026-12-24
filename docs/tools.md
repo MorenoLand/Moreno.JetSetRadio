@@ -167,7 +167,8 @@ python tools/pits.py [--exe DIR] [--out DIR]
 Converts stage geometry into glTF files under `assets/models/` and writes `assets/index.json`, which the viewer reads. Next to
 each stage it writes lineups of the vehicles (`stage<N>_vehicles.glb`) and of the people (`stage<N>_people.glb`) of the stage,
 and `assets/stages.json` with the place where the missions of each stage begin. The parked cars are in the stage file as one model per
-kind; the game places those of the mission.
+kind; the game places those of the mission. The people are there as one figure per type, with a skin over its bones. What the game
+shows only at times is in nodes of its own: `far_<district>` and `inside`, with the box of the latter in `stages.json`.
 
 ```
 python tools/extract.py                # stages 1 2 3 5 6
@@ -217,7 +218,8 @@ The character ids and the order of the containers come from the load lists in th
 
 Writes `assets/models/items.glb`: the two spray cans (`can0`, `can1`), the health items (`item_b0`, `item_b1`) and the soul
 (`item_c`) with their spin (`spin0` ... `spin4`); `marker0.glb` and `marker1.glb`, the arrow over a spot and over one a mission has marked;
-and `spray.glb`, the cloud at a can; `exit.glb`, the arrow at a way out. `piece0` and `piece1` are the cans somebody throws.
+and `spray.glb`, the cloud at a can; `exit.glb`, the arrow at a way out; `gestures/gesture<N>.glb` and `gestures/missed<N>.glb`, the sign of each
+gesture of the spraying and what becomes of it after a miss. `piece0` and `piece1` are the cans somebody throws.
 
 ```
 python tools/items.py
@@ -226,7 +228,7 @@ python tools/items.py
 ## sosb.py
 
 Decodes the one-shot sound banks of `E_SND_SE.AFS` (`SND_SE.AFS` with `--archive`). `--export` writes the common bank and the banks of
-the characters, the stages and the enemies as WAV files to `assets/audio/sfx/` and lists them in `assets/audio/sfx.json`; without it a bank is listed on the
+the characters, the stages and the enemies as WAV files to `assets/audio/sfx/` and lists them in `assets/audio/sfx.json`, with the part that repeats (`loop`) of those that go on; without it a bank is listed on the
 console and written with `--out`.
 
 ```

@@ -119,6 +119,7 @@ func tick() -> void:
 			_aim_tick()
 		ENDS:
 			shoots = false
+			post.police.voices.hush(self)
 			if _motion != FIRE and _motion != LOWER:
 				_state = RETURNS
 	if not hidden:
@@ -164,9 +165,11 @@ func _aim_tick() -> void:
 	if post.kind == GRENADES:
 		post.police.shoot(at, _count)
 		_count = (_count + 1) % CLOUDS
+		post.police.voices.say(self, 0x1000C)
 	else:
 		post.police.fire(from, _sure and _count != 1)
 		_count = 0
+		post.police.voices.tell(self, post.kind, EnemyVoices.ATTACKS)
 	_motion = FIRE
 	_played = -1
 	_shots -= 1

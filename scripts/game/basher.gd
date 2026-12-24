@@ -86,6 +86,7 @@ func _acts() -> bool:
 				state = SWINGS
 				_enter(LOW_BLOW if squad.player.global_position.y - at.y <= ABOVE else HIGH_BLOW)
 				_hand = 0 if _motion == LOW_BLOW else 1
+				squad.police.voices.say(self, 0x60003 if _motion == LOW_BLOW else 0x60002)
 			_face_him()
 		SWINGS:
 			# FUN_00518570
@@ -99,6 +100,8 @@ func _acts() -> bool:
 func _animate() -> void:
 	# FUN_00518E60 and FUN_00519030
 	super()
+	if _motion == 1 and _played == 1 and (int(_frame) == 4 or int(_frame) == 16):
+		squad.police.voices.tell(self, squad.kind, EnemyVoices.STEPS, 1, 1)
 	for motion: int in _flashes.keys():
 		_flashes[motion] += 1.0
 		if _flashes[motion] > float(_flash_frames[motion]) - 1.0:

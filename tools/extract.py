@@ -22,6 +22,7 @@ import mission
 import motion
 import ninja
 import props
+import program
 import pvr
 import spots
 import traffic
@@ -77,6 +78,12 @@ FLOATING_CARDS = {
 }
 
 
+# families that are not always drawn (FUN_0043F890): scenery for one district only, and a hall that shows while the skater is in a box
+# stage -> {family: name of the node}
+AT_TIMES = {"1": {4: "far_3", 5: "inside"}}
+INSIDE = {"1": 0x828964}                 # six points and six normals inwards
+
+
 def _quat(m):
     # rotation part of a row-major 4x4 matrix as a quaternion (x, y, z, w)
     r = [row[:3] for row in m[:3]]
@@ -130,7 +137,7 @@ def _prims(builder, pictures, used, groups):
         # cut-out cards (bicycles, leaves, grilles) are seen from both sides; the game does not cull them
         mat = builder.material(image, (1.0, 1.0, 1.0, 1.0), double or mask, mask, blend)
         out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"],
-                    "indices": g["indices"], "material": mat})
+                    "indices": g["indices"], "joints": g.get("joints"), "material": mat})
     return out
 
 
@@ -140,13 +147,43 @@ def _s16(word):
 
 
 def _add_people(builder, bindings, pictures, used, prims_for, blob, objs, cast):
-    """One node tree per people type, named `people_<type>`. The game copies a tree per person of a crowd and moves its
-    objects with the walk motion of the variant."""
+    """One figure per people type, its bones named `people_<type>_<n>`. The game copies a figure per person of a crowd and
+    moves its bones with the walk motion of the variant."""
     for type, model, list_at in cast:
         p = 0x8C000000 | (model & 0x01FFFFFF) if 0x20000000 <= model < 0x22000000 else model
         if p in objs:
             slots = bindings.choose(bindings.header(list_at), "ENEMY") if list_at else {}
-            _add_tree(builder, prims_for, blob, objs, p, slots, "people_%d" % type)
+            _add_figure(builder, prims_for, blob, objs, p, slots, "people_%d" % type)
+
+
+def _add_figure(builder, prims_for, blob, objs, root, slots, name):
+    """A tree with one skin over its objects: the triangles that join the limbs to the body have corners that follow
+    different objects."""
+    nodes, prims = ninja.read_tree(blob, objs, root)
+    worlds = ninja.world_matrices(nodes)
+    groups = {}
+    for pr in prims:
+        if pr.volume or not pr.indices:
+            continue
+        bound = slots.get(pr.texture) if pr.texture >= 0 else None
+        g = groups.setdefault((bound[:3] if bound else None, pr.double_sided, pr.alpha and (pr.diffuse >> 24) < 255),
+                              {"positions": [], "uvs": [], "colors": [], "indices": [], "joints": []})
+        base = len(g["positions"])
+        g["positions"] += [ninja.transform_point(worlds[owner], pos) for pos, owner in zip(pr.positions, pr.owners)]
+        g["uvs"] += pr.uvs
+        g["colors"] += [_color(c, pr.diffuse, bound is not None, pr.alpha) for c in pr.colors]
+        g["joints"] += pr.owners
+        g["indices"] += [base + i for i in pr.indices]
+    # a parent of its own, or the engine makes one skeleton of all of them
+    holder = builder.add_node("figure_" + name)
+    index, ids = {}, []
+    for i, (o, up) in enumerate(nodes):
+        at, rot, scale = _node_transform(o)
+        ids.append(builder.add_node("%s_%d" % (name, i), parent=index.get(up, holder), translation=at, rotation=rot, scale=scale))
+        index[o.addr] = ids[-1]
+    if groups:
+        skin = builder.skin(ids, [_inverse(w) for w in worlds])
+        builder.add_node(name, builder.mesh(name, prims_for(groups)), holder, skin=skin)
 
 
 def _add_props(builder, bindings, prims_for, blob, objs, stem, slots_for, fallback, game, exe):
@@ -243,13 +280,14 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
     vehicles = 0
     last = len(layout.FAMILIES.get(stem.upper(), [])) - 1      # the props: node trees of their own, see _add_props
     car_groups = {}
+    at_times = {name: {} for name in AT_TIMES.get(stem, {}).values()}
     for pl in placements:
         if pl.root in objs:
             placed_roots.add(pl.root)
             if pl.family == last:
                 continue
             instances.append((pl.root, layout.matrix(pl.pos, pl.rot, pl.scl), bindings.header(pl.list) if pl.list else None, False,
-                              None, None))
+                              at_times.get(AT_TIMES.get(stem, {}).get(pl.family)), None))
     if placements:
         # the parked vehicles the missions of the stage put in the world: one template a kind, placed by the game (tools/missions.py)
         for kind in sorted({sp.kind for sp in mission.stage_spawns(stem.upper(), game)}):
@@ -390,6 +428,8 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
                 _add_people(builder, bindings, pictures, used, prims_for, enemy, eobjs, cast)
                 motions = mission.walk_motions(bindings.image, stem.upper(), enemy)
                 break
+    for name, groups in at_times.items():
+        builder.add_node(name, mesh=builder.mesh(name, prims_for(groups)))
     for kind, groups in traffic_groups.items():
         builder.add_node("traffic_%d" % kind, mesh=builder.mesh("traffic_%d" % kind, prims_for(groups)))
     for kind, groups in car_groups.items():
@@ -591,6 +631,8 @@ def main(argv):
             entry["others"] = [[round(v, 2) for v in p] + [round(v, 2) for v in lk] for p, lk in begin[stem.upper()][1:6]]
         if cans.get(stem.upper()):
             entry["cans"] = [[round(c[0], 1), round(c[1], 1), round(c[2], 1), c[3]] for c in cans[stem.upper()]]
+        if stem in INSIDE:
+            entry["inside"] = [round(v, 4) for v in program.Program(os.path.join(exe, "jetsetradio.exe")).f32(INSIDE[stem], 36)]
         found_spots = spots.find(game, stem.upper()) if stem.upper() in layout.STAGE_ARCHIVES else []
         if found_spots:
             entry["spots"] = found_spots

@@ -4,8 +4,9 @@
 
 Writes assets/models/items.glb: one node per kind of can (`can0`, the small yellow one, and `can1`, the larger
 teal one), of health item (`item_b0`, `item_b1`) and the soul (`item_c`), and an animation for each (`spin0` ...), and
-marker0.glb and marker1.glb, the marker of a spot and of one with the other colour, spray.glb, the cloud at a can, and
-exit.glb, the arrow at a way out.
+marker0.glb and marker1.glb, the marker of a spot and of one with the other colour, spray.glb, the cloud at a can,
+exit.glb, the arrow at a way out, and models/gestures: the arrow of every gesture of the spraying and what is left of it
+after a miss.
 
 The cans are objects of the `main` block of PLAYER.AFS (member 16, loaded at 0x8C8E1000), drawn with the first
 picture of the XTFE block that follows it (member 17). The game's pickup code picks them by address:
@@ -23,9 +24,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import extract
 import glb
+import interface
 import motion
 import ninja
 import rig
+import scene
 
 BASE = 0x8C8E1000
 TURN = 2.0 * math.pi / 65536.0
@@ -37,6 +40,11 @@ CANS = [("can0", 0x8C8E1AEC, 0x8C8EADD0), ("can1", 0x8C8E283C, 0x8C8EAE98),
 # the markers over the spots and the cloud of a can that sprays: tree and motion (0x901010, 0x90104C, 0x901008)
 MOVING = [("marker0", 0x8C8EA6A0, 0x8C8EC4F8), ("marker1", 0x8C8E7140, 0x8C8ED558), ("spray", 0x8C8E3D2C, 0x8C8EB1C8),
           ("exit", 0x8C8EA7D4, 0x8C8EEE70)]              # and the arrow at a way out (0x90109C, 0x901144)
+
+# by the number of the gesture: trees and motions, trees and motions after a miss (0x9010AC, 0x901154, 0x901158, 0x90115C)
+GESTURES = {"gesture": (0x8C8F6654, 0x8C8F6680), "missed": (0x8C8F66AC, 0x8C8F66D8)}
+GESTURE_COUNT = 11
+GESTURE_SHEET = ("GAME.AFS", 1, 0)          # the first of the sheets of the display (0x908E34)
 
 
 def export(game, out_dir):
@@ -86,9 +94,14 @@ def export(game, out_dir):
     path = os.path.join(out_dir, "models", "items.glb")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)
-    for name, address, move in MOVING:
+    os.makedirs(os.path.join(out_dir, "models", "gestures"), exist_ok=True)
+    arrows = [("gestures/%s%d" % (kind, n), blob.u32(trees + 4 * n), blob.u32(moves + 4 * n)) for kind, (trees, moves) in GESTURES.items() for n in range(1, GESTURE_COUNT)]
+    display = scene.Scene(game, None, pictures, "E_GAME.AFS", 0, interface.HUD_BASE, scene.LANGUAGE)
+    signs = (GESTURE_SHEET,) + display.png(GESTURE_SHEET)
+    for name, address, move in MOVING + arrows:
         builder = glb.Builder()
-        order = rig.add_skinned_tree(builder, blob, objs, address, lambda n: (("PLAYER.AFS", 17, 0), png, alpha), name)
+        look = signs if name.startswith("gestures/") else (("PLAYER.AFS", 17, 0), png, alpha)
+        order = rig.add_skinned_tree(builder, blob, objs, address, lambda n: look, name)
         nodes = ninja.tree_nodes(objs, address)
         m = motion.read(blob, move, len(nodes))
         rig.add_motions(builder, nodes, [m], {o.addr: node for o, node in order})

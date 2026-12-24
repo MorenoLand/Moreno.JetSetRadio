@@ -21,6 +21,7 @@ enum {STARTS, GOES, BURSTS, ENDS, GONE}
 
 var state := STARTS
 var at: Vector3
+var by := 0                            # whose it is, for the sound of the blast
 var was: Vector3
 var touched := false                   # +0x2D4
 var _police: Police
@@ -107,7 +108,7 @@ func tick(camera: Camera3D) -> void:
 			state = ENDS
 			_ticks = 0
 			_leave(at)
-			_police.burst(at)
+			_police.burst(at, by)
 		ENDS:
 			_ticks += 1
 			_leave(at)

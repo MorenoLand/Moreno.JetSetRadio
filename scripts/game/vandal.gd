@@ -202,6 +202,8 @@ func _run() -> void:
 
 func _begin(clip: int) -> void:
 	if _clip != clip:
+		if clip == THROWS:
+			police.voices.say(self, (kind << 16) + 5)
 		_clip = clip
 		_frame = 0.0 if clip == THROWS else _stride
 
@@ -233,6 +235,7 @@ func _effects() -> void:
 		_cloud_frame = (_cloud_frame + 1) % 10
 		if way.dot(_facing) > OUT if _wall == Vector3.INF else way.dot(_wall) < -OUT:
 			_cloud.visible = true
+			police.voices.feed(EnemyVoices.CANS, at)
 			_cloud_figure.show(_cloud_figure.pose(0, float(_cloud_frame)))
 			_cloud.global_transform = Transform3D(Basis(Vector3.UP, atan2(way.x, way.z)) * Basis(Vector3.RIGHT, -atan2(way.y, Vector2(way.x, way.z).length())), to)
 	_mark.visible = _mark_frame >= 0 and visible

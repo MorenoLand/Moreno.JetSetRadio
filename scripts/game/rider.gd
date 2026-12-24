@@ -8,6 +8,7 @@ const TURNS := 9                       # the motion of the wheels
 const THROWS := {2: 32, 3: 27, 4: 16, 5: 16, 6: 14, 7: 14}      # the frame in which the headlight is out
 # how far it turns in a slide and the frame that is held (FUN_005021C0)
 const BENDS := {1: [0x2000, 7], 2: [-0x2000, 7], 3: [0x3000, 10], 4: [-0x3000, 10], 5: [0x4000, 13], 6: [-0x4000, 13], 7: [0x6000, 19], 8: [-0x6000, 19], 9: [0x6000, 19], 10: [-0x6000, 19]}
+const KNOCKS := {2: [1.0, 21.0, 32.0], 3: [15.0, 27.0, 37.0], 4: [1.0, 16.0, 22.0], 5: [1.0, 16.0, 22.0], 6: [14.0], 7: [14.0]}
 const FASTEST := 8.33333
 const LEANS := 0.84
 const LEAN_BY := 0x222
@@ -145,7 +146,10 @@ func _act() -> void:
 				_coasting = true
 				_slow()
 		17:
-			_does = 0
+			# FUN_00501640
+			if not police.voices.speaks(self, 1):
+				police.voices.say(self, (kind << 16) + 3 + randi() % 3, 1)
+				_does = 0
 		18:
 			if _state == SPINS_LEFT or _state == SPINS_RIGHT:
 				_wind_down()
@@ -246,6 +250,7 @@ func _play() -> void:
 		SHAKEN:
 			_frame = 0.0 if first else fmod(_frame + 1.0, float(_frames[clip]))
 			_yaw = _yaw if first else turn
+	_noise(first, KNOCKS, FROM_LEFT, SLIDES_LEFT, 0, 2, EnemyVoices.RIDERS)
 	_wheel = fmod(_wheel + rolls, float(_frames[TURNS]))
 	var figure := _broken if _wreck.visible else _figure
 	_car.visible = not _wreck.visible

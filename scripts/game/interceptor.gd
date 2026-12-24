@@ -19,6 +19,8 @@ const SKIPS := [1.0, 18.0]
 const PUSH := 0.7                      # how much of a contact is left in the way it goes on (FUN_00509AC0)
 const LIGHT := 0.88                    # how much of its own way counts against a motorcycle
 enum {STARTS, WAITS, DRIVES, COASTS}
+const CLANGS := {2: [0.0, 9.0], 3: [1.0, 18.0], 4: [1.0, 18.0], 5: [0.0, 19.0, 30.0], 6: [0.0, 19.0, 30.0], 7: [16.0, 23.0], 8: [16.0, 23.0], 9: [0.0, 9.0], 10: [0.0, 8.0]}     # the frames in which a car is heard hitting something
+const SCREAMS := 5                     # after so many ticks in the air
 
 var police: Police
 var player: Skater
@@ -87,6 +89,7 @@ var anchor: Vector3                    # the place of the box, now and a tick ag
 var anchor_was: Vector3
 var _effects := {}                     # name -> {node, figure, frame, frames}
 var _tail := ""
+var _clanged := -1.0
 var _flash_from: Vector3
 var _flash_drop := 0.0
 
@@ -207,6 +210,9 @@ func _settle() -> void:
 		at = _goes
 		_aloft = true
 		_dropped += 1
+		if _dropped == SCREAMS and kind == Squad.PATROL:
+			# FUN_00531190
+			police.voices.say(self, 0xB0003, 1, true)
 	else:
 		at = Vector3(hit["position"].x, ground["position"].y, hit["position"].z)
 		_lift = at.y - old.y
@@ -388,7 +394,10 @@ func _act() -> void:
 				_coasting = true
 				_slow()
 		16:
-			_does = 0
+			# FUN_00530430
+			if not police.voices.speaks(self, 1):
+				police.voices.say(self, (kind << 16) + randi() % 3, 1)
+				_does = 0
 
 
 func _wind_down() -> void:
@@ -532,6 +541,7 @@ func _play() -> void:
 				_frame += 1.0
 		16:
 			_done = true
+	_noise(first, CLANGS, 11, 14, 4 if kind == Squad.PATROL else 0, 6 if kind == Squad.PATROL else 2, EnemyVoices.PATROLS if kind == Squad.PATROL else EnemyVoices.CHASERS)
 	_wheel = fposmod(_wheel + rolls, float(_frames[ROLLS]))
 	var figure := _broken if _wreck.visible else _figure
 	_car.visible = not _wreck.visible
@@ -540,6 +550,17 @@ func _play() -> void:
 	figure.show(figure.over(figure.pose(clip, _frame), figure.pose(ROLLS, _wheel), _moved[ROLLS]))
 	_stand()
 	_show_effects()
+
+
+## The engine, the tyres, and the body at the frames it hits something.
+func _noise(first: bool, clangs: Dictionary, runs: int, slides: int, clang: int, tyres: int, engine: int) -> void:
+	if _shown >= runs and _shown != 16 or type == 0x1F and _shown == 16:
+		police.voices.feed(engine, at)
+	if not first and _shown in [slides, slides + 1]:
+		police.voices.say(self, (kind << 16) + tyres, 1)
+	if (first or _frame != _clanged) and _frame in clangs.get(_shown, []) or first and _shown == 16 and type != 0x1F:
+		police.voices.say(self, (kind << 16) + clang, 0, true)
+	_clanged = _frame
 
 
 func _break(clip: int) -> void:

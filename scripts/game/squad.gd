@@ -10,6 +10,9 @@ const BEFORE := 5                      # inside four corners that turn with it
 const HEAD_ON := 0x1555
 const DROPPING := 300                  # how long it waits for those who still come down
 const SHOOTERS := 4
+const RUN_VOICE := 1                   # a squad speaks with four voices: it sees him with the first
+const WARN_VOICE := 2
+const SEND_VOICE := 3
 const SHOTS := 5
 const BOMBERS := 5                     # they blow up,
 const SHOCKERS := 23                   # or have current in their hands
@@ -176,6 +179,9 @@ func tick() -> void:
 			gone = members.is_empty()
 	if not carried.is_empty() and not members.is_empty():
 		police.spots.move(carried, Transform3D(Basis(Vector3.UP, members[0].rotation.y), members[0].at), not hidden)
+	var walk := members.filter(func(m: Officer) -> bool: return m.in_place).size()
+	if kind != DOGS and walk > 0 and speed != 0.0:
+		police.voices.walk(at, walk)
 	_was = player.global_position
 
 
@@ -195,6 +201,7 @@ func wake() -> void:
 	if state != ASLEEP:
 		return
 	state = STARTLED
+	police.voices.tell(self, kind, EnemyVoices.SEES, members.size())
 	for member in members:
 		member.asleep = false
 
@@ -440,10 +447,16 @@ func _attack_tick() -> void:
 		_stood = 0
 		head_on = false
 		state = CHOOSE
+		police.voices.hush(self, RUN_VOICE)
 	else:
 		var closes := not _stands if kind == GUNNERS else _attack == READY or _attack == SENDS and not kind in SPRAYERS
 		if closes:
 			_close_in()
+			var run := members.filter(func(m: Officer) -> bool: return m.in_place).size()
+			if run > 0:
+				police.voices.tell(self, kind, EnemyVoices.RUNS, run, RUN_VOICE)
+		else:
+			police.voices.hush(self, RUN_VOICE)
 		if (closes or kind == GUNNERS) and _leader == null:
 			police.escape.chased_by(kind, members.size(), at.distance_to(player.global_position) if kind == GUNNERS else _gap)
 
@@ -471,6 +484,7 @@ func _direct_fire() -> void:
 				one = one._follower
 			_shots = SHOTS
 			_salvos = count / SHOTS + 3
+			police.voices.tell(self, kind, EnemyVoices.WARNS, 1, WARN_VOICE)
 		SENDS:
 			if _leaving or not attacks:
 				_attack = READY
@@ -493,6 +507,7 @@ func _direct_fire() -> void:
 					_turn_ticks = 0
 					_salvos -= 1
 					firing = true
+					police.voices.tell(self, kind, EnemyVoices.SENDS, 1, SEND_VOICE)
 				else:
 					_turn_ticks += 1
 			if not firing:
@@ -537,6 +552,7 @@ func _direct_guns() -> void:
 				_shots = int(_numbers["most"])
 				_stands = true
 				_sent = 0
+				police.voices.tell(self, kind, EnemyVoices.WARNS, 1, WARN_VOICE)
 			_next_shot = 0
 			_attack = GATHERS
 		GATHERS:
@@ -555,6 +571,7 @@ func _send_guns() -> void:
 			_turn_ticks = 0
 			firing = true
 			_shots = int(_numbers["most"])
+			police.voices.tell(self, kind, EnemyVoices.SENDS, 1, SEND_VOICE)
 		if not firing:
 			var one := _follower
 			while one:
@@ -681,7 +698,10 @@ func _direct() -> void:
 				else:
 					_attack = SENDS
 					_sent = 0
-					_turn_ticks = 1 if head_on or not members.any(func(m: Officer) -> bool: return m.in_place) else int(_numbers["back"])
+					var stands := members.any(func(m: Officer) -> bool: return m.in_place)
+					_turn_ticks = 1 if head_on or not stands else int(_numbers["back"])
+					if stands:
+						police.voices.tell(self, kind, EnemyVoices.SENDS, 1, SEND_VOICE)
 		SENDS:
 			if _leaving:
 				_attack = WAITS

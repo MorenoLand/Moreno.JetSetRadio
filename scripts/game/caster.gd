@@ -129,6 +129,7 @@ func _act() -> void:
 		RESTING:
 			# FUN_0050BC40
 			_turn_rings()
+			police.voices.feed(EnemyVoices.CURRENTS, at)
 			_apart = maxi(_apart - 1, 0)
 			_size = minf(_size + BIG / RESTS, BIG)
 			_wait -= 1
@@ -136,6 +137,7 @@ func _act() -> void:
 				_wait = 0
 				if _wakes():
 					_does = RAISES
+					police.voices.say(self, 0x160000, 0, true)
 					_wait = APART
 					_rings.assign([1, 1, 1])
 					_clip = GOES
@@ -154,6 +156,7 @@ func _act() -> void:
 			_wait += 1
 			if _wait > APART:
 				police.sweep((_hand(0) + _hand(1)) * 0.5, turn)
+				police.voices.say(self, 0x160001, 0, true)
 				_wait = 0
 				_cast += 1
 				if _cast >= WAVES:

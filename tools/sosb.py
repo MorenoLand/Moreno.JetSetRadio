@@ -171,6 +171,8 @@ def export(game, exe, out_dir, archive="E_SND_SE.AFS"):
             if name not in files:
                 files[name] = {"file": name, "seconds": round(s.length / max(s.rate, 1), 2), "looping": s.looping,
                                "uses": []}
+                if s.looping:
+                    files[name]["loop"] = [s.loop_start, s.loop_end]
                 write_wav(os.path.join(out_dir, "audio", "sfx", name), s)
             files[name]["uses"].append([member, s.index])
     result = {"archive": archive, "common": common, "characters": characters, "stages": stages, "garage": garage, "enemies": enemies, "sounds": list(files.values())}

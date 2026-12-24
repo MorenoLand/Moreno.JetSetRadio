@@ -154,6 +154,7 @@ func _direct() -> void:
 			_between = 0
 			_shooters = int(numbers["most"])
 			_attack = FIRES
+			police.voices.tell(self, kind, EnemyVoices.WARNS, 1, Squad.WARN_VOICE)
 		FIRES:
 			_fire()
 
@@ -168,6 +169,7 @@ func _fire() -> void:
 	if _ticks >= int(numbers["salvo"]):
 		_ticks = 0
 		_salvo = true
+		police.voices.tell(self, kind, EnemyVoices.SENDS, 1, Squad.SEND_VOICE)
 		_shooters = int(numbers["most"])
 	if not _salvo:
 		var away := player.global_position - here()

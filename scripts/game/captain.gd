@@ -225,6 +225,7 @@ func _act() -> void:
 				_wait = 1
 				_left = int(_numbers["shots"])
 				_clip = DRAWING
+				police.voices.say(self, 0x110002)
 				_hand = randi() % 2
 			_wait += 1
 			if _wait - 1 >= int(_numbers["draws"]):
@@ -240,6 +241,7 @@ func _act() -> void:
 			if _wait == 1:
 				_clip = LOWERS
 				speed = 0.0
+				police.voices.say(self, 0x110004 if player.ending != 0 else 0x110003, 0, true)
 				_follows = true
 			elif _wait - 1 > AWAY:
 				state = PICKS
@@ -275,6 +277,8 @@ func _act() -> void:
 			var sprayed: bool = not _seen.is_empty() and (_seen["tagged"] or int(_seen["count"]) > 0)
 			_clip = LOOKING if sprayed else RESTING
 			_wait = LOOKS if sprayed else RESTS
+			if sprayed:
+				police.voices.say(self, 0x110003, 0, true)
 			_met()
 		LOOKS_ROUND:
 			turn = Skater.rotate_bams(turn, _face, int(_numbers["turn"]))
@@ -294,6 +298,7 @@ func _act() -> void:
 			_hurry_off()
 		SPRAYED:
 			# FUN_0052C520
+			police.voices.say(self, 0x110003, 0, true)
 			speed = 0.0
 			_follows = true
 			_draws = false
@@ -362,6 +367,7 @@ func _notice() -> void:
 		state = CHASE
 		_follows = true
 		_hunts = true
+		police.voices.say(self, 0x110000 + randi() % 2, 0, true)
 
 
 func _on_way() -> bool:
@@ -462,6 +468,7 @@ func _fire() -> void:
 					_sure = player.can_be_shot()
 				return
 			_clip = FIRING
+			police.voices.say(self, 0x110005 if _left >= 1 else 0x110006, 2, true)
 			if _left >= 1:
 				police.fire(at + Vector3.UP * FIRES_FROM, _sure and _left <= UNASKED)
 				_asked = false

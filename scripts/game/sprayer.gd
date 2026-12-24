@@ -198,6 +198,7 @@ func _animate() -> void:
 	if _motion == BLOWING:
 		if _stream == null:
 			_blow(_lasts)
+			squad.police.voices.tell(self, squad.kind, EnemyVoices.ATTACKS)
 		elif _stream.stops:
 			_enter(LOWERS)
 	elif _motion == LOWERS and _played == LOWERS and _frame >= int(_frames[MOTIONS[LOWERS][0]]) - 1 and _is_out():

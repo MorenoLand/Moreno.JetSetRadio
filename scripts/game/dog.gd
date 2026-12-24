@@ -107,6 +107,7 @@ func _land() -> void:
 	_pitch = 0
 	_enter(5)
 	speed = 0.0
+	squad.police.voices.tell(self, squad.kind, EnemyVoices.ATTACKS)
 
 
 func _waits() -> void:

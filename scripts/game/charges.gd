@@ -34,6 +34,8 @@ func tick(here: Vector3) -> void:
 		elif charge["does"] == LIT:
 			charge["ticks"] += 1
 			charge["does"] = LIT if charge["ticks"] < BURNS else GOES_OFF
+			if charge["does"] == LIT:
+				police.voices.feed(EnemyVoices.FUSES, at)
 		elif called or at.distance_to(here) <= NEAR:
 			charge["does"] = LIT
 		elif _leaving:

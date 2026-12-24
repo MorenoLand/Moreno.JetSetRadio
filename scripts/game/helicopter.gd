@@ -622,9 +622,10 @@ func _launch() -> void:
 		return
 	var frame := Transform3D(_basis_of(), at) * _figure.skeleton().get_bone_global_pose(0)
 	var moves := player.global_position - _was_player
+	police.voices.say(self, (kind << 16) + 1, 0, true)
 	for side in 2:
 		var p: Array = _made["tubes"][_tube][side]
-		police.launch(frame * Vector3(p[0], p[1], p[2]), player.global_position + moves * float(side + 1), _made["missile"])
+		police.launch(frame * Vector3(p[0], p[1], p[2]), player.global_position + moves * float(side + 1), _made["missile"], 2 if kind == EAGER else 1)
 	_salvo -= 1
 	if _salvo < 1:
 		_rest = int(_numbers["rests"])
@@ -657,6 +658,7 @@ func _fight() -> void:
 	match _attack:
 		READY:
 			# FUN_005112A0
+			police.voices.say(self, kind << 16)
 			_load()
 			_wait = int(_numbers["first"])
 		SHOOTING:
@@ -738,6 +740,8 @@ func _play() -> void:
 			pose = _figure.over(pose, _figure.pose(RECOIL, next[0]), _moved[RECOIL])
 	_figure.show(_figure.over(pose, _figure.pose(ROTORS, _rotor), _moved[ROTORS]))
 	_rotor = _forward(ROTORS, _rotor, false)[0]
+	if _does > NEXT and _does < WRECKED:
+		police.voices.feed(EnemyVoices.ROTORS, at)
 
 
 func _break_up() -> void:
@@ -750,6 +754,8 @@ func _break_up() -> void:
 	match _clip:
 		BURSTS:
 			_frame = 0.0 if first else minf(_frame + 1.0, float(int(lasts[0]) - 1))
+			if first:
+				police.voices.say(self, (kind << 16) + 2, 1, true)
 			_times[0] = 0.0 if first else _times[0] + 1.0
 			if not first and _times[0] >= 60.0:
 				_clear[0] = minf(_clear[0] + 0.05, 1.0)
@@ -767,6 +773,8 @@ func _break_up() -> void:
 					_clear[2 * n + 1] = minf(_clear[2 * n + 1] + (0.111111 if _times[n] >= 4.0 else 0.0), 1.0)
 				if _times[2] >= 78.0:
 					_clip = STILL
+			if first or _frame in [17.0, 22.0]:
+				police.voices.say(self, (kind << 16) + 2, 1, true)
 		STILL:
 			_frame = float(int(lasts[1]) - 1)
 	_wreck_figure.show(_wreck_figure.pose(0 if _clip == BURSTS else 1, _frame))

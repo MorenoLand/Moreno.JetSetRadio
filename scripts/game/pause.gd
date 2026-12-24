@@ -6,7 +6,7 @@ extends Control
 signal resumed
 signal left
 
-enum {OPENS, MENU, MAP, ASKS}
+enum {OPENS, MENU, MAP, ASKS, KEYS}
 
 const TICK := 1.0 / 30.0
 const OPEN_TICKS := 30
@@ -46,6 +46,7 @@ const RETURN := 175
 const FOOT := 660.0
 const BESIDE := 16.0
 const YELLOW := Color("ffff00")
+const KEYS_AT := [680.0, 795.0, 915.0]
 
 var state := OPENS
 var lines: Array = []                   # the names of the entries
@@ -65,6 +66,7 @@ var _on_map: Array = []
 var _writing := Control.new()           # what is written on the sheet
 var _menu := Control.new()
 var _entries: Array = []
+var _keys := Control.new()
 var _box: MessageBox
 var _ticks := 0
 var _time := 0.0
@@ -155,6 +157,19 @@ func _ready() -> void:
 	for i in lines.size():
 		_entries.append(_text(LINES[lines[i]], Vector2(LINE.x, (i + FIRST) * LINE.y)))
 	_entries.append(_text(BACK, BACK_AT))
+	_keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_keys)
+	var rows := Controls.rows()
+	for i in rows.size():
+		for k in 3:
+			var says := BitmapText.new()
+			says.font = "pausemenu"
+			says.tint = YELLOW if k == 0 else Color.WHITE
+			says.text = rows[i][k]
+			says.text_scale = 0.7
+			says.middle = true
+			says.position = Vector2(KEYS_AT[k], (i + FIRST) * LINE.y)
+			_keys.add_child(says)
 	_foot()
 	resized.connect(_fit)
 	_fit()
@@ -223,7 +238,7 @@ func _foot() -> void:
 
 func _fit() -> void:
 	_view.size = Vector2i(size.max(Vector2(2, 2)))
-	for part: Array in [[_writing, Vector2(640.0, 480.0)], [_menu, ROOM]]:
+	for part: Array in [[_writing, Vector2(640.0, 480.0)], [_menu, ROOM], [_keys, ROOM]]:
 		var s := minf(size.x / part[1].x, size.y / part[1].y)
 		part[0].scale = Vector2(s, s)
 		part[0].position = (size - part[1] * s) * 0.5
@@ -249,13 +264,14 @@ func _show() -> void:
 		_pose(piece, mini(_ticks, piece[3] - 1))
 	_writing.visible = state != OPENS
 	_menu.visible = state != OPENS
+	_keys.visible = state == KEYS
 	for piece: Array in _on_map:
 		piece[0].visible = state == MAP and (not piece[4] or _ticks % BLINK < BLINK / 2)
 		if piece[3] > 0:
 			_pose(piece, _ticks % piece[3])
 	for i in _entries.size():
-		_entries[i].visible = (state == MAP) == (i == lines.size())
-		_swell(_entries[i], state == MAP or i == line)
+		_entries[i].visible = (state in [MAP, KEYS]) == (i == lines.size())
+		_swell(_entries[i], state in [MAP, KEYS] or i == line)
 
 
 func _pose(piece: Array, frame: int) -> void:
@@ -297,7 +313,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func choose() -> void:
 	# FUN_005CB1C0
-	if state == MAP:
+	if state in [MAP, KEYS]:
 		state = MENU
 		Sound.sfx(Sound.BACK)
 		return
@@ -306,6 +322,9 @@ func choose() -> void:
 			_go_on()
 		"map":
 			state = MAP
+			Sound.sfx(Sound.CONFIRM)
+		"options":
+			state = KEYS
 			Sound.sfx(Sound.CONFIRM)
 		"garage", "title", "exit":
 			state = ASKS

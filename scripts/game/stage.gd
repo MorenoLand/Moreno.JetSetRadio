@@ -35,6 +35,7 @@ const CAMERA_BEGINS := 2
 const VOICE_GROUP := 6                        # of FUN_00416290: the first bank of the character
 
 var _world: Node3D
+var _at_times: Array[Node3D] = []      # what is not always drawn: far scenery of a district, a hall that shows from inside
 var _stage_nodes: Array = []
 var _sky: Array = []
 var _zone_nodes: Array = []
@@ -53,6 +54,7 @@ var _can_count := 0
 var _item_count := 0
 var _can_label: Label
 var _hud_view: Hud
+var _gestures := GestureView.new()
 var _sign := WaySign.new()
 var _closing: Closing                  # the picture of a way out he went through; everything else waits
 var _scene: EventScene                 # a scene of the mission, for which everything else waits too, and the one that is due
@@ -69,7 +71,7 @@ var _car_templates := {}           # vehicle type -> the mesh instance of the st
 var _traffic_templates := {}       # vehicle type -> the mesh instance of the stage file that is copied per car
 var _traffic: Array = []           # driving vehicles: {node, route, frame, speed, end, box, now, was}
 var _traffic_solids := {}          # type -> the solids of its hull
-var _people_templates := {}        # people type -> the node tree of the stage file that is copied per person
+var _people_templates := {}        # people type -> the figure of the stage file that is copied per person
 var _crowd := Crowd.new()
 var _spots: Spots
 var _tagger: Tagger
@@ -178,6 +180,7 @@ func _ready() -> void:
 	_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_black)
 	layer.add_child(_hud_view)
+	layer.add_child(_gestures)
 	_curtain.color = Color.BLACK
 	_curtain.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -197,6 +200,7 @@ func _ready() -> void:
 	_police.dropped.connect(_drop_item)
 	_tagger = Tagger.new(_skater, _spots)
 	_tagger.heard.connect(_sfx)
+	_tagger.view = _gestures
 	_load_people()
 	_load_props()
 	await get_tree().physics_frame
@@ -320,12 +324,12 @@ func _collect_stage(node: Node) -> void:
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
 		stack.append_array(n.get_children())
-		if n.get_parent() != null and (str(n.get_parent().name).begins_with("prop_")
-				or str(n.get_parent().name).begins_with("people_")):
+		if n.get_parent() != null and str(n.get_parent().name).begins_with("prop_"):
 			pass
-		elif n is Node3D and str(n.name).begins_with("people_"):
-			n.visible = false
-			_people_templates[int(str(n.name).substr(7))] = n
+		elif n is MeshInstance3D and str(n.name).begins_with("people_"):
+			var figure: Skeleton3D = n.get_parent()
+			figure.visible = false
+			_people_templates[int(str(n.name).substr(7))] = figure
 		elif n is MeshInstance3D and str(n.name).begins_with("traffic_"):
 			n.visible = false
 			_traffic_templates[int(str(n.name).substr(8))] = n
@@ -335,6 +339,8 @@ func _collect_stage(node: Node) -> void:
 		elif n is Node3D and str(n.name).begins_with("prop_"):
 			n.visible = false
 			_prop_templates[int(str(n.name).substr(5))] = n
+		elif n is MeshInstance3D and (n.name == "inside" or str(n.name).begins_with("far_")):
+			_at_times.append(n)
 		elif n is MeshInstance3D and str(n.name).begins_with("backdrop"):
 			_make_sky(n)
 		elif n is MeshInstance3D:
@@ -602,6 +608,9 @@ func _load_mission() -> void:
 
 func _start_music() -> void:
 	if _background:
+		# FUN_00413EC0: the demonstration behind the title is a stage of its own in the lists, unless the menu is open already
+		if not Sound.plays():
+			Sound.tune(MissionMusic.RIVALS[0][randi() % 21])
 		return
 	if _mission:
 		var roll := randi() % 30
@@ -717,7 +726,7 @@ func _begin_scene() -> void:
 
 
 func _clear_away(bars: Array[ColorRect]) -> void:
-	_put_away = ([_hud_view, _sign, _skater, _police, _crowd, _spots] + _cans.map(func(can: Dictionary) -> Node: return can["node"]) \
+	_put_away = ([_hud_view, _gestures, _sign, _skater, _police, _crowd, _spots] + _cans.map(func(can: Dictionary) -> Node: return can["node"]) \
 			+ _traffic.map(func(car: Dictionary) -> Node: return car["node"])).filter(func(n: Variant) -> bool: return is_instance_valid(n) and n.visible)
 	for n in _put_away:
 		n.visible = false
@@ -775,7 +784,7 @@ func _mission_ended(won: bool) -> void:
 func _begin_end() -> void:
 	# FUN_004D36A0: a won mission ends in the pose of the skater at a place of the district; FUN_004E3790: a lost one where the
 	# skater stands. Each has the camera motion of the character
-	_tagger.tag = {}
+	_tagger.leave()
 	if _skater.ending > 0:
 		var places: Array = _mission.rules["ends"]
 		var place: Array = places[clampi(_props.district(), 0, places.size() - 1)]
@@ -1138,6 +1147,9 @@ func _update_props() -> void:
 	if _skater.model:
 		var known := _props.hits
 		_props.tick(_skater.anim.balls(_hull), _skater.global_position, _skater.flat.normalized(), _skater.speed / Skater.TICK)
+		# FUN_0043F890
+		for n in _at_times:
+			n.visible = _props._in_cell(Assets.json("stages")[str(data.get("stage_id", "1"))]["inside"], _skater.global_position) if n.name == "inside" else n.name == "far_%d" % _props.district()
 		if Skater.trace and _props.hits != known:
 			print("prop hit ", _props.hits, " block ", _props.block, " speed ", snappedf(_skater.speed / Skater.TICK, 0.01))
 
@@ -1264,9 +1276,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		_hud_view.ticks_left = roundi(_clock_left * Skater.TICK)
 		_hud_view.cans = _tagger.cans
-		_hud_view.score = _tagger.score
+		_hud_view.score = _tagger.score - _gestures.pending()
 		_hud_view.health = _health
+	_hud_view.hint = "%s: SPRAY" % Controls.name_of("spray") if _demo.is_empty() and _tagger.offers() else ""
 	_hud_view.tick()
+	_gestures.tick(int(_tagger.tag.get("k", 0)))
 	if _skater.ending != 0 and _skater.mode != Skater.MODE_END and ((_tagger.tag.is_empty() and _skater.mode == Skater.MODE_GROUND) or (_skater.ending < 0 and not _tagger.tag.is_empty())):
 		_begin_end()
 	_update_cans(delta)
@@ -1417,9 +1431,10 @@ func debug_changed() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("jump") and not event.is_echo():
 		_skater.pad.latch = true
-	if not _demo.is_empty() and (event.is_action_pressed("back") or event.is_action_pressed("confirm")
-			or (event is InputEventKey and event.pressed and not event.echo and event.keycode != KEY_F1)):
-		_leave_demo()
+	if not _demo.is_empty():
+		# FUN_004C18F0: only the button that confirms; the space bar is left out, it is the jump of whoever thinks he plays already
+		if event.is_action_pressed("confirm") and not (event is InputEventKey and event.keycode == KEY_SPACE):
+			_leave_demo()
 	elif _scene:
 		if event.is_action_pressed("confirm") and int(_mission.rules["chapter"]) == 0:
 			_scene.skip()

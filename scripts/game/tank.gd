@@ -505,6 +505,7 @@ func _aims() -> void:
 		_does = SHOOTS
 		_motion = BIG_SHOT
 		_shoot()
+		police.voices.say(self, 0xA0000)
 
 
 func _shoot() -> void:
@@ -550,6 +551,8 @@ func _animate() -> void:
 		_played = _motion
 		_frame = 0.0
 		_shake = 0.0
+	if _played >= SETS_OFF and _played <= TURN_FIRST:
+		police.voices.feed(EnemyVoices.TRACKS, at)
 	match _played:
 		STANDS_STILL:
 			_clip = IDLE
