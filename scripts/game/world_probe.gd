@@ -58,13 +58,36 @@ func ground(from: Vector3, to: Vector3, mask: int = RAY_GROUND) -> Dictionary:
 	query.hit_back_faces = not typed
 	var hit := space.intersect_ray(query)
 	if typed:
-		return hit
+		return _settled(hit, from, to)
 	var guard := 0
 	while not hit.is_empty() and (hit["normal"] as Vector3).y < FLOOR_NORMAL and guard < 6:
 		# a wall seen through: carry on under it
 		query.from = (hit["position"] as Vector3) + (to - from).normalized() * 0.05
 		hit = space.intersect_ray(query)
 		guard += 1
+	return hit
+
+
+static func _settled(hit: Dictionary, from: Vector3, to: Vector3) -> Dictionary:
+	# FUN_0049A9F0: the crossing worked out in the 32 bit steps of the game. A ray whose end only touches the face finds nothing
+	var face := int(hit.get("face_index", -1))
+	if face < 0 or not (hit["collider"] as Node3D).global_transform.is_equal_approx(Transform3D.IDENTITY):
+		return hit
+	var shape := _shape_of(hit["collider"], int(hit["shape"])).shape
+	if not shape.has_meta("points"):
+		shape.set_meta("points", (shape as ConcavePolygonShape3D).get_faces())
+	var points: PackedVector3Array = shape.get_meta("points")
+	var corner := points[face * 3]
+	var n := (points[face * 3 + 2] - corner).cross(points[face * 3 + 1] - corner)
+	var way := to - from
+	way *= WallFaces.single(1.0 / WallFaces.single(way.length()))
+	var slope := way.dot(n)
+	if slope == 0.0 or n.length_squared() == 0.0:
+		return hit
+	var at := way * WallFaces.single(WallFaces.single(from.dot(n) - corner.dot(n)) * WallFaces.single(-1.0 / slope)) + from
+	if absf(WallFaces.above((from + to) * 0.5, corner, n)) > WallFaces.single(from.distance_to(to) * 0.5) or (at - from).dot(at - to) > 0.0:
+		return hit if at.distance_squared_to(from) < at.distance_squared_to(to) else {}
+	hit["position"] = at
 	return hit
 
 

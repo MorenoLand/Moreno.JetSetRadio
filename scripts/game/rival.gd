@@ -92,6 +92,7 @@ func _enter(part: int) -> void:
 	skater.global_position = Vector3(at[0], at[1], at[2])
 	var followed := skater.followed
 	skater.place(skater.global_position, Skater.facing(int(recording["heading"])))
+	skater.lean(recording["tilt"])
 	skater.followed = followed     # FUN_004CCFF0 leaves the camera as it is
 	skater.speed = float(recording["speed"]) * Skater.TICK
 	skater.waiting = not _goes

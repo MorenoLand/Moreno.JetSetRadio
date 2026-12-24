@@ -283,6 +283,13 @@ func place(at: Vector3, yaw: float) -> void:
 	followed = false
 
 
+func lean(way: Array) -> void:
+	# FUN_004CCFF0: a recording begins with the skater tilted (+0x16C, +0x170) as on the ground it was made on
+	_tilt_pitch = int(way[0])
+	_tilt_roll = int(way[1])
+	tilt = Basis(Vector3.RIGHT, bams_rad(_tilt_pitch)) * Basis(Vector3.BACK, bams_rad(_tilt_roll))
+
+
 ## One tick of the player object (FUN_004CE390); `view` is the way the camera looks. The counters run down, a motion that had the movement
 ## held ends with its clip, the stick samples shift along and the new one is read.
 func tick(view: float) -> void:
