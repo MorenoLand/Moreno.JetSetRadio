@@ -37,6 +37,7 @@ TRIGGERS = {"lines": (0x34, 20, 4, False), "scores": (0x44, 8, 1, True), "tags":
             "taken": (0x40, 16, 3, False), "first": (0x48, 16, 3, False), "second": (0x4C, 16, 3, False), "routes": (0x50, 12, 2, False)}
 LAST_GOAL = 9
 ENGLISH = 1
+REPLAY = 0xF
 SECTORS = 72
 REFERS = {1, 4, 5, 0xA, 0xB, 0xD}        # the first argument of these kinds is another event
 
@@ -85,6 +86,12 @@ class Member:
             self.events[number][1] = self.text(text) if text is not None else rest[0]
             text = self.at(rest[1] & 0xFFFFFFFF)
             self.events[number][2] = self.text(text) if text is not None else rest[1]
+        elif kind == REPLAY:
+            # one camera that looks at the skater: its place, roll and angle
+            many, flags, camera = self.words(self.at(rest[0] & 0xFFFFFFFF), 3)
+            assert many == 1 and flags == 0x20, (many, flags)
+            camera = self.at(camera)
+            self.events[number][1] = self.floats(camera, 3) + list(self.ints(camera + 0x18, 2))
         return number
 
     def text(self, at):

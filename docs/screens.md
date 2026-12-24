@@ -169,6 +169,11 @@ at (192, 415), where the text of a message runs six pixels a tick after the sign
 the left part and the clock move 100 pixels outwards. The flags of a mission leave out the bar (2), the score (4), the clock (8) or the
 cans (`0x10`).
 
+Some lines of a mission show the last three seconds once more (event 0xF, `replay.gd`): the game stands still, the last 90 ticks are drawn
+again, the oldest first, seen by one fixed camera of the event that looks at the skater, between two black bars that come and go in 15 ticks.
+Only the stage is drawn then, not the display. The ticks are kept as the places, the visibility and the bone poses of what moves, and only
+while a line that may ask for them is open.
+
 TUTORIAL on the title starts mission 4 of the first area (`practice.gd`): 23 moves asked for one after the other, each told in the window of the
 radio with the picture LESSON n over it (`practice_view.gd`). A move that is made brings OK!! and the next one; the cans and the graffiti are
 left out when they were done before. The marks of the controls in the texts are written as the keys, or the buttons while a pad is there.

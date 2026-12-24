@@ -61,6 +61,8 @@ var _can_label: Label
 var _hud_view: Hud
 var _gestures := GestureView.new()
 var _tricks := TrickView.new()
+var _replay_due: Array = []
+var _replay: Replay                    # the last seconds, while something may ask for them
 var _practice: Practice                # what is asked for in the mission that teaches
 var _practice_view := PracticeView.new()
 var _sign := WaySign.new()
@@ -625,6 +627,8 @@ func _load_mission() -> void:
 	elif int(_mission.rules["type"]) == Mission.LESSON:
 		_skater.goals = Goals.new(_placed()["goals"])
 	add_child(_police)
+	if _mission.replays(true):
+		_replay = Replay.new(self, [_world, data.get("zones"), _sign] + _sky)
 	_police.stage = str(data.get("stage_id", "1"))
 	_police.setup(_placed(), _skater, _camera, Assets.json("skaters")["skaters"][int(data.get("character", 0))])
 	_skater.hurt.connect(_hurt)
@@ -693,6 +697,9 @@ func _mission_event(kind: int, values: Array, number: int) -> void:
 		_close(int(values[0]))
 	elif kind == Mission.SCENE:
 		_scene_due = int(values[0]) if Assets.json("events").has(str(int(values[0]))) else -1
+	elif kind == Mission.REPLAY:
+		if _replay and _replay_due.is_empty():
+			_replay_due = values[0]
 	elif kind == Mission.PRACTICE:
 		_start_practice()
 	elif kind == Mission.PRACTICE_OVER:
@@ -789,7 +796,7 @@ func _clear_away(bars: Array[ColorRect]) -> void:
 
 func _halt() -> void:
 	# state 3 of FUN_004C18F0
-	if _background or _pause or _closing or _scene or not _started or _ticks < _pause_from or _skater.ending != 0 or int(_mission.rules["type"]) == UNPAUSED or not _path.is_empty():
+	if _background or _pause or _closing or _scene or (_replay and _replay.plays()) or not _started or _ticks < _pause_from or _skater.ending != 0 or int(_mission.rules["type"]) == UNPAUSED or not _path.is_empty():
 		return
 	Sound.sfx(Sound.CONFIRM)
 	_lay_down(false)
@@ -1332,6 +1339,8 @@ func _physics_process(delta: float) -> void:
 				_arena.resume()
 				_chase.snap()
 		return
+	if _replay and _replays():
+		return
 	if not _demo.is_empty():
 		_demo_step()
 	if _mission and _skater.ending == 0:
@@ -1402,6 +1411,30 @@ func _physics_process(delta: float) -> void:
 		_hud.text = "%s   speed %.2f   motion %d   cans %d   at %s\n blocked by: %s\n sound test (, . /): %s\n arrows/WASD move   Shift boost   Space jump   Q E R F camera   Esc back   [ ] step through motions" % [
 				str(data.get("name", "")), _skater.speed / Skater.TICK, _skater.anim.motion, _can_count, str(_skater.global_position.snapped(Vector3.ONE)), _skater.blocker,
 				_effect_labels[_effect_index] if _effect_index >= 0 else "-"]
+
+
+## Keeps what was drawn last, or shows it once more; whether the game stands still for that.
+func _replays() -> bool:
+	if not _replay.plays():
+		_replay.leave()
+		if _mission.replays() or not _replay_due.is_empty():
+			_replay.keep(_skater.global_position + _skater.basis.y * ChaseCamera.CHEST)
+		if _replay_due.is_empty():
+			return false
+		_replay.begin(_replay_due, _camera, _hud_view.get_parent())
+		_replay_due = []
+		_put_away = [_hud_view, _gestures, _tricks, _practice_view, _sign].filter(func(n: Node) -> bool: return n.visible)
+		for n in _put_away:
+			n.visible = false
+	_replay.tick(_camera)
+	if not _replay.plays():
+		_bring_back()
+		for sky in _sky:
+			sky.global_position = _camera.global_position
+		return false
+	for sky in _sky:
+		sky.global_position = _camera.global_position
+	return true
 
 
 func _bring_back() -> void:

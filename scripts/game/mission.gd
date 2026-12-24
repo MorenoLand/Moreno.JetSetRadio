@@ -28,6 +28,7 @@ const NO_CROWD := 7
 const TRAFFIC := 9
 const RIVAL := 0xC                     # slot, recording
 const SCENE := 0xE                     # a scene plays in the stage (0x1C has it loaded before)
+const REPLAY := 0xF                    # the last seconds once more, from the camera it names
 const RIVALS_GO := 0x2C                # those that wait for the player do not any more
 const MESSAGE := 0x10                  # voice, text, language
 const ENGLISH := 1
@@ -83,6 +84,7 @@ func _init(member: int, block := 0) -> void:
 		var corners: Array = row[0]["points"].map(_vector)
 		var middle: Vector3 = (corners[0] + corners[1] + corners[2] + corners[3]) * 0.25
 		_lines.append({"corners": corners, "normal": _vector(row[0]["normal"]), "middle": middle, "mask": int(row[1]), "events": row[4],
+				"replays": row[4].any(func(number: Variant) -> bool: return int(_events[int(number)][0]) == REPLAY),
 				"reach": corners.map(func(c: Vector3) -> float: return c.distance_squared_to(middle)).max() * REACH})
 
 
@@ -125,6 +127,11 @@ static func shown(part: Array[int]) -> Dictionary:
 func lesson(passed: bool) -> void:
 	if not over:
 		run(rules["stage_one"] if passed else rules["stage_two"])
+
+
+## Whether a line asks for the last seconds once more, now or, with `ever`, at any time.
+func replays(ever := false) -> bool:
+	return _lines.any(func(line: Dictionary) -> bool: return line["replays"] and (ever or line["mask"] != 0))
 
 
 func total() -> int:
