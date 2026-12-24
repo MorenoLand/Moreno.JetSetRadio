@@ -26,7 +26,7 @@ const SIZES := {"me": Vector2(0.25, 0.3), "other": Vector2(0.25, 0.145), "enemy"
 const BIG_SPOT := [7, 8]                # the types of missions with bigger marks for the spots
 const SPOT := 0.32
 const SPOT_BIG := 0.48
-const VOLUME := Vector2(0.1, 0.09)      # where the bar of the volume is moved to at full volume: x + 0.45 v - 0.35
+const VOLUME := Vector2(0.1, 0.09)      # where the bar of the volume lies on the board; it is 0.3 + 0.55 v long (FUN_004CA020)
 const INK := Color("e6e600")
 const TEXTS := {0: [[4, 136.0, 205.0], [5, 184.0, 165.0]], 1: [[4, 136.0, 205.0], [5, 184.0, 165.0]], 2: [[9, 90.0, 165.0], [10, 90.0, 205.0]]}
 const LAST := 3                         # the stage in which the first line has no number
@@ -134,7 +134,7 @@ func _ready() -> void:
 		var grown := Vector3.ONE * float(part[4])
 		if part[0] == "volume":
 			at += Vector3(VOLUME.x, VOLUME.y, 0.0)
-			grown.x *= 0.85
+			grown.x *= 0.3 + 0.55 * Settings.value(Settings.VOLUME) * 0.01
 		piece[0].transform = Transform3D(Basis.from_scale(grown), at)
 		_pieces.append(piece)
 	for name: String in map[4] if not map.is_empty() else []:

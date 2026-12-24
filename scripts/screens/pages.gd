@@ -1,12 +1,19 @@
 extends Screen
-# The lists behind the title menu: achievements, leaderboards, help and options, bonus. They use the texts of the
+# The pages behind the title menu: help and options (OptionsPage), achievements, leaderboards, bonus. The lists use the texts of the
 # PC release (assets/strings.json) in the menu font on the green picture.
 
 var _page := "achievements"
+var _options: OptionsPage
 
 
 func _ready() -> void:
 	_page = str(data.get("page", "achievements"))
+	if _page == "options":
+		_options = OptionsPage.new()
+		canvas.add_child(_options)
+		_options.setup(canvas.position.x / canvas.scale.x)
+		_options.closed.connect(_close)
+		return
 	var ground := TextureRect.new()
 	ground.texture = Assets.texture("images/BACKGROUND1.PNG")
 	ground.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -32,9 +39,6 @@ func _ready() -> void:
 		"leaderboards":
 			title.text = _text(strings, 4)
 			lines.append(_text(strings, 119))
-		"options":
-			title.text = _text(strings, 5)
-			_list_keys()
 		"bonus":
 			title.text = _text(strings, 6)
 			lines.append(_text(strings, 197))
@@ -50,19 +54,6 @@ func _ready() -> void:
 		y += 14.0 if lines.size() > 12 else 26.0
 
 
-func _list_keys() -> void:
-	var rows := Controls.rows()
-	for i in rows.size():
-		for k in 3:
-			var item := BitmapText.new()
-			item.font = "regular16"
-			item.text = rows[i][k]
-			item.text_scale = 0.5
-			item.tint = Color(1.0, 0.95, 0.2) if k == 0 else Color.WHITE
-			item.position = Vector2([40.0, 270.0, 450.0][k], 120.0 + 26.0 * i)
-			canvas.add_child(item)
-
-
 func _text(strings: Array, index: int) -> String:
 	if index < strings.size() and strings[index].size() > 0:
 		return str(strings[index][0])
@@ -70,5 +61,11 @@ func _text(strings: Array, index: int) -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("back") or event.is_action_pressed("confirm"):
-		finished.emit("title", {})
+	if _options:
+		_options.press(event)
+	elif event.is_action_pressed("back") or event.is_action_pressed("confirm"):
+		_close()
+
+
+func _close() -> void:
+	finished.emit(str(data.get("back", "title")), data.get("back_data", {}))

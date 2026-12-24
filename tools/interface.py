@@ -53,6 +53,8 @@ GARAGE_GUESTS = {"uptown": (0x82D62644, 0x264, 0), "guest_a": (0x82D62724, 0xA0,
 GARAGE_GUEST_PLACE = 0x98            # where the first two guests are, a little beside this record
 GARAGE_WAITING = 0x1C0               # the notice over the map while somebody wants to join
 GARAGE_TEXTS = 0x34C
+GARAGE_RADIO, GARAGE_DIAL_TURN = {"radio": (0x82D62748, 0x340), "dial": (0x82D62754, 0x344)}, 0x348
+SONG_NAMES, SONG_ARTISTS, SONGS = 0x860FA0, 0x861018, 27
 GARAGE_PICTURES = (0x360, 0x364, 0x368, 0x36C, 0x370, 0x374, 0x384, 0x388, 0x38C, 0x390, 0x3A0, 0x3A4, 0x3DC, 0x414, 0x418, 0x474, 0x478, 0x47C, 0x480,
                    0x488, 0x49C, 0x4A4, 0x4B8, 0x4BC, 0x4C0, 0x4C4, 0x4C8, 0x4CC, 0x4D0, 0x4D4, 0x4D8, 0x4DC, 0x4E0, 0x4E4)
 # the signs of the two maps: slot of the place, of the tree and of its motion
@@ -65,6 +67,7 @@ MARKS = {"town": ((0xB8, 0x140, 0x170), (0xBC, 0x144, 0x174), (0xC0, 0x144, 0x17
 
 # --- title ---------------------------------------------------------------------------------------------------
 TITLE_BASE = 0x8CF00000
+RECORDS_BASE, RECORDS_HOST, RECORDS_TABLES = 0x8CF00000, 0x20F00000, 0x82CEC5C0
 TITLE_TREES = (0x04, 0x08, 0x0C, 0x10)
 TITLE_MOTIONS = (0x14, 0x18, 0x1C, 0x20)
 TITLE_CAMERA_PATH = 0x00
@@ -74,6 +77,9 @@ TITLE_SHEET_LIST = 0x82D8FF4C         # record used for the sprites
 
 # --- loading -------------------------------------------------------------------------------------------------
 LOADING_BASE = 0x8CF70000
+MARKS_BASE = 0x8C900000                 # the screens of the graffiti: slots of the names, of the pairs title and artist, of the texts and of the pictures
+GRAFFITI_NAMES, GRAFFITI_TITLES, GRAFFITI_TEXTS, GRAFFITI, GRAFFITI_WORDS = 0x04, 0x08, 0x0C, 0x6F, 0x48
+GRAFFITI_PICTURES = (0x14, 0x28, 0x2C, 0x104, 0x108, 0x10C, 0x110, 0x114, 0x118, 0x120, 0x124, 0x128, 0x12C, 0x130, 0x148, 0x14C, 0x154, 0x158, 0x15C, 0x160, 0x164, 0x168, 0x16C, 0x170, 0x174)
 LOADING_FOV = 0x3C71
 LOADING_DISTANCE = 80.0
 
@@ -121,7 +127,7 @@ def sprite_json(s, sheets):
             "uv": s["uv"], "colors": s["colors"], "attributes": s["attributes"], "header": s["header"]}
 
 
-def export_garage(game, bindings, pictures, out_dir):
+def export_garage(game, exe, bindings, pictures, out_dir):
     sc = scene.Scene(game, bindings, pictures, "E_GARAGE.AFS", 1, GARAGE_BASE, scene.LANGUAGE)
 
     def slot_value(address):
@@ -194,6 +200,15 @@ def export_garage(game, bindings, pictures, out_dir):
     info["main"] = [sc.camera_at(sc.head(slot)) for slot in GARAGE_MAIN_PATHS]
     place = record(sc.head(GARAGE_CHALLENGE_PLACE))
     info["challenge"] = {"path": sc.camera_at(sc.head(GARAGE_CHALLENGE_PATH)), "position": place[0], "turn": ninja.quaternion(ninja.rotation_matrix(place[1], 0))}
+    # the songs page: a radio and its dial, which turns by a song
+    radio = glb.Builder()
+    for name, (sheets, tree) in GARAGE_RADIO.items():
+        order = sc.add_tree(radio, sc.head(tree), slots_of(sheets), name)
+    m = sc.motion_at(sc.head(GARAGE_DIAL_TURN), len(order))
+    sc.animate(radio, "turn", order, m)
+    radio.save(os.path.join(out_dir, "models", "radio.glb"))
+    image = program.Program(os.path.join(exe, "jetsetradio.exe"))
+    info["songs"] = {"frames": m.frames, "names": [[image.text(a), image.text(b)] for a, b in zip(image.i32(SONG_NAMES, SONGS), image.i32(SONG_ARTISTS, SONGS))]}
     texts = sc.head(GARAGE_TEXTS)
     info["texts"] = [bytes(sc.data[p - GARAGE_BASE:p - GARAGE_BASE + 160]).split(b"\0")[0]
                      for p in (sc.blob.u32(texts + 4 * i) for i in range(72))]
@@ -224,6 +239,32 @@ def export_garage(game, bindings, pictures, out_dir):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)
     signs.save(os.path.join(out_dir, "models", "marks.glb"))
+    return info
+
+
+def export_records(game, bindings, pictures, out_dir):
+    """The parts of the records page, a file each: they are shown, moved and played one by one (FUN_00480D30)."""
+    sc = scene.Scene(game, bindings, pictures, "E_SYSOPTION.AFS", 1, RECORDS_BASE, scene.LANGUAGE)
+    slots = bindings.choose(next(h for h, s in bindings.slots.items() if any(c[0] == "SYSOPTION.AFS" for cs in s.values() for c in cs)), "SYSOPTION")
+    words = struct.unpack_from(">132I", bindings.image, RECORDS_TABLES - texbind.BASE)
+    floats = struct.unpack_from(">132f", bindings.image, RECORDS_TABLES - texbind.BASE)
+    rows = lambda first, count: [w - RECORDS_HOST for w in words[first:first + count]]
+    info = {"ground": rows(0, 1), "opening": rows(2, 17), "groups": rows(38, 5), "tabs": rows(64, 20), "single": rows(50, 3), "double": rows(54, 4),
+            "scroll": list(floats[59:64]), "first": list(words[85:90]), "faces": rows(112, 16), "arrows": [0x194, 0x19C], "frames": {}}
+    clips = {}
+    for trees, motions in ((info["opening"], rows(20, 17)), (info["groups"], rows(44, 5)), (info["tabs"], rows(90, 20)), (info["arrows"], [0x198, 0x1A0])):
+        for tree, clip in zip(trees, motions):
+            clips.setdefault(tree, []).append(clip)
+    os.makedirs(os.path.join(out_dir, "models", "records"), exist_ok=True)
+    for tree in sorted({t for key in ("ground", "opening", "groups", "tabs", "single", "double", "faces", "arrows") for t in info[key]}):
+        builder = glb.Builder()
+        order = sc.add_tree(builder, sc.head(tree), slots, "%03x" % tree)
+        for clip in dict.fromkeys(clips.get(tree, [])):
+            m = sc.motion_at(sc.head(clip), len(order))
+            if sc.animate(builder, "%03x" % clip, order, m):
+                info["frames"]["%03x" % clip] = m.frames
+        builder.save(os.path.join(out_dir, "models", "records", "%03x.glb" % tree))
+    info["clips"] = {"%03x" % tree: ["%03x" % c for c in found] for tree, found in clips.items()}
     return info
 
 
@@ -283,6 +324,18 @@ def hud_picture(sc, slot, sheets):
             parts.append({"sheet": sheets[sheet], "place": [x, y, w, h], "uv": struct.unpack_from(">4f", sc.data, at + 0x30),
                           "color": color, "flip": [bool(attributes & 0x10), bool(attributes & 8)]})
     return parts
+
+
+def export_graffiti(game, bindings, pictures, out_dir):
+    """The screens where graffiti are chosen (FUN_004650C0, FUN_004652A0, FUN_0047DB60)."""
+    sc = scene.Scene(game, bindings, pictures, "E_MARKEDIT.AFS", 1, MARKS_BASE, scene.LANGUAGE)
+    sheets = sheet_files(sc, next(h for h, s in bindings.slots.items() if any(c[0] == "MARKEDIT.AFS" for cs in s.values() for c in cs)), "graffiti", out_dir)
+    def texts(slot, count):
+        first = sc.head(slot)
+        return [bytes(sc.data[p - MARKS_BASE:p - MARKS_BASE + 160]).split(b"\0")[0].decode("latin1") for p in (sc.blob.u32(first + 4 * i) for i in range(count))]
+    titles = texts(GRAFFITI_TITLES, GRAFFITI * 2)
+    return {"sheets": sheets, "pictures": {"%03x" % slot: hud_picture(sc, slot, sheets) for slot in GRAFFITI_PICTURES}, "names": texts(GRAFFITI_NAMES, GRAFFITI),
+            "titles": [titles[i:i + 2] for i in range(0, len(titles), 2)], "texts": texts(GRAFFITI_TEXTS, GRAFFITI_WORDS)}
 
 
 def map_sheets(exe):
@@ -347,7 +400,7 @@ def main(argv):
     pictures = extract.Pictures(os.path.join(game, "DATA_BE", "JETRADIO"))
     os.makedirs(os.path.join(out_dir, "models"), exist_ok=True)
     screens = {}
-    for name, fn in (("garage", export_garage), ("title", export_title), ("loading", export_loading),
+    for name, fn in (("garage", lambda *rest: export_garage(game, exe, *rest[1:])), ("records", export_records), ("title", export_title), ("loading", export_loading), ("graffiti", export_graffiti),
                      ("hud", lambda *rest: export_hud(game, exe, *rest[1:]))):
         screens[name] = fn(game, bindings, pictures, out_dir)
         print("%s: done" % name)

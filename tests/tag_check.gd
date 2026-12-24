@@ -76,6 +76,7 @@ func _spray(index: int, level: int) -> void:
 		if _stage._gestures.pending() == 0:
 			break
 		await physics_frame
+	await physics_frame
 	_expect("the points of class %d have come to the score" % level, [_stage._gestures.pending(), _stage._gestures._arrows.size(), _stage._hud_view.score], [0, 0, _stage._tagger.score])
 
 

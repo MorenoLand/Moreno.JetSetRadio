@@ -48,7 +48,7 @@ func _shot(name: String) -> void:
 	root.get_texture().get_image().save_png(_shots.path_join(name + ".png"))
 
 
-func _open(prepare: Callable) -> void:
+func _open(prepare: Callable, info := {}) -> void:
 	if _garage:
 		_garage.queue_free()
 		await process_frame
@@ -56,8 +56,95 @@ func _open(prepare: Callable) -> void:
 	prepare.call(Progress.game)
 	_left = []
 	_garage = load("res://scripts/screens/garage.gd").new()
-	_garage.finished.connect(func(next: String, info: Dictionary) -> void: _left = [next, info])
+	_garage.data = info
+	_garage.finished.connect(func(next: String, after: Dictionary) -> void: _left = [next, after])
 	root.add_child(_garage)
+
+
+func _to_stop(stop: int) -> void:
+	await _calm()
+	while _garage._stop != stop:
+		_press("right")
+		await _calm()
+	_press("confirm")
+	await _ticks(60)
+
+
+func _lists() -> void:
+	for wanted: Array in [[_garage.RECORDS, ["LEADERBOARDS", "ACHIEVEMENTS"], ["leaderboards", "achievements"]],
+			[_garage.SETTINGS, ["HELP & OPTIONS", "STAGE SCORE", "BONUS", "RETURN TO TITLE"], ["options", "", "bonus", "title"]]]:
+		await _open(func(game: Progress) -> void: game.done[1] = true)
+		await _to_stop(wanted[0])
+		_expect("a list", [_garage._mode, _garage._list._lines.map(func(line: BitmapText) -> String: return line.text)], [_garage.LISTS, wanted[1]])
+		_press("up")
+		_expect("nothing above the first", _garage._list.choice, 0)
+		await _shot("list_%d" % wanted[0])
+		_press("back")
+		await _calm()
+		_expect("back to the stop", [_garage._mode, _garage._stop, _garage._list], [_garage.MAIN, wanted[0], null])
+		for k in wanted[2].size():
+			if wanted[2][k] == "":
+				continue
+			await _open(func(game: Progress) -> void: game.done[1] = true, {"list": wanted[0], "choice": 0})
+			await _ticks(2)
+			for i in k:
+				_press("down")
+			_press("confirm")
+			_expect("the entry leads on", [_left[0], _left[1].get("page", "title"), _left[1].get("back_data", {}).get("choice", k)], ["title" if wanted[2][k] == "title" else "pages", wanted[2][k], k])
+
+
+func _records() -> void:
+	for whole in [false, true]:
+		await _open(func(game: Progress) -> void:
+			game.done[1] = true
+			game.done[2] = whole
+			game.done[3] = whole
+			game.characters[3] = Progress.JOINED if whole else Progress.AWAY
+			game.percent[0] = 15
+			game.results[0][0][0] = [12500, 5, 0, 0]
+			game.results[0][1][0] = [4512, 2, 1, 0])
+		await _to_stop(_garage.SETTINGS)
+		_press("down")
+		_press("confirm")
+		await _calm()
+		var page: GarageRecords = _garage._records
+		await _ticks(30)
+		_expect("the records are open", [_garage._mode, page.tab, page._state], [_garage.LEAVES, 0, GarageRecords.OPEN])
+		_expect("what stands there", _written(page), ["SHIBUYA", "15", "JET!", str(_garage._info["texts"][8]), "12500"] + ([str(_garage._info["texts"][9]), "0", str(_garage._info["texts"][10])] if whole else ["0"]) + ["0", "0"])
+		_press("down")
+		await _ticks(2)
+		_expect("a race is a time", _written(page).slice(2, 7), ["ENGINE!", "1", "LAP  45.12", "2", "-"])
+		await _shot("records_race_%d" % int(whole))
+		_press("up")
+		_press("up")
+		await _calm()
+		_expect("the last tab lies before the first", [page.tab, page._state], [19 if whole else 11, GarageRecords.SCROLLING if whole else GarageRecords.OPEN])
+		await _ticks(30)
+		_expect("the leaves in sight", [page._scroll, page._state], [float(page._info["scroll"][4]) if whole else 0.0, GarageRecords.OPEN])
+		await _shot("records_last_%d" % int(whole))
+		_press("back")
+		await _calm()
+		_expect("and back to the stop", [_garage._mode, _garage._stop, _garage._records], [_garage.MAIN, _garage.SETTINGS, null])
+
+
+func _songs() -> void:
+	await _open(func(game: Progress) -> void: game.done[1] = true)
+	await _to_stop(_garage.TUNES)
+	var radio: GarageTunes = _garage._songs
+	for step in [["", 0], ["left", 26], ["right", 0], ["right", 1]]:
+		if step[0] != "":
+			_press(step[0])
+		_expect("no name while the dial turns", [radio.song, radio._lines[0].text, radio.ready_to_leave()], [step[1], "", false])
+		await _ticks(int(radio._info["frames"]) + 2)
+		_expect("the song is found", [radio._lines[0].text, radio.ready_to_leave()], [radio._info["names"][step[1]][0], true])
+	await _shot("songs")
+	_press("back")
+	await _calm()
+	_expect("and back to its stop", [_garage._mode, _garage._stop, _garage._songs], [_garage.MAIN, _garage.TUNES, null])
+
+
+func _written(page: GarageRecords) -> Array:
+	return page._letters.get_children().filter(func(line: Node) -> bool: return not line.is_queued_for_deletion() and line.tint != GarageRecords.SHADOW).map(func(line: Node) -> String: return line.text)
 
 
 func _run() -> void:
@@ -136,6 +223,9 @@ func _run() -> void:
 	await _calm()
 	_expect("with one mission", [_garage._map.town, _garage._map.choice], [false, 1])
 	await _shot("map_uptown")
+	await _lists()
+	await _records()
+	await _songs()
 	for who in [5, 3]:
 		await _open(func(game: Progress) -> void:
 			game.done[1] = true

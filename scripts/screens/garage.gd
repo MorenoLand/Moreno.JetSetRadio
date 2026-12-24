@@ -3,7 +3,7 @@ extends Screen
 # leads over the map of the town or the uptown to the choice of the skater and into the mission. Somebody who wants to join asks as soon
 # as the map is opened. The tables come from tools/interface.py; the steps are the tasks 0x21B, 0x21C, 0x219, 0x22A and 0xA01 of the game.
 
-enum {MAIN, MAP, SELECT, ASK, CHAPTER}
+enum {MAIN, MAP, SELECT, ASK, CHAPTER, LISTS, LEAVES, SONGS}
 enum {GRAFFITI, NEW_TOWN, TOWN, CHALLENGE, RECORDS, TUNES, SETTINGS}   # the stops
 
 # where on the camera path the stops are, and the frame the path ends with: usually, and while the uptown is new
@@ -14,6 +14,13 @@ const BEFORE := ["4d8", "4c0", "4c0", "4e0", "4e0", "4c8", "4d0"]
 const AFTER := ["4e4", "4cc", "4cc", "4cc", "4d4", "4dc", "4c4"]
 const LINES := [4, 5, 0, 1, 2, 6, 3]
 const ARROWS := "4bc"
+# the lists two of the stops open (FUN_005852B0): the title, the entries, their words and the pages behind them
+const STEAM := "Steam"
+const SYSTEM := 188
+enum {LEADERBOARDS, ACHIEVEMENTS, OPTIONS, STAGE_SCORE, BONUS, TO_TITLE = 7}
+const LISTED := {RECORDS: [LEADERBOARDS, ACHIEVEMENTS], SETTINGS: [OPTIONS, STAGE_SCORE, BONUS, TO_TITLE]}
+const WORDS := {LEADERBOARDS: 4, ACHIEVEMENTS: 3, OPTIONS: 5, STAGE_SCORE: 179, BONUS: 6, TO_TITLE: 9}
+const PAGES := {LEADERBOARDS: "leaderboards", ACHIEVEMENTS: "achievements", OPTIONS: "options", BONUS: "bonus"}
 const MAP_TITLES := ["49c", "4a4"]
 const SELECT_TITLE := "360"
 const RIVAL_TITLE := "414"
@@ -81,6 +88,9 @@ var _heading := 0                       # which way the camera travels between t
 var _enters := false                    # the stop is opened as soon as the camera is there
 var _waiting := false
 var _map: GarageMap
+var _list: ListPage
+var _records: GarageRecords
+var _songs: GarageTunes
 var _across := false
 var _area := 0
 var _mission := 0
@@ -124,6 +134,8 @@ func _ready() -> void:
 	if chapter >= 0:
 		_told[chapter] = true
 		_open_chapter(chapter)
+	elif data.has("list"):
+		_open_list(int(data["list"]), int(data["choice"]))
 	else:
 		_open_main(NEW_TOWN if _new_town() else TOWN)
 
@@ -233,6 +245,15 @@ func _begin(mode: int) -> void:
 	if _map and mode != MAP:
 		_map.queue_free()
 		_map = null
+	if _list:
+		_list.queue_free()
+		_list = null
+	if _records:
+		_records.queue_free()
+		_records = null
+	if _songs:
+		_songs.queue_free()
+		_songs = null
 
 
 func _leave(next: Callable) -> void:
@@ -269,6 +290,37 @@ func _open_map(of_town: bool) -> void:
 	_map.setup(_info, of_town, offered, _waiting)
 	if _waiting:
 		Sound.sfx("sys_se_e_s014.ogg")
+
+
+func _open_list(stop: int, choice := 0) -> void:
+	# the page is there at once
+	_begin(LISTS)
+	_stop = stop
+	_dark = 0.0
+	_fading = 0.0
+	_cover.color.a = 0.0
+	_list = ListPage.new()
+	canvas.add_child(_list)
+	var items: Array = LISTED[stop]
+	_list.setup(STEAM if stop == RECORDS else ListPage.word(SYSTEM), items, items.map(func(item: int) -> String: return ListPage.word(WORDS[item])),
+			canvas.position.x / canvas.scale.x)
+	_list.choice = choice
+
+
+func _open_records() -> void:
+	_begin(LEAVES)
+	_records = GarageRecords.new()
+	canvas.add_child(_records)
+	canvas.move_child(_records, 0)
+	_records.setup(_info["texts"], canvas.position.x / canvas.scale.x)
+
+
+func _open_songs() -> void:
+	_begin(SONGS)
+	_songs = GarageTunes.new()
+	canvas.add_child(_songs)
+	canvas.move_child(_songs, 0)
+	_songs.setup(_info, canvas.position.x / canvas.scale.x)
 
 
 func _open_select(rival := false) -> void:
@@ -366,6 +418,8 @@ func _enter_stop() -> void:
 		TOWN: _leave(_open_map.bind(true))
 		NEW_TOWN: _leave(_open_map.bind(false))
 		CHALLENGE: _leave(_open_ask)
+		RECORDS, SETTINGS: _leave(_open_list.bind(_stop))
+		TUNES: _leave(_open_songs)
 		_: Sound.sfx(Sound.BACK)
 
 
@@ -499,12 +553,16 @@ func _physics_process(_delta: float) -> void:
 		SELECT: _tick_select()
 		ASK: _tick_ask()
 		MAP: _map.tick()
+		LEAVES: _records.tick()
+		SONGS: _songs.tick()
 	if _dark == 0.0 and _fading < 0.0:
 		_fading = 0.0
 		if _mode == MAP and _map.notice:
 			_leave(_go_to_challenge)
 		elif _mode == ASK:
 			_say(DARES, DARE_SOUNDS[_asks[0]])
+		elif _mode == SONGS:
+			_songs.begin()
 		elif _mode == SELECT and _picking_rival:
 			_pick()
 	elif _mode == CHAPTER and _fading == 0.0 and _clock > CHAPTER_TIME:
@@ -546,6 +604,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				Sound.sfx(Sound.BACK)
 				_leave(func() -> void: finished.emit("title", {}))
 		MAP: _input_map(event, yes, no)
+		LISTS: _input_list(event, yes, no)
+		LEAVES: _input_records(event, no)
+		SONGS: _input_songs(way, no)
 		SELECT:
 			if _greeting >= 0:
 				if yes:
@@ -580,6 +641,39 @@ func _input_map(event: InputEvent, yes: bool, no: bool) -> void:
 		if event.is_action_pressed(direction) and _map.move(direction):
 			Sound.sfx(Sound.MOVE)
 			return
+
+
+func _input_list(event: InputEvent, yes: bool, no: bool) -> void:
+	var way := int(event.is_action_pressed("down")) - int(event.is_action_pressed("up"))
+	if no:
+		Sound.sfx(Sound.BACK)
+		_open_main(_stop)
+	elif yes:
+		Sound.sfx(Sound.CONFIRM)
+		match _list.item():
+			STAGE_SCORE: _open_records()
+			TO_TITLE: finished.emit("title", {})
+			var item: finished.emit("pages", {"page": PAGES[item], "back": "garage", "back_data": {"character": data.get("character", 0), "list": _stop, "choice": _list.choice}})
+	elif way != 0 and _list.move(way):
+		Sound.sfx(Sound.MOVE)
+
+
+func _input_records(event: InputEvent, no: bool) -> void:
+	var way := int(event.is_action_pressed("down")) - int(event.is_action_pressed("up"))
+	if no and _records.ready_to_leave():
+		Sound.sfx(Sound.BACK)
+		_leave(_open_main.bind(SETTINGS))
+	elif way != 0 and _records.move(way):
+		Sound.sfx(Sound.MOVE)
+
+
+func _input_songs(way: int, no: bool) -> void:
+	if no and _songs.ready_to_leave():
+		Sound.sfx(Sound.BACK)
+		Sound.tune(GarageTunes.AFTER)
+		_leave(_open_main.bind(TUNES))
+	elif way != 0:
+		_songs.move(way)
 
 
 func _input_ask(way: int, yes: bool, no: bool) -> void:
@@ -617,7 +711,7 @@ func _layout() -> void:
 	match _mode:
 		MAIN: line = str(_info["texts"][LINES[_stop]]).replace("$ba", "(A)")
 		MAP: line = _map.line()
-		SELECT: line = ""
+		SELECT, LISTS, LEAVES, SONGS: line = ""
 		ASK: line = str(_info["texts"][ASK_LINES.get(int(_asks[0]), ASK_LINE)])
 	_line.text = line
 	_line.position = Vector2((PICTURE.x - line.length() * LETTER) * 0.5, CHAPTER_HEIGHT if _mode == CHAPTER else LINE_HEIGHT + _slide())
@@ -640,6 +734,8 @@ func _draw_front() -> void:
 	var margin: float = canvas.position.x / canvas.scale.x
 	if _mode == CHAPTER:
 		_front.draw_rect(Rect2(-margin, 0.0, PICTURE.x + margin * 2.0, PICTURE.y), Color.BLACK)
+		return
+	if _mode in [LISTS, LEAVES, SONGS]:
 		return
 	for top in [up.y, PICTURE.y - BAR - up.y]:
 		_front.draw_rect(Rect2(-margin, top, PICTURE.x + margin * 2.0, BAR), Color.BLACK)

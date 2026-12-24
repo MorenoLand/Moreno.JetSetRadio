@@ -79,9 +79,28 @@ notice of slot 0x1C0 as long as somebody waits. Slot 0x34C is a table of 76 text
 | greeting | motion 0x2BC + 4 * id at the first skater's place, seen by the camera path 0x314 + 4 * id |
 | race | the rival is set by the mission, cannot be chosen, and greets after the skater |
 | yard | who asks dances (0x2E8 + 4 * id) on the path of slot 0x19C; Combo and Cube come together and take no answer |
+| results (`garage_records.gd`) | 20 tabs, five areas with chapters, races and two kinds of tagging; 12 while chapter 3 is not done. The parts are those of `E_SYSOPTION.AFS`, seen from 450 away |
+| songs (`garage_tunes.gd`) | 27 songs on a radio, playlist 0x89 + n. The dial turns for 82 frames before the name shows; leaving goes back to playlist 1 |
 
 The bars slide in and out as a quarter turn of a sine over 15 ticks. The garage has three sound banks of its own (members 60 to 62 of
 `E_SND_SE.AFS`): effects, greetings, and what those say who ask to join.
+
+Two stops open a list of the PC release (`list_page.gd`): LEADERBOARDS and ACHIEVEMENTS, or HELP & OPTIONS, STAGE SCORE (the results),
+BONUS and RETURN TO TITLE. Its picture is 1280 x 720 with the eye 720 away from the middle; the title and the entries are turned by 30
+degrees about their upright axis, so they get larger to one side.
+
+## Help and options
+
+`options_page.gd`, from the title or the garage: HOW TO PLAY and the credits are `instructions.txt` and `credits.txt` of the PC release
+(`assets/texts.json`), CONTROLS shows the picture of the pad, or the keys if no pad is connected. What is set lies in
+`user://settings.json` (`Settings`):
+
+| setting | what it does |
+|---------|--------------|
+| Music Volume | a balance: 50 is the middle, below it the music gets lower, above it the effects |
+| Center Camera | the spray button puts the camera behind the skater anywhere, not only at a spot |
+| Graffiti Camera | the picture of a small spot is taken from the wall in the lessons that are shown as well |
+| Invert X Axis, Invert Y Axis | turn the right stick round; nothing uses its up and down yet |
 
 ## Characters
 
@@ -136,7 +155,7 @@ The title shows the game's demonstration (the recorded input of `PLAYDEMO`) in a
 transparent window holds the logo trees. Menu: NEW GAME, LOAD, TUTORIAL, ACHIEVEMENTS, LEADERBOARDS, HELP & OPTIONS,
 BONUS, EXIT GAME in the menu font (`mainmenu`), the spray can as cursor. NEW GAME and LOAD lead to ten save slots on the
 green zigzag picture (`slots.gd`); a new game plays the opening strip (`cutscene.gd`, `DEMO30`) before the garage. The
-other entries open a list of the PC release's texts (`pages.gd`). The loading screen shows `loading_EN.png` on black.
+other entries open the pages of the PC release (`pages.gd`); HELP & OPTIONS is described below. The loading screen shows `loading_EN.png` on black.
 The head-up display of a stage is `hud.gd`. All of it comes from the table of pictures at the start of `E_GAME.AFS` (`hud` in
 `assets/screens.json`) and is placed in the 640 x 480 picture: the frame of the bar (slot `0x214`) with the bar from (34, 36), 240 wide for a
 health of 150, the score right-aligned at (200, 65), the clock at (600, 32), the cans from (50, 420), and the window of the police radio

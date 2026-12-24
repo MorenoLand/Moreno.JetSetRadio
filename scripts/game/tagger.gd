@@ -82,7 +82,11 @@ func _within() -> int:
 
 ## Whether the spray button would paint something where the skater is.
 func offers() -> bool:
-	return tag.is_empty() and cans > 0 and _skater.ending == 0 and (_within() >= 0 or rivals.any(func(rival: Rival) -> bool: return rival.in_reach(_skater.global_position)))
+	return tag.is_empty() and cans > 0 and _skater.ending == 0 and at_spot()
+
+
+func at_spot() -> bool:
+	return _within() >= 0 or rivals.any(func(rival: Rival) -> bool: return rival.in_reach(_skater.global_position))
 
 
 func _spray_back(rival: Rival) -> void:

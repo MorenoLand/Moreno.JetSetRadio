@@ -1305,6 +1305,8 @@ func _physics_process(delta: float) -> void:
 	_skater.pit = _pits.at(_skater.global_position, _props.district()) if _skater.mode != Skater.MODE_PIT else _skater.pit
 	_black.color.a = move_toward(_black.color.a, 1.0 if _skater.mode == Skater.MODE_PIT and not _skater.pit.is_empty() else 0.0, 1.0 / Skater.PIT_TICKS)
 	_update_traffic()
+	# the spray button puts the camera behind the skater; with that setting off only at a spot (FUN_004CE390)
+	var centres := _skater.pad.spray_pressed() and _path.is_empty() and (Settings.on(Settings.CENTER_CAMERA) or _tagger.at_spot())
 	if not _background:
 		_tagger.spray()
 	_skater.waiting = _skater.waiting and not _path.is_empty()
@@ -1313,7 +1315,7 @@ func _physics_process(delta: float) -> void:
 		_skater.reset_motion()
 	_skater.animate()
 	_skater.show_orientation()
-	if _skater.pad.spray_pressed() and _path.is_empty():
+	if centres:
 		_chase.snap()
 	_update_camera(delta)
 	if Skater.trace and (_trace_ticks or Engine.get_physics_frames() % 15 == 0):
@@ -1354,7 +1356,7 @@ func _update_camera(delta: float) -> void:
 		for sky in _sky:
 			sky.global_position = _camera.global_position
 		return
-	var swing := Input.get_vector("look_left", "look_right", "look_down", "look_up").x
+	var swing := Input.get_vector("look_left", "look_right", "look_down", "look_up").x * (-1.0 if Settings.on(Settings.INVERT_X) else 1.0)
 	_chase.tick(-swing * 2.2 * delta if absf(swing) > 0.01 else 0.0)
 	_camera.position = _chase.eye_shown
 	if _chase.look_shown.distance_to(_chase.eye_shown) > 0.001:
@@ -1370,10 +1372,10 @@ func _update_camera(delta: float) -> void:
 
 func _spray_camera() -> void:
 	# the end of FUN_004D1680: while the motion of a small spot plays the picture is taken from 30 out of the wall, at the middle between
-	# the spot and the chest. Not in a lesson that is shown (FUN_004CC230)
+	# the spot and the chest. In a lesson that is shown (FUN_004CC230) only with the setting for it
 	if not _skater.anim.spraying():
 		_tagger.sprayed = {}
-	elif not _skater.pad is Recording:
+	elif not _skater.pad is Recording or Settings.on(Settings.GRAFFITI_CAMERA):
 		var chest := _skater.global_position + _skater.basis.y * ChaseCamera.CHEST
 		_camera.position = chest + _tagger.sprayed["front"] * SPRAY_OUT
 		var look: Vector3 = (chest + _tagger.sprayed["at"]) * 0.5

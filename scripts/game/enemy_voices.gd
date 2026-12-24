@@ -183,6 +183,7 @@ func _begin(id: int) -> Dictionary:
 		AudioServer.add_bus()
 		var bus := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(bus, _bus(_made))
+		AudioServer.set_bus_send(bus, Sound.EFFECTS_BUS)
 		AudioServer.add_bus_effect(bus, AudioEffectPanner.new())
 		player.bus = _bus(_made)
 		player.set_meta("panner", AudioServer.get_bus_effect(bus, 0))

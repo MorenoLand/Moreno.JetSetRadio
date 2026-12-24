@@ -30,6 +30,9 @@ const TAG_EMPTY := "sys_se_e_s011.ogg"
 const TAG_DONE := "sys_se_e_s012.ogg"
 const TAG_SMALL := "sys_se_e_s013.ogg"
 
+const MUSIC_BUS := "Music"
+const EFFECTS_BUS := "Effects"
+
 static var main: Sound
 
 var _music: AudioStreamPlayer
@@ -47,13 +50,20 @@ var _again := -1
 func _init() -> void:
 	main = self
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	for name: String in [MUSIC_BUS, EFFECTS_BUS]:
+		if AudioServer.get_bus_index(name) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, name)
+	Settings.mix()
 	_music = AudioStreamPlayer.new()
+	_music.bus = MUSIC_BUS
 	add_child(_music)
 	_music.finished.connect(_on_music_finished)
 	_talk = AudioStreamPlayer.new()
 	add_child(_talk)
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
+		p.bus = EFFECTS_BUS
 		add_child(p)
 		_voices.append(p)
 

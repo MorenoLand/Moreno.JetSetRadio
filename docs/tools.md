@@ -194,6 +194,7 @@ python tools/interface.py
 | Output | Contents |
 | --- | --- |
 | `assets/models/title.glb`, `loading.glb`, `garage.glb` | the 3D parts; one animation per object motion |
+| `assets/models/radio.glb`, `assets/models/records/*.glb` | the songs page and the parts of the results page of the garage |
 | `assets/models/sheet/` | the boards of the pause, the pieces of the maps and the marks on them, one file each |
 | `assets/ui/<screen>_<n>.png` | the texture sheets of each screen |
 | `assets/screens.json` | per screen: trees and their animations, cameras, camera slots, sprites (position, size, texture rectangle) |
