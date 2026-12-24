@@ -272,7 +272,8 @@ func _choose() -> void:
 		1:
 			finished.emit("slots", {"mode": "load"})
 		2:
-			finished.emit("garage", {"tutorial": true})
+			# FUN_004BDC80: the practice, always with the first character
+			finished.emit("loading", {"character": 0, "stage": Progress.STAGES[0], "mission": Progress.member_of(0, 4)})
 		3:
 			finished.emit("pages", {"page": "achievements"})
 		4:

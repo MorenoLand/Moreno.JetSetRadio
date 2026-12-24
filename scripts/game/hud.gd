@@ -54,6 +54,7 @@ var _hint := BitmapText.new()
 var hint := ""                          # the button that does something here
 var _state := 0                               # of the message: 0 none, 1 the lamp flashes, 2 the text runs, 3 it stays
 var _voice := 0
+var _holds := false                    # the text stays until it is taken away
 var _wait := 0
 var _at := 0.0
 var _sliding := 30
@@ -82,12 +83,19 @@ func _ready() -> void:
 
 
 ## A message of the police radio: its voice and the text that runs through the window.
-func say(voice: int, text: String) -> void:
+func say(voice: int, text: String, holds := false) -> void:
 	_voice = voice
+	_holds = holds
 	_message.text = text
 	_state = 1
 	_wait = 0
 	_at = MESSAGE.end.x
+
+
+func hush() -> void:
+	# FUN_004F16E0
+	_holds = false
+	_state = 0
 
 
 ## The notice that slides through when the piece of a graffiti is taken; the pictures nobody can take are not counted.
@@ -111,7 +119,8 @@ func _tick_message() -> void:
 	if _state == 1:
 		_wait += 1
 		if _wait > MESSAGE_WAIT:
-			spoken.emit(_voice)
+			if _voice >= 0:
+				spoken.emit(_voice)
 			_state = 2
 			_wait = 0
 	elif _state == 2:
@@ -121,7 +130,7 @@ func _tick_message() -> void:
 		if _at < stop:
 			_at = stop
 			_state = 3
-	elif _state == 3:
+	elif _state == 3 and not _holds:
 		_wait += 1
 		if _wait >= MESSAGE_STAY:
 			_state = 0

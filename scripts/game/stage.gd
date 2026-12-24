@@ -61,6 +61,8 @@ var _can_label: Label
 var _hud_view: Hud
 var _gestures := GestureView.new()
 var _tricks := TrickView.new()
+var _practice: Practice                # what is asked for in the mission that teaches
+var _practice_view := PracticeView.new()
 var _sign := WaySign.new()
 var _closing: Closing                  # the picture of a way out he went through; everything else waits
 var _scene: EventScene                 # a scene of the mission, for which everything else waits too, and the one that is due
@@ -192,6 +194,7 @@ func _ready() -> void:
 	layer.add_child(_hud_view)
 	layer.add_child(_gestures)
 	layer.add_child(_tricks)
+	layer.add_child(_practice_view)
 	if not _background:
 		_skater.tricks = _tricks
 		_tricks.scored.connect(func(points: int) -> void: _tagger.score += points)
@@ -214,6 +217,12 @@ func _ready() -> void:
 	_police.dropped.connect(_drop_item)
 	_tagger = Tagger.new(_skater, _spots)
 	_tagger.heard.connect(_sfx)
+	_tagger.heard.connect(func(sound: String) -> void:
+		if _practice and sound == Sound.TAG_SMALL:
+			_practice.got(Practice.SMALL))
+	_tagger.finished.connect(func() -> void:
+		if _practice:
+			_practice.got(Practice.LARGE))
 	_tagger.view = _gestures
 	_load_people()
 	_load_props()
@@ -684,12 +693,29 @@ func _mission_event(kind: int, values: Array, number: int) -> void:
 		_close(int(values[0]))
 	elif kind == Mission.SCENE:
 		_scene_due = int(values[0]) if Assets.json("events").has(str(int(values[0]))) else -1
+	elif kind == Mission.PRACTICE:
+		_start_practice()
+	elif kind == Mission.PRACTICE_OVER:
+		_practice = null
 	elif kind == Mission.NO_TRAFFIC:
 		for car in _traffic:
 			(car["node"] as Node3D).queue_free()
 		_traffic.clear()
 	if Skater.trace:
 		print("mission event ", kind, " ", values)
+
+
+func _start_practice() -> void:
+	# FUN_004BBA30
+	if _practice or not _mission.rules.has("practice"):
+		return
+	_practice = Practice.new(_mission.rules["practice"])
+	_practice.told.connect(func(text: String, stays: bool) -> void: _hud_view.say(-1, Controls.spelled(text), stays))
+	_practice.quiet.connect(_hud_view.hush)
+	_practice.pictured.connect(func(number: int) -> void:
+		_practice_view.show_task(number)
+		if number < 0:
+			Sound.sfx(Sound.TAG_SMALL))
 
 
 func _bring_rival(slot: int, recording: int) -> void:
@@ -797,7 +823,7 @@ func _go_ahead() -> void:
 
 func _quit_mission() -> void:
 	get_tree().paused = false
-	finished.emit("garage" if int(_mission.rules["chapter"]) != 0 else "title", {"character": data.get("character", 0)})
+	finished.emit("garage" if int(_mission.rules["chapter"]) != 0 and not _mission.rules.has("practice") else "title", {"character": data.get("character", 0)})
 
 
 func _mission_ended(won: bool) -> void:
@@ -1226,6 +1252,8 @@ func _update_cans(delta: float) -> void:
 				_health = mini(_health + _hud_view.health_full * HEALS[can["kind"] - 2] / 100, _hud_view.health_full)
 			else:
 				_can_count += 1
+				if _practice:
+					_practice.got(Practice.CANS)
 				_tagger.cans = mini(_tagger.cans + (1 if can["kind"] == 0 else 5), _tagger.max_cans())
 			_can_label.text = "CANS %d   ITEMS %d" % [_can_count, _item_count]
 			_can_label.visible = Screen.debug
@@ -1345,11 +1373,14 @@ func _physics_process(delta: float) -> void:
 		return
 	_skater.tick(_chase.yaw)
 	_tricks.tick()
+	if _practice:
+		_practice.tick(_skater.move, _skater.speed / Skater.TICK, _skater.pad.spray_pressed(), _tricks.count)
+	_practice_view.tick()
 	_skater.pit = _pits.at(_skater.global_position, _props.district()) if _skater.mode != Skater.MODE_PIT else _skater.pit
 	_black.color.a = _arena.fade if _arena else move_toward(_black.color.a, 1.0 if _skater.mode == Skater.MODE_PIT and not _skater.pit.is_empty() else 0.0, 1.0 / Skater.PIT_TICKS)
 	_update_traffic()
 	# the spray button puts the camera behind the skater; with that setting off only at a spot (FUN_004CE390)
-	var centres := _skater.pad.spray_pressed() and _path.is_empty() and (Settings.on(Settings.CENTER_CAMERA) or _tagger.at_spot())
+	var centres := _skater.pad.spray_pressed() and _path.is_empty() and (Settings.on(Settings.CENTER_CAMERA) or _tagger.at_spot() or (_practice != null and _practice.asked() == Practice.LOOK))
 	if not _background:
 		_tagger.spray()
 	_skater.waiting = _skater.waiting and not _path.is_empty()

@@ -78,6 +78,7 @@ const MODE_AIR := 1                           # FUN_004E6770, from a take-off or
 const MODE_CRASH := 2                         # FUN_004DACC0, thrown back by a wall
 const MODE_GRIND := 3                         # FUN_004E6130, riding a rail
 const HARD_GROUND := [16, 17, 47, 48, 40, 41, 33, 34, 56]     # kinds of ground a landing sounds different on (0x90043C)
+const CAR_ROOF := 17
 const SOFT_RAILS := [3, 15]                    # 0x900384
 const FENCE := 18                             # 0x900434
 const STEPS := [10, -1, -1, -1, -1, 14, 10, -1, -1, 10, 10, -1, -1, -1, 10, -1, 10, 10, -1, -1, -1, -1, -1, 16, 16, 16, 16, -1, -1, -1, 10, 13, 10, 10, 10, 16, 16, 16, 16,
@@ -98,6 +99,7 @@ var character := 0
 var pad := Pad.new()
 var silent := false
 var goals: Goals                       # what a lesson asks for
+var move := 0                          # +0x894: what the practice looks for (Practice), of this tick
 var tricks: TrickView                  # who counts what the skater does; nobody for a rival
 var _ground_ticks := 0                 # +0xF8
 var seen := false                      # the camera that follows has run once: until then its angle reads 0 (FUN_004D1060)
@@ -194,6 +196,7 @@ var _grind_distance := 0.0           # +0x3D4: how far the rail has carried the 
 var _grind_variant := 0              # +0x1E4
 var _grind_twice := 0                # +0x1FC: the grinds that count twice, five after a hop
 var _hopped := false                 # +0x164: the last jump was one with the stick thrown round
+var _move_heading := 0               # +0x8B0
 var _turn_due := 0                   # +0x3D8: ticks until the hop on the ground is called
 var debug_motion := -1
 var debug_clip := -1                   # the port's own: play a slot of the character file straight (--clip=)
@@ -254,6 +257,7 @@ func tick(view: float) -> void:
 	if goals:
 		goals.enter(global_position)
 	var was := global_position
+	move = Practice.NOTHING
 	moved_on = _move_on
 	if mode != MODE_GROUND:
 		_ground_ticks = 0
@@ -572,6 +576,7 @@ func _start_wall_ride() -> void:
 	_launch = 0
 	_grind_distance = 0.0
 	motion_goal = 46 if wall_side else 51
+	move = Practice.WALL
 	if tricks:
 		tricks.quiet()
 	_skid_latch = true
@@ -714,6 +719,7 @@ func _start_grind(hit: Dictionary) -> void:
 	_grind_distance = 0.0
 	_grind_variant = randi() % GRIND_MOTIONS.size()
 	_grind_twice = 5 if _hopped else 0
+	move = Practice.FAST_GRIND if speed > 1.85185 * TICK else Practice.GRIND
 	motion_goal = GRIND_MOTIONS[_grind_variant]
 	if tricks:
 		tricks.quiet()
@@ -906,6 +912,9 @@ func _ground_tick(press: bool) -> void:
 			_shout(TrickView.TURN, 0)
 	if goals and _ground_ticks == Goals.STAND_TICKS:
 		goals.done(Goals.STAND, global_position)
+	if _stick_mag > STICK_FULL:
+		move = Practice.STRAIGHT if absi(wrap_bams(angle_bams(heading) - _move_heading)) < 0x222 else Practice.SKATES
+	_move_heading = angle_bams(heading)
 	if press:
 		# FUN_004EEA60: on a curved ramp going up at more than 182 of 65536 and over 1.85 a tick the jump is the ramp's own
 		if PIPE_TYPES.has(_surface) and _surface == 10 and slope > _ci(0x108) and speed > _cf(0x104) * TICK:
@@ -1234,6 +1243,8 @@ func start_jump(kind: int = JUMP_NORMAL) -> void:
 		else:
 			_air_motion = 71
 		motion_goal = _air_motion
+	move = Practice.RAMP_JUMP if kind == JUMP_PIPE else (Practice.RAIL_TRICK if _long_jump else Practice.RAIL_JUMP) if kind == JUMP_RAIL and not _off_climb \
+			else Practice.TWIST if hop else Practice.FAR_JUMP if pace > 1.85185 else Practice.JUMP
 	if hop and not _long_jump and kind != JUMP_PIPE:
 		_shout(TrickView.HOP, 0)
 	# FUN_004E6BD0: a third more speed up to the limit of the block, and a push to its smallest when the stick is held
@@ -1555,6 +1566,8 @@ func _land(hit: Dictionary, met: Array, moved: Vector3) -> void:
 	_surface = _hit_type(hit)
 	ground_y = (hit["position"] as Vector3).y
 	_landing_loss()
+	if _surface == CAR_ROOF and global_position.y > _air_start_y + 5.0:
+		move = Practice.ON_CAR
 	_turn_due = 0
 	var far := _phase == 4
 	_let_go = false
@@ -1737,6 +1750,7 @@ func _move_tick(grounded: bool) -> void:
 					# the stick was thrown right to the side: the hop of motion 15 takes the motion over
 					motion_goal = MOTION_SKID_HOP
 					_turn_due = 3
+					move = Practice.TURN
 					if goals:
 						goals.done(Goals.HOP, global_position)
 					_skid_latch = true
@@ -1811,9 +1825,11 @@ func _skid_stop() -> void:
 		_brake_accel = -speed / SKID_DIVISOR[1]
 	elif speed < MAX_SPEED:
 		motion_goal = MOTION_FALL_MEDIUM
+		move = Practice.BRAKE
 		_brake_accel = -speed / SKID_DIVISOR[2]
 	else:
 		motion_goal = MOTION_FALL_FAST
+		move = Practice.BRAKE
 		_brake_accel = -speed / (SKID_DIVISOR[3] if speed >= 2.77778 * TICK else SKID_DIVISOR[4])
 		_noise(12)
 
@@ -1948,6 +1964,7 @@ func _boost_press(mag: float) -> void:
 	if pad.boost_pressed() and mag > STICK_FULL and not anim.mirror and _burst_cool == 0 and not _trick_zone():
 		_burst = BURST_FRAMES
 		_burst_cool = BURST_FRAMES
+		move = Practice.DASH
 
 
 func _boost_count(grounded: bool, mag: float, boosting: bool) -> void:

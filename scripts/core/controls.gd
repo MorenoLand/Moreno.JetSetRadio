@@ -22,6 +22,12 @@ static func rows() -> Array:
 		return [row[0], " ".join(keys) if row[1].size() > 1 else " / ".join(keys), row[2]])
 
 
+## The words of the practice with the names of the controls in the place of their marks ($b and a letter).
+static func spelled(text: String) -> String:
+	var stick: String = rows()[0][1] if Input.get_connected_joypads().is_empty() else ROWS[0][2]
+	return text.replace("$b1", stick).replace("$br", name_of("boost")).replace("$bl", name_of("spray")).replace("$bj", name_of("jump"))
+
+
 ## How an action is asked for: the button while a pad is there, else its first key.
 static func name_of(action: String) -> String:
 	if not Input.get_connected_joypads().is_empty():

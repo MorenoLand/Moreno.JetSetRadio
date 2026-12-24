@@ -108,7 +108,9 @@ HUD_SHEET = {"board_0": (0x110, 0x114), "board_1": (0x120, 0x11C), "board_2": (0
              "board_5": (0x138, 0x13C), "band": (0x158, 0x15C), "volume": (0x164, 0x168), **{"map_%02x" % slot: (slot,) for slot in range(0x08, 0x48, 4)},
              "me": (0x00,), "other": (0x04,), "rival_0": (0x194, 0x198), "rival_1": (0x19C, 0x1A0), "rival_2": (0x1A4, 0x1A8), "enemy": (0x188, 0x18C),
              "captain": (0x180, 0x184), "helicopter": (0x1AC, 0x1B0), "spot": (0x190,)}
-LESSON_BASE, LESSON_SHEET, LESSON_PART = 0x8C9F0000, {"lesson": (0x08, 0x18)}, 0x8FF728      # the sheet of the lessons: only the third part is drawn (FUN_004CAE10)
+TASKS = 23                              # of the practice: a picture each, one that lies on all of them with their motions, and the one of a task that is done (0x908D40, 0x908DA8)
+TASK_SHEET = {**{"task_%02d" % n: (0x20 + 4 * n, 0x84 + 4 * n) for n in [*range(TASKS), TASKS + 1]}, "task_all": (0x20 + 4 * TASKS, *range(0x84, 0x84 + 4 * TASKS, 4))}
+LESSON_BASE, LESSON_SHEET, LESSON_PART = 0x8C9F0000, {"lesson": (0x08, 0x18), **TASK_SHEET}, 0x8FF728      # the sheet of the lessons: only the third part is drawn (FUN_004CAE10)
 SHEETS, SHEET_PARTS = 0x8FE51C, {3: "board", 4: "band", 2: "volume"}       # by stage: the parts of the sheet, those of other kinds are not drawn (FUN_004CA020)
 MAPS, MAP_COUNTS = 0x8FF054, (5, 5, 6, 1, 1, 1)                            # by stage: the maps of its districts and of all of it
 

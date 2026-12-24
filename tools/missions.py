@@ -36,6 +36,7 @@ WORDS = {"slot": 0x08, "chapter": 0x0C, "set": 0x10, "type": 0x14, "scene": 0x18
 TRIGGERS = {"lines": (0x34, 20, 4, False), "scores": (0x44, 8, 1, True), "tags": (0x3C, 12, 2, True), "near": (0x38, 24, 5, False),
             "taken": (0x40, 16, 3, False), "first": (0x48, 16, 3, False), "second": (0x4C, 16, 3, False), "routes": (0x50, 12, 2, False)}
 LAST_GOAL = 9
+ENGLISH = 1
 SECTORS = 72
 REFERS = {1, 4, 5, 0xA, 0xB, 0xD}        # the first argument of these kinds is another event
 
@@ -124,6 +125,14 @@ def rules(member, at):
     block["heading"] = member.ints(at + 0x7C, 3)
     block["intro"] = member.ints(at + 0xA0)[0]
     block["ranks"] = member.numbers(member.words(at + 0x2C)[0])
+    # the texts of the practice, a list by language; the last one is told at the end
+    listed = member.at(member.words(at + 0xE8)[0])
+    if listed is not None:
+        row = member.at(member.words(listed + 4 * ENGLISH)[0])
+        block["practice"] = []
+        while not block["practice"] or member.ints(row - 8)[0] >= 0:
+            block["practice"].append(member.text(member.at(member.words(row + 4)[0])))
+            row += 8
     # where the skater stands at the end of a won mission, one place a district
     places, turns = [member.at(p) for p in member.words(at + (0xC4 if block["type"] == 2 else 0xBC), 2)]
     block["ends"] = [member.floats(places + 12 * d, 3) + [member.ints(turns + 12 * d, 3)[1]] for d in range(DISTRICTS)] if places is not None else []

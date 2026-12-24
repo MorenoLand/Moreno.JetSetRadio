@@ -169,6 +169,10 @@ at (192, 415), where the text of a message runs six pixels a tick after the sign
 the left part and the clock move 100 pixels outwards. The flags of a mission leave out the bar (2), the score (4), the clock (8) or the
 cans (`0x10`).
 
+TUTORIAL on the title starts mission 4 of the first area (`practice.gd`): 23 moves asked for one after the other, each told in the window of the
+radio with the picture LESSON n over it (`practice_view.gd`). A move that is made brings OK!! and the next one; the cans and the graffiti are
+left out when they were done before. The marks of the controls in the texts are written as the keys, or the buttons while a pad is there.
+
 The tricks are called over it (`trick_view.gd`): the name comes in from the left to (100, 140) with its points at (100, 96). They are worth 10
 to 100 by how many there have been without a break, three times that for a jump with a motion of its own or a hop, six times for one
 after the stick was thrown round and twice for the five grinds after a hop. A rail calls one every 35 units, a wall every 10. A clean

@@ -35,6 +35,8 @@ its film and songs, and the leaderboards.
 `end_check.gd` ends missions in loaded stages, won and lost: the place of the pose, the title, the count of the bonuses, what is offered
 and where it leads; also the ranks and the tunes. `-- --shots=FOLDER` saves pictures here too.
 
+`practice_check.gd` makes every move of the practice in its order, and plays the first one in the stage.
+
 `trick_check.gd` counts a row of tricks and its points, takes those of the first recorded grind and lets the skater fall from very high.
 
 `demo_check.gd` plays the first recorded demonstration: the skater has to reach the rail and make every jump the recording asks for.
