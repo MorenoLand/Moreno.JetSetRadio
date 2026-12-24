@@ -159,7 +159,7 @@ func _ready() -> void:
 	_entries.append(_text(BACK, BACK_AT))
 	_keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_keys)
-	var rows := Controls.rows()
+	var rows := Controls.rows(false)
 	for i in rows.size():
 		for k in 3:
 			var says := BitmapText.new()

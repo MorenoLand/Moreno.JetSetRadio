@@ -61,6 +61,13 @@ func _ready() -> void:
 		get_tree().quit()
 
 
+func _process(_delta: float) -> void:
+	# the cursor is never seen; while somebody skates the mouse is the right stick and stays in the window
+	var wanted := Input.MOUSE_MODE_VISIBLE if Screen.debug else Input.MOUSE_MODE_CAPTURED if _screen and _screen.plays() and get_window().has_focus() else Input.MOUSE_MODE_HIDDEN
+	if Input.mouse_mode != wanted:
+		Input.mouse_mode = wanted
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F1:
 		Screen.debug = not Screen.debug
@@ -158,6 +165,12 @@ func _register_input() -> void:
 			var e := InputEventJoypadButton.new()
 			e.button_index = b
 			InputMap.action_add_event(action, e)
+	# FUN_005911E0: the buttons of the mouse are A and the two triggers
+	var mouse := {"confirm": MOUSE_BUTTON_LEFT, "jump": MOUSE_BUTTON_LEFT, "boost": MOUSE_BUTTON_RIGHT, "spray": MOUSE_BUTTON_MIDDLE}
+	for action in mouse:
+		var e := InputEventMouseButton.new()
+		e.button_index = mouse[action]
+		InputMap.action_add_event(action, e)
 	for action in axes:
 		for a in axes[action]:
 			var e := InputEventJoypadMotion.new()

@@ -34,6 +34,11 @@ func debug_changed() -> void:
 	pass
 
 
+## Whether somebody skates, so that the mouse belongs to the camera.
+func plays() -> bool:
+	return false
+
+
 ## The two lights that together make one side `color` and the other `shade`: one adds what is more, the other takes what is less.
 func light_scene(environment: Environment, camera: Camera3D) -> Array[DirectionalLight3D]:
 	# the lighting the garage sets up: a white light that travels forward and down from the camera

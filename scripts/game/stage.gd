@@ -862,6 +862,10 @@ func _clear_away(bars: Array[ColorRect]) -> void:
 		_hud_view.get_parent().move_child(bar, 0)
 
 
+func plays() -> bool:
+	return _started and not _background and _pause == null and _demo.is_empty()
+
+
 func _halt() -> void:
 	# state 3 of FUN_004C18F0
 	if _background or _pause or _closing or _scene or (_replay and _replay.plays()) or _leaving or not _started or _ticks < _pause_from or _skater.ending != 0 or int(_mission.rules["type"]) == UNPAUSED or not _path.is_empty():
@@ -1783,5 +1787,5 @@ func _unhandled_input(event: InputEvent) -> void:
 			_sfx(_effects[_effect_index])
 		elif event.keycode == KEY_SLASH and _effect_index >= 0:
 			_sfx(_effects[_effect_index])
-	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-		_mouse += event.relative
+	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_mouse += event.screen_relative

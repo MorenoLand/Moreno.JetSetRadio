@@ -5,6 +5,7 @@ extends Object
 const ROWS := [["MOVE", ["up", "left", "down", "right"], "LEFT STICK"], ["JUMP", ["jump"], "A"], ["DASH", ["boost"], "RT"], ["SPRAY", ["spray"], "LT"],
 		["CAMERA", ["look_left", "look_right", "look_up", "look_down"], "RIGHT STICK"], ["PAUSE", ["pause"], "START"]]
 const KEYS := {"Escape": "ESC"}
+const MOUSE := {MOUSE_BUTTON_LEFT: "LEFT MOUSE", MOUSE_BUTTON_RIGHT: "RIGHT MOUSE", MOUSE_BUTTON_MIDDLE: "MIDDLE MOUSE"}
 
 
 static func keys_of(action: String) -> Array:
@@ -15,11 +16,14 @@ static func keys_of(action: String) -> Array:
 		return KEYS.get(name, name.to_upper()))
 
 
-## The rows as [what it does, the keys, the button of a pad].
-static func rows() -> Array:
+## The rows as [what it does, the keys and what the mouse has for it, the button of a pad].
+static func rows(mouse := true) -> Array:
 	return ROWS.map(func(row: Array) -> Array:
 		var keys: Array = keys_of(row[1][0]) if row[1].size() == 1 else row[1].map(func(action: String) -> String: return keys_of(action).back())
-		return [row[0], " ".join(keys) if row[1].size() > 1 else " / ".join(keys), row[2]])
+		for event in InputMap.action_get_events(row[1][0]):
+			if mouse and event is InputEventMouseButton:
+				keys.append(MOUSE[event.button_index])
+		return [row[0], " ".join(keys) + (" / MOUSE" if mouse and row[1].has("look_left") else "") if row[1].size() > 1 else " / ".join(keys), row[2]])
 
 
 ## The words of the practice with the names of the controls in the place of their marks ($b and a letter).

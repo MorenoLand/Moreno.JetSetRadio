@@ -78,6 +78,13 @@ func _stick(one: Skater, camera: ChaseCamera, stage: Node) -> void:
 		Input.action_press(step[0], step[1])
 		_expect("%s %s" % [step[0], step[1]], stage._right_stick(), step[2])
 		Input.action_release(step[0])
+	for button: Array in [[MOUSE_BUTTON_LEFT, ["jump", "confirm"]], [MOUSE_BUTTON_RIGHT, ["boost"]], [MOUSE_BUTTON_MIDDLE, ["spray"]]]:
+		var event := InputEventMouseButton.new()
+		event.button_index = button[0]
+		event.pressed = true
+		_expect("mouse button %d" % button[0], button[1].all(func(action: String) -> bool: return event.is_action_pressed(action)), true)
+	_expect("the mouse belongs to who skates", stage.plays(), true)
+	_expect("the page names the buttons", Controls.rows().map(func(row: Array) -> String: return row[1]).slice(1, 5), ["SPACE / LEFT MOUSE", "SHIFT / RIGHT MOUSE", "C / Z / MIDDLE MOUSE", "Q E R F / MOUSE"])
 	stage._mouse = Vector2(3.0, -4.0)
 	_expect("the mouse", [stage._right_stick(), stage._right_stick()], [Vector2(6.0, -8.0), Vector2.ZERO])
 	print("low ", low, " high ", high)
