@@ -24,6 +24,7 @@ import ninja
 import props
 import program
 import pvr
+import shades
 import spots
 import traffic
 import texbind
@@ -343,8 +344,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
         tree = ninja.walk_tree(blob, objs, r, place)
         meshes = [(o.addr, world, [p for p in models.get(o.model) if not p.volume] if models.get(o.model) else None)
                   for o, world in tree if models.get(o.model)]
-        # volume chunks (types 56 to 58) of placed objects: large convex columns that tile the stage in sectors. They are
-        # kept as a separate file for inspection; they are not walls the skater runs into
+        # volume chunks (types 56 to 58) of placed objects: the shadows of the buildings, closed bodies whose inside is dark (tools/shades.py)
         if place is not None:
             for o, world in tree:
                 for p in models.get(o.model) or []:
@@ -468,6 +468,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
         zones.add_mesh("zones", [{"positions": zones_geometry["positions"], "uvs": [(0.0, 0.0)] * len(zones_geometry["positions"]),
                                   "colors": None, "indices": zones_geometry["indices"], "material": material}])
         zones.save(zones_path)
+        shades.write(os.path.join(out_dir, "shades", "stage%s.bin" % stem), shades.faces(zones_path))
     elif os.path.exists(zones_path):
         os.remove(zones_path)
     return path, triangles, len(used), unbound, vehicles, motions

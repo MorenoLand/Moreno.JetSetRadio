@@ -146,10 +146,10 @@ floats), `{cells, count}` the zone is made of, `{cells, count}` cut out of it, t
 behind all of them. Another table lists for each block the ones that are switched on with it. A mission names the block it begins
 in at `+0xD4` of its data block.
 
-The objects of the family with no list table (stage 1: the fourth family of `layout.FAMILIES`) hold only volume chunks: convex
-columns of 100 to 800 units, up to 750 units tall, placed once or up to 38 times. They are not walls the skater collides with (on
-the street of stage 1 they cover a quarter of the ground, and across sidewalks and trees they blocked where nothing is drawn).
-They behave like the zones of the stage's sectors; what the game uses them for is not known.
+The objects of the family with no list table (stage 1: the fourth family of `layout.FAMILIES`) hold only volume chunks: closed
+bodies of 100 to 800 units, up to 750 units tall, placed once or up to 38 times. They are the shadows of the buildings: each is drawn
+with its block, and whatever lies inside of one is darkened with black at 127/255, like the shadow of the skater. All their edges run
+one way in one face and the other way in its neighbour, so above a point inside there is one more face that looks up than down.
 
 Vehicles come from the mission sets (see "Mission blocks"). Some trees are collision meshes drawn in flat debug colours; they are
 left out of the exported stages.
@@ -225,7 +225,7 @@ Polygon list: 16-bit units, ended by `0xFF`. A header is `type | flags << 8`.
 | 0 to 5 | bits chunks (type 1 sets the alpha blend modes from the flags) | 1 |
 | 8, 9 | texture id in the second word, bits 0 to 12 | 2 |
 | 16 to 23 | material; one `0xAARRGGBB` word each for diffuse, ambient, specular as selected by bits 0 to 2 of `type - 16` | 2 + size |
-| 56 to 58 | volume chunks (seen only as type 56, triangles of three indices); the models that carry them are large zone columns, see below | 2 + size |
+| 56 to 58 | volume chunks (seen only as type 56, triangles of three indices); a body whose inside is dark: the shadow of a building, see above, or of a figure | 2 + size |
 | 64 | strip, no texture coordinates | 2 + size |
 | 65 | strip with texture coordinates in 1/256 units | 2 + size |
 | 66 | strip with texture coordinates in 1/1024 units | 2 + size |

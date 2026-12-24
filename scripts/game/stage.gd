@@ -2,7 +2,7 @@ extends Screen
 # A stage with the chosen character skating in it.
 #
 # Ground and walls are the stage's own triangles, seen from both sides (without the cut-out leaves of trees). The
-# collision of the fine meshes is not decoded: the volume chunks of the stage data turned out to be zones, not walls
+# collision of the fine meshes is not decoded: the volume chunks of the stage data are the shadows of the buildings, not walls
 # (F1 shows them). The skater itself is in Skater.
 
 # the two playlists of each stage in free play, one of them at random (FUN_00413EC0)
@@ -154,7 +154,7 @@ func _ready() -> void:
 	if _world:
 		add_child(_world)
 		_collect_stage(_world)
-	# the zone volumes of the stage data: not solid, only drawn with F1
+	# the bodies of the shadows of the buildings (shadows.gd): not solid, only drawn with F1
 	var zones := data.get("zones") as Node3D
 	if zones:
 		add_child(zones)
@@ -174,7 +174,7 @@ func _ready() -> void:
 	light_scene(env, _camera)
 	var shadows := Shadows.new()
 	add_child(shadows)
-	shadows.setup(_camera)
+	shadows.setup(_camera, str(data.get("stage_id", "1")))
 
 	_hud = Label.new()
 	_hud.position = Vector2(12, 48)

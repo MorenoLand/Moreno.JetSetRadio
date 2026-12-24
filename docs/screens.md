@@ -142,7 +142,8 @@ is the garage's: a blue-grey ambient colour and one white directional light from
 Whoever skates has a second body made of volumes. It is pulled out 500 along the light, `(-1, -1, -1)` in every stage, and whatever lies inside,
 the skater too and the street below a roof as well, gets one sheet of black at 127/255: after the solid things and before those that are seen
 through, once even where two shadows meet. Somebody farther than 300 from the eye casts none. `shadows.gd` finds the inside with a camera that
-looks along the light at these bodies. Bystanders have none. Helicopters and tanks
+looks along the light at these bodies. The shadows of the buildings in stages 1, 2 and 5 are bodies of the stage and take part in the
+same sheet; there the shader counts the faces above a point. Bystanders have none. Helicopters and tanks
 cast theirs from any distance, seen by a camera of their own, and are never darkened themselves.
 
 ## Sound

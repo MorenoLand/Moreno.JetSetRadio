@@ -2,7 +2,9 @@ class_name Shadows
 extends Node3D
 # The shadows of a scene (FUN_004872B0, FUN_005B6450): the bodies that cast them are pulled out 500 along the light, and what lies inside of
 # one, whatever it is, gets one sheet of black at 127/255, after the solid things and before those that are seen through. Here a second
-# camera looks along the light at these bodies, which nobody else sees, and the sheet goes over what is up to 500 behind them.
+# camera looks along the light at these bodies, which nobody else sees, and the sheet goes over what is up to 500 behind them. The shadows
+# of the buildings (FUN_0043F240) are bodies that stand there as they are: a point is in one when more of the faces above it look up than
+# down, and tools/shades.py has these faces by cells of the ground.
 
 const GROUP := "casts"
 const LAYER := 1 << 19                 # those who skate,
@@ -36,6 +38,11 @@ uniform mat4 to_light;
 uniform mat4 to_light_large;
 uniform float extent = 0.0;
 uniform float extent_large = 0.0;
+uniform sampler2D faces : filter_nearest, repeat_disable;
+uniform sampler2D cells : filter_nearest, repeat_disable;
+uniform sampler2D entries : filter_nearest, repeat_disable;
+uniform vec3 corner_of_cells;
+uniform ivec2 count_of_cells = ivec2(0);
 void vertex() {
 	POSITION = vec4(VERTEX.xy * 2.0, 0.0, 1.0);
 }
@@ -53,22 +60,57 @@ bool inside(sampler2D from, vec3 at, float wide) {
 	vec2 part = fract(place);
 	return mix(mix(dark(from, corner, -at.z), dark(from, corner + ivec2(1, 0), -at.z), part.x), mix(dark(from, corner + ivec2(0, 1), -at.z), dark(from, corner + ivec2(1), -at.z), part.x), part.y) >= 0.5;
 }
+bool crosses(vec2 at, vec2 a, vec2 b) {
+	// two faces that share an edge see it the same way
+	if ((a.y > at.y) == (b.y > at.y)) {
+		return false;
+	}
+	vec2 low = a.y < b.y ? a : b;
+	vec2 high = a.y < b.y ? b : a;
+	return at.x < low.x + (high.x - low.x) * (at.y - low.y) / (high.y - low.y);
+}
+bool shaded(vec3 at) {
+	ivec2 cell = ivec2(floor((at.xz - corner_of_cells.xy) / corner_of_cells.z));
+	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, count_of_cells))) {
+		return false;
+	}
+	vec2 listed = texelFetch(cells, cell, 0).rg;
+	int inside_of = 0;
+	for (int n = int(listed.x); n < int(listed.x + listed.y); n++) {
+		int face = int(texelFetch(entries, ivec2(n %% WIDE, n / WIDE), 0).r) * 3;
+		vec4 first = texelFetch(faces, ivec2(face %% WIDE, face / WIDE), 0);
+		if (first.w <= at.y) {
+			break;
+		}
+		vec3 a = first.xyz;
+		vec3 b = texelFetch(faces, ivec2((face + 1) %% WIDE, (face + 1) / WIDE), 0).xyz;
+		vec3 c = texelFetch(faces, ivec2((face + 2) %% WIDE, (face + 2) / WIDE), 0).xyz;
+		if ((crosses(at.xz, a.xz, b.xz) != crosses(at.xz, b.xz, c.xz)) != crosses(at.xz, c.xz, a.xz)) {
+			vec3 out_of = cross(b - a, c - a);
+			float up = a.y - (out_of.x * (at.x - a.x) + out_of.z * (at.z - a.z)) / out_of.y;
+			inside_of += up > at.y ? (out_of.y > 0.0 ? 1 : -1) : 0;
+		}
+	}
+	return inside_of > 0;
+}
 void fragment() {
 	vec4 view = INV_PROJECTION_MATRIX * vec4(vec3(SCREEN_UV, texture(ahead, SCREEN_UV).r) * 2.0 - 1.0, 1.0);
 	vec4 at = INV_VIEW_MATRIX * vec4(view.xyz / view.w, 1.0);
-	if (!inside(bodies, (to_light * at).xyz, extent) && !inside(bodies_large, (to_light_large * at).xyz, extent_large)) {
+	if (!inside(bodies, (to_light * at).xyz, extent) && !inside(bodies_large, (to_light_large * at).xyz, extent_large) && !shaded(at.xyz)) {
 		discard;
 	}
 	ALBEDO = vec3(0.0);
 	ALPHA = %f;
 }"""
 const SPARED := 1                      # in the stencil: helicopters and tanks are not darkened themselves (0x400 of FUN_005B4EF0 is not set)
+const WIDE := 1020                     # of the pictures with the faces
 const DEPTH := 2000.0                  # what the light sees
 
 static var _body: ShaderMaterial
 
 var way := Vector3(-1.0, -1.0, -1.0).normalized()       # 0x8FFB8C, the same in every stage
 var seen_by: Camera3D
+var _stands := false                   # there are shadows of buildings
 var _views: Array[SubViewport] = []
 var _lights: Array[Camera3D] = []
 var _sheet := MeshInstance3D.new()
@@ -93,7 +135,7 @@ static func casts(mesh: MeshInstance3D, large := false) -> void:
 			paint.stencil_reference = SPARED
 
 
-func setup(camera: Camera3D) -> void:
+func setup(camera: Camera3D, stage := "") -> void:
 	seen_by = camera
 	process_priority = 1000
 	for layer: int in [LAYER, LAYER_LARGE]:
@@ -113,7 +155,7 @@ func setup(camera: Camera3D) -> void:
 		_views.append(view)
 		_lights.append(light)
 	_paint.shader = Shader.new()
-	_paint.shader.code = SHEET % [SPARED, SIZE - 1, DEPTH, LENGTH, float(SIZE), float(SIZE - 1), DARK]
+	_paint.shader.code = SHEET.replace("WIDE", str(WIDE)) % [SPARED, SIZE - 1, DEPTH, LENGTH, float(SIZE), float(SIZE - 1), DARK]
 	_paint.render_priority = Material.RENDER_PRIORITY_MIN
 	_paint.set_shader_parameter("bodies", _views[0].get_texture())
 	_paint.set_shader_parameter("bodies_large", _views[1].get_texture())
@@ -122,6 +164,7 @@ func setup(camera: Camera3D) -> void:
 	_sheet.custom_aabb = AABB(Vector3.ONE * -1.0e6, Vector3.ONE * 2.0e6)
 	_sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_sheet)
+	_stand("shades/stage%s.bin" % stage)
 
 
 func _process(_delta: float) -> void:
@@ -135,7 +178,7 @@ func _process(_delta: float) -> void:
 			var reach := mesh.get_aabb().size.length() if large else REACH
 			var around := AABB(at * turned - Vector3.ONE * reach, Vector3.ONE * reach * 2.0)
 			boxes[large] = boxes[large].merge(around) if boxes[large].has_volume() else around
-	_sheet.visible = boxes[0].has_volume() or boxes[1].has_volume()
+	_sheet.visible = _stands or boxes[0].has_volume() or boxes[1].has_volume()
 	for n in boxes.size():
 		var there := boxes[n].has_volume()
 		var side := maxf(boxes[n].size.x, boxes[n].size.y)
@@ -147,6 +190,27 @@ func _process(_delta: float) -> void:
 			_lights[n].global_transform = Transform3D(turned, turned * middle)
 			_lights[n].size = side
 			_paint.set_shader_parameter(["to_light", "to_light_large"][n], _lights[n].global_transform.affine_inverse())
+
+
+func _stand(file: String) -> void:
+	if not FileAccess.file_exists(Assets.path(file)):
+		return
+	var data := FileAccess.get_file_as_bytes(Assets.path(file))
+	var count := data.slice(0, 16).to_int32_array()
+	var place := data.slice(16, 28).to_float32_array()
+	var cells := 28 + count[0] * 48
+	_paint.set_shader_parameter("faces", _picture(data.slice(28, cells), Image.FORMAT_RGBAF, 16))
+	_paint.set_shader_parameter("cells", ImageTexture.create_from_image(Image.create_from_data(count[1], count[2], false, Image.FORMAT_RGF, data.slice(cells, cells + count[1] * count[2] * 8))))
+	_paint.set_shader_parameter("entries", _picture(data.slice(cells + count[1] * count[2] * 8), Image.FORMAT_RF, 4))
+	_paint.set_shader_parameter("corner_of_cells", Vector3(place[0], place[1], place[2]))
+	_paint.set_shader_parameter("count_of_cells", Vector2i(count[1], count[2]))
+	_stands = true
+
+
+func _picture(data: PackedByteArray, format: Image.Format, size: int) -> ImageTexture:
+	var rows := ceili(float(data.size()) / size / WIDE)
+	data.resize(rows * WIDE * size)
+	return ImageTexture.create_from_image(Image.create_from_data(WIDE, rows, false, format, data))
 
 
 func _middle(mesh: MeshInstance3D) -> Vector3:

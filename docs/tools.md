@@ -179,8 +179,8 @@ Options: `--game DIR` (unpacked package, default `build/xbla`), `--exe DIR` (def
 `assets`), `--flip-z` to mirror the geometry.
 
 Besides `stage<N>.glb` it writes `stage<N>_zones.glb` for the stages that have volume chunks (types 56 to 58 in the objects of
-the placement family with no texture list; stages 1, 2 and 5): large convex columns, not walls (see formats.md), kept for
-inspection, and `assets/stages.json` with the places missions start at and the spray cans.
+the placement family with no texture list; stages 1, 2 and 5): the shadows of the buildings (see formats.md), and from these with
+`shades.py` `assets/shades/stage<N>.bin`, their faces by cells of the ground for the shader; and `assets/stages.json` with the places missions start at and the spray cans.
 
 ## interface.py
 

@@ -50,6 +50,7 @@ func _stage(id: String, character: int) -> void:
 		await physics_frame
 	var shadows: Shadows = stage.find_children("*", "Shadows", true, false)[0]
 	_expect("stage %s: the sheet is up" % id, shadows._sheet.visible, true)
+	_expect("there are shadows of buildings", shadows._stands, id != "3")
 	_expect("and the light has the skater in the middle", (stage._skater.global_position + Vector3.UP * 8.0).distance_to(shadows._lights[0].global_position + shadows.way * Shadows.REACH) < 12.0, true)
 	_expect("nothing large is there", shadows._views[1].render_target_update_mode, SubViewport.UPDATE_DISABLED)
 	var large := Assets.model("models/enemies/%s.glb" % {"1": "helicopter", "2": "tank", "3": "gunship"}[id])
