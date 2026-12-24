@@ -255,7 +255,7 @@ def main(argv):
         name = SKATERS[n]
         path, objects, count, frames, views, spot, moves = export(arc, member, name, out_dir)
         print("%-10s member %2d: %d objects, %d motions -> %s" % (name, member, objects, count, path))
-        listing.append({"id": n, "name": name, "label": LABELS[n], "file": "models/skaters/%s.glb" % name,
+        listing.append({"id": n, "member": member, "name": name, "label": LABELS[n], "file": "models/skaters/%s.glb" % name,
                         "motions": frames, "hull": hull(arc.read(member)), "points": points(arc.read(member)), "cameras": views, "back": spot,
                         "tricks": moves, "face": face(arc, member, name, out_dir),
                         "streak": streak(play.Character(arc.read(member), arc.read(member + 1)), name, out_dir),

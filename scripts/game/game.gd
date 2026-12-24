@@ -24,6 +24,7 @@ var _screen: Screen
 func _ready() -> void:
 	_register_input()
 	add_child(Sound.new())
+	add_child(MadeModels.new())
 	# the small loading picture in the corner, above every screen
 	var overlay := CanvasLayer.new()
 	overlay.layer = 100

@@ -83,7 +83,7 @@ Arguments after `--` for testing: `--screen=title|garage|loading|stage`, `--stag
 (presses), `--hold=up@4` (holds an action from then on), `--shot=PATH --wait=SECONDS`, `--spawn=X,Y,Z[,YAW]`, `--debug` (starts with F1 on), `--trace`
 (prints the skater's position every half second). Setting `JETSET_ASSETS` to a folder uses the exported files from there.
 Music, voices, sounds, the wall graffiti and the pictures of the effects are read from the archives of the game in `build/xbla`, with the PC release also the menu pictures, texts and films; `JETSET_GAME` is the folder of another release,
-console or PC.
+console or PC. The models of the characters are made from it on the first start and kept in `user://models`.
 
 ## Viewer
 

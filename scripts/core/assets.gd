@@ -41,7 +41,7 @@ static func screen(name: String) -> Dictionary:
 static func model(relative: String) -> Node3D:
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
-	if doc.append_from_file(path(relative), state) != OK:
+	if doc.append_from_file(MadeModels.path(relative), state) != OK:
 		push_warning("could not read " + relative)
 		return null
 	var node := doc.generate_scene(state)

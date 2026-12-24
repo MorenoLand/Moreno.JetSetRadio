@@ -120,6 +120,11 @@ static func member(file: String, key: Variant) -> PackedByteArray:
 	return source.get_buffer(place[1])
 
 
+## The console release has the highest byte of a number first.
+static func high_first() -> bool:
+	return DirAccess.dir_exists_absolute(folder().path_join("DATA_BE"))
+
+
 ## Where an archive of JETRADIO is in the release.
 static func data(file: String) -> String:
 	return "%s/JETRADIO/%s" % ["DATA_BE" if DirAccess.dir_exists_absolute(folder().path_join("DATA_BE")) else "DATA", file]
