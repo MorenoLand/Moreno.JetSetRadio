@@ -115,6 +115,11 @@ func _end(at: int, case: Array) -> void:
 	for i in 120:
 		if left.is_empty():
 			await physics_frame
+	# somebody who joins says so first
+	for i in 900:
+		if stage._scene == null or not left.is_empty():
+			break
+		await physics_frame
 	_expect(label + ": where it leads", [left[0][0], left[0][1].get("scene", 0)] if not left.is_empty() else [],
 			["loading", 0] if case[4] == MissionEnd.RETRY else ["cutscene", SCENE_AFTER[case[1]]] if case[2] and SCENE_AFTER.has(case[1]) else ["garage", 0])
 	if not left.is_empty() and case[4] == MissionEnd.RETRY:

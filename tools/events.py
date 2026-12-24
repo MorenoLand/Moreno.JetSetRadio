@@ -33,10 +33,13 @@ import rig
 BASE, PICTURES_BASE = 0x8C900000, 0x8CDA0000
 PAIRS, PICTURES = 0x825C30, 0x825DF0
 STARTS, GETS_READY = 14, 28             # the events of a mission that name a scene
+JOINS, JOINERS = 0x8FE1A4, 15           # the scene of everybody who can join, in jetsetradio.exe
+LANGUAGE = 1                            # of the texts: 0 Japanese, 1 English, 2 German, 3 French, 4 Spanish
 LAST_STAGE = {0x5A, 0x67}               # the last stage starts these by itself (FUN_00450830)
 CAMERA, FIGURE, WAY, HOLDS, ROUND = 0x07, 0x21, 0x24, 0x26, 0x28
 MODEL, MODEL_WAY, MODEL_HOLDS, MODEL_ROUND, MODEL_GONE, BINDS = 0x2D, 0x2F, 0x31, 0x34, 0x38, 0x56
 SKATER_WAY, SKATER_MOTION, STREAM, END = 0x3B, 0x3D, 0x5D, 100
+SWAYS, SAYS, NAMED, NAMES, JOINER_WAY = 0x08, 0x15, 0x18, range(0x18, 0x1F), 0x48
 CASTS = 0x04                            # the state of a model that is only the shadow of a figure
 TURNS_PICTURES = 0x40                   # the state of a model that goes through its pictures
 FLOATS = (0x3A, 0x5B, 0x5C, 0x5E)       # their values may be numbers with a fraction
@@ -123,19 +126,26 @@ class Exporter:
                     casts = casts | {step[1]} if step[4] & CASTS else casts - {step[1]}
                 if MODEL <= step[0] <= MODEL_GONE and step[1] in casts:
                     steps.remove(step)
+        for steps in lists:
+            # the lines and the names are there in every language
+            steps[:] = [s for s in steps if (s[0] != SAYS or s[4] == LANGUAGE) and (s[0] not in NAMES or max(s[0] - 0x19, 0) == LANGUAGE)]
         for step in lists[0] + lists[1] + lists[2]:
             op, a, b, c, d = step
+            if op == SAYS or op in NAMES:
+                raw = blob.data[c - blob.base:]
+                step[:] = [min(op, NAMED), a, b, raw[:raw.index(0)].decode("shift_jis" if LANGUAGE < 2 else "latin-1"), d - (1 << 32) if d >> 31 else d]
+                continue
             if op == FIGURE:
                 slots[b] = figures.setdefault(a, [])
             elif op == MODEL:
                 own[a] = models.setdefault((b, c), [])
                 step[2:4] = [list(models).index((b, c)), 0]
                 states += [d] * (len(models) - len(states))
-            elif op == CAMERA:
+            elif op in (CAMERA, SWAYS):
                 step[1:3] = [place(cameras, (a, b)), 0]
             elif op in (WAY, MODEL_WAY):
                 step[2] = place(ways, b)
-            elif op == SKATER_WAY:
+            elif op in (SKATER_WAY, JOINER_WAY):
                 step[1] = place(ways, a)
             elif op == STREAM:
                 step[1:3] = [place(ways, a), place(ways, b)]
@@ -174,10 +184,12 @@ def main(argv):
         missions = json.load(f)["data"]
     wanted = sorted({int(e[1]) for m in missions if m for e in m["events"] if int(e[0]) in (STARTS, GETS_READY)} | LAST_STAGE)
     exporter, listing = Exporter(option("--game", "build/xbla"), option("--exe", "build/exe"), out_dir), {}
-    for number in wanted:
+    joins = program.Program(os.path.join(option("--exe", "build/exe"), "jetsetradio.exe")).i32(JOINS, JOINERS)
+    for number in wanted + sorted({n for n in joins if n > 0}):
         listing[number] = exporter.scene(number)
         print("scene %3d: %d figures, %d models, %d ways, %d cameras" % (number, len(listing[number]["figures"]), len(listing[number]["models"]),
                                                                         len(listing[number]["ways"]), len(listing[number]["cameras"])))
+    listing["joins"] = {who: number for who, number in enumerate(joins) if number > 0}
     with open(os.path.join(out_dir, "events.json"), "w") as f:
         json.dump(listing, f, separators=(",", ":"))
     return 0

@@ -172,6 +172,9 @@ cans (`0x10`).
 A health item that is taken flies to the bar within a second, turning. A graffiti soul is there until the player has its picture; it is
 counted and announced when it is taken, and the player's once the mission is won.
 
+When somebody joins after a won try-out, a scene in the stage follows the results: the newcomer stands there and says a line, which is
+typed letter by letter under the name (`captions.gd`), while the camera goes there and back. Then the next part, the story or the garage follows.
+
 The vehicles that drive (`vehicle.gd`) throw a skater they touch. One sounds its horn when the skater comes within 102 and is ahead of it, and
 in stage 3 its two lamps grow for a moment with that. Event 0x29 sends the two trains of stage 5 by, once each; event 0xA takes a vehicle
 away again.

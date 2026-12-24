@@ -66,6 +66,7 @@ var _hud_view: Hud
 var _gestures := GestureView.new()
 var _flying := FlyingItems.new()
 var _tricks := TrickView.new()
+var _joining := false                   # the scene of somebody who joins is the last thing of the stage
 var _leaving := false                  # through a way out of the stage
 var _replay_due: Array = []
 var _replay: Replay                    # the last seconds, while something may ask for them
@@ -802,10 +803,13 @@ func _begin_scene() -> void:
 	_scene = EventScene.new()
 	_scene.character = int(data.get("character", 0))
 	_scene.stage = str(data.get("stage_id", "1"))
+	_scene.joiner = int(_mission.rules["player"]) - 1 if _joining else -1
 	add_child(_scene)
 	_scene.setup(Assets.json("events")[str(_scene_due)], _camera)
 	_scene_due = -1
 	_clear_away(_scene.bars)
+	_hud_view.get_parent().add_child(_scene.captions)
+	_hud_view.get_parent().move_child(_scene.captions, _scene.bars.size())
 
 
 func _clear_away(bars: Array[ColorRect]) -> void:
@@ -928,6 +932,23 @@ func _won_part() -> void:
 	if _healing > 0 and _healed == 0:
 		Achievements.give(Achievements.NO_RECOVERY)
 	game.store()
+	var number := int(Assets.json("events").get("joins", {}).get(str(Progress.joins(chapter, int(rules["scene"]))), -1))
+	if number >= 0:
+		# FUN_004C4590: he is there, the one the mission was against, and says so
+		_joining = true
+		_curtain.color.a = 1.0
+		_end_view.visible = false
+		_scene_due = number
+		_begin_scene()
+		return
+	_after_part()
+
+
+func _after_part() -> void:
+	var rules := _mission.rules
+	var chapter := int(rules["chapter"])
+	var member := int(data["mission"])
+	var game := Progress.game
 	if _mission.next_rules >= 0 and _mission.next_places >= 0:
 		if int(Assets.json("missions")["data"][member]["blocks"][_mission.next_rules]["scene"]) == PAIR_SCENE:
 			data["character"] = PAIR_FIRST
@@ -1393,7 +1414,7 @@ func _physics_process(delta: float) -> void:
 	if not _started:
 		return
 	_ticks += 1
-	_curtain.color.a = clampf(_curtain.color.a + (CLEARS if _leaving else -CLEARS), 0.0, 1.0)
+	_curtain.color.a = clampf(_curtain.color.a + (CLEARS if _leaving or (_scene and _scene.dark) else -CLEARS), 0.0, 1.0)
 	if _leaving and _curtain.color.a >= 1.0:
 		set_physics_process(false)
 		_quit_mission()
@@ -1421,6 +1442,12 @@ func _physics_process(delta: float) -> void:
 		for sky in _sky:
 			sky.global_position = _camera.global_position
 		if _scene.done:
+			if _joining:
+				_scene.finish()
+				_scene = null
+				set_physics_process(false)
+				_after_part()
+				return
 			_scene.finish()
 			_bring_back()
 			_scene = null
