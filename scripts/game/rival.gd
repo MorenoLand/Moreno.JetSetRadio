@@ -90,7 +90,9 @@ func _enter(part: int) -> void:
 	_goes = int(_parts[part][2]) & WAITS == 0
 	skater.pad = Recording.new(recording["records"])
 	skater.global_position = Vector3(at[0], at[1], at[2])
+	var followed := skater.followed
 	skater.place(skater.global_position, Skater.facing(int(recording["heading"])))
+	skater.followed = followed     # FUN_004CCFF0 leaves the camera as it is
 	skater.speed = float(recording["speed"]) * Skater.TICK
 	skater.waiting = not _goes
 	skater.ground_y = skater.global_position.y

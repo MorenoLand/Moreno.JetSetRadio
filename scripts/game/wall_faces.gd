@@ -14,7 +14,7 @@ func _init(points: PackedVector3Array) -> void:
 	_points = points
 	var count := points.size() / 3
 	for i in count:
-		_normals.append((points[i * 3 + 2] - points[i * 3]).cross(points[i * 3 + 1] - points[i * 3]).normalized())
+		_normals.append((points[i * 3 + 2] - points[i * 3]).cross(points[i * 3 + 1] - points[i * 3]))
 		if count <= 24:
 			_all.append(i)
 			continue
@@ -49,13 +49,30 @@ func meet(at: Transform3D, from: Vector3, to: Vector3, radius: float, kind: int,
 			p = at * p
 			q = at * q
 			r = at * r
-			n = (r - p).cross(q - p).normalized()
-		var before := n.dot(from - p)
+			n = (r - p).cross(q - p)
+		if n.length_squared() == 0.0:
+			continue
+		var before := above(from, p, n)
 		if before <= 0.0:
 			continue
-		var depth := _depth(from, to, radius, p, q, r, n, before)
+		var depth := _depth(from, to, single(radius), p, q, r, n, before)
 		if depth > 0.0:
-			met.append({"type": kind, "normal": n, "depth": depth, "point": from - n * before})
+			met.append({"type": kind, "normal": n * single(1.0 / single(sqrt(n.length_squared()))), "depth": depth, "point": on_plane(from, p, n), "corner": p, "across": n})
+
+
+## A number as the game keeps it, in 32 bits.
+static func single(value: float) -> float:
+	return Vector3(value, 0.0, 0.0).x
+
+
+## How far a point is in front of the plane through `corner`, whose normal `n` is as long as the triangle is large (FUN_005A9C10). It is
+## the difference of two large products in 32 bits, and what is lost by that decides whether a skater along a wall still touches it.
+static func above(at: Vector3, corner: Vector3, n: Vector3) -> float:
+	return single(at.dot(n) - corner.dot(n)) / single(sqrt(n.length_squared()))
+
+
+static func on_plane(at: Vector3, corner: Vector3, n: Vector3) -> Vector3:
+	return n * -single(single(at.dot(n) - corner.dot(n)) / n.length_squared()) + at
 
 
 func _near(low: Vector3, high: Vector3) -> PackedInt32Array:
@@ -74,10 +91,10 @@ func _near(low: Vector3, high: Vector3) -> PackedInt32Array:
 
 
 static func _depth(from: Vector3, to: Vector3, radius: float, p: Vector3, q: Vector3, r: Vector3, n: Vector3, before: float) -> float:
-	var after := n.dot(to - p)
+	var after := above(to, p, n)
 	var through := after <= 0.0 and from.distance_to(to) > 1.0
 	if through and _inside(from.lerp(to, before / (before - after)), p, q, r, n):
-		return radius - after
+		return single(radius - after)
 	if not through and before > radius and absf(after) > radius:
 		return 0.0
 	var gap := radius
@@ -85,11 +102,11 @@ static func _depth(from: Vector3, to: Vector3, radius: float, p: Vector3, q: Vec
 		var pair := Geometry3D.get_closest_points_between_segments(from, to, edge[0], edge[1])
 		gap = minf(gap, pair[0].distance_to(pair[1]))
 	if not through:
-		if before < gap and _inside(from - n * before, p, q, r, n):
+		if before < gap and _inside(on_plane(from, p, n), p, q, r, n):
 			gap = before
-		if absf(after) < gap and _inside(to - n * after, p, q, r, n):
+		if absf(after) < gap and _inside(on_plane(to, p, n), p, q, r, n):
 			gap = absf(after)
-	return radius - gap
+	return single(radius - gap)
 
 
 static func _inside(at: Vector3, p: Vector3, q: Vector3, r: Vector3, n: Vector3) -> bool:

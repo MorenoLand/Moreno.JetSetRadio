@@ -108,7 +108,8 @@ var goals: Goals                       # what a lesson asks for
 var move := 0                          # +0x894: what the practice looks for (Practice), of this tick
 var tricks: TrickView                  # who counts what the skater does; nobody for a rival
 var _ground_ticks := 0                 # +0xF8
-var seen := false                      # the camera that follows has run once: until then its angle reads 0 (FUN_004D1060)
+var seen := false                      # the first tick since it was put down is over
+var followed := false                  # the camera that follows has run once: until then its angle reads 0 (FUN_004D1060)
 var waiting := true                      # FUN_004CD550: a skater waits for the camera, and a tick to begin
 var model: Node3D
 var speed := 0.0:
@@ -279,6 +280,7 @@ func place(at: Vector3, yaw: float) -> void:
 	shown_heading = angle_bams(yaw)
 	waiting = true
 	seen = false
+	followed = false
 
 
 ## One tick of the player object (FUN_004CE390); `view` is the way the camera looks. The counters run down, a motion that had the movement
@@ -300,7 +302,7 @@ func tick(view: float) -> void:
 	stick_angle = int(stick.x)
 	_stick_mag = stick.y
 	# +0x190: the angle of the stick against the way the camera looks, which the turning aims for
-	stick_target = wrap_bams((angle_bams(view) if seen and not waiting else 0) - stick_angle)
+	stick_target = wrap_bams((angle_bams(view) if followed and not waiting else 0) - stick_angle)
 	var press := pad.jump_pressed()
 	match mode if not waiting else MODE_END:
 		MODE_GROUND:
@@ -318,6 +320,7 @@ func tick(view: float) -> void:
 		MODE_WALL:
 			_wall_ride_tick(press)
 	seen = not waiting
+	followed = followed or seen
 	if moved_on != Vector3.ZERO:
 		_shift()
 	_move_on = doorways.through(was + moved_on, global_position) if doorways else Vector3.ZERO
@@ -513,8 +516,9 @@ func _can_ride(at: Vector3) -> bool:
 
 func _way_along(touch: Dictionary, moved: Vector3) -> float:
 	# FUN_004D5920: the heading of the part of the last step that runs along the wall
-	var n: Vector3 = touch["normal"]
-	var part := moved - n * moved.dot(n)
+	# worked out where it is and without the rise of the step, in the steps of the game
+	var at: Vector3 = touch["point"]
+	var part := WallFaces.on_plane(at + Vector3(moved.x, 0.0, moved.z), touch["corner"], touch["across"]) - at
 	return way_of(part.x, part.z) if part.x != 0.0 or part.z != 0.0 else heading
 
 
@@ -1141,7 +1145,7 @@ func _ground_move(crashing: bool) -> void:
 	var met := _meet(block, to, frame, [_cf(0x11C), _cf(0x11C), _cf(0x11C)], 2)
 	_head = _balls[2]
 	global_position = hit["position"] if not hit.is_empty() else to
-	var moved := to - from
+	var moved := start - from + ahead * _step_pace
 	wall_ahead = false
 	if hit.is_empty():
 		if crashing:
