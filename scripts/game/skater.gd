@@ -1208,9 +1208,9 @@ func _wall_reaction(met: Array, moved: Vector3) -> void:
 
 
 func _bump(motion: int) -> void:
-	# FUN_004EDB20 and FUN_004EDBE0: a glancing hit at speed takes nearly all of it, and tires the skater for as long
+	# FUN_004EDB20 and FUN_004EDBE0: a glancing hit at speed takes half of it, and tires the skater for as long
 	# as the motion plays
-	speed *= _cf(0xB0)
+	speed *= _sf(0xB0)
 	_combo_over(false)
 	motion_goal = motion
 	_skid_latch = true
@@ -1239,6 +1239,7 @@ func _crash(wall: Vector3, pace: float) -> void:
 		heading = away
 		_brake_accel = -old / _sf(0xD8)
 		motion_goal = 82
+	_brake()
 	_crash_motion = motion_goal
 	if motion_goal != 79:
 		_lose(0x40)
@@ -1261,6 +1262,11 @@ func _crash_tick() -> void:
 		_braking = false
 		_idle_count = 0
 		return
+	_brake()
+
+
+func _brake() -> void:
+	# FUN_004ED2D0: the force set when the slowing began takes the speed to zero
 	var before := speed
 	speed += _brake_accel
 	if (speed <= 0.0 and before > 0.0) or (speed >= 0.0 and before < 0.0):
@@ -1916,11 +1922,7 @@ func _skate_motion(boosting: bool, wall: bool) -> int:
 func _brake_tick() -> void:
 	# the braking of both branches of the movement: the force set when it began takes the speed to zero, and a
 	# clip that has arrived on its last frame ends it (the brake 11, the skids 12 to 14, 16 and 27 frames long)
-	var before := speed
-	speed += _brake_accel
-	if (speed <= 0.0 and before > 0.0) or (speed >= 0.0 and before < 0.0):
-		speed = 0.0
-		_brake_accel = 0.0
+	_brake()
 	if _clip_done():
 		_braking = false
 		motion_goal = MOTION_IDLE
