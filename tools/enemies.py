@@ -79,6 +79,20 @@ TANK, TANK_ATTACK, TANK_BOX, TANK_SOLID = 0x912020, 0x911FFC, 0x90BB2C, 0x90BB30
 TANK_PARTS = {"gun": (0x90BB38, (0x90BB40, 0x90BB44, 0x90BB48), (2,)), "smoke": (0x90BB58, (0x90BB5C,), (3, 4)), "puff": (0x90BB60, (0x90BB64,), (5,))}
 FORMS = {6: ((0x90B758, 0x90B760), 0x90B7E4, (0x90B7E8, 0x90B7EC, 0x90B7F0), (1,))}      # the other arms of the big one, and what flashes: tree, motions, pictures
 SHADOWS = {13: 0x90BCBC, 15: 0x90BE0C, 32: 0x90BE0C, 10: 0x90BAD4, 30: 0x90BAD4}      # the bodies that cast a shadow (FUN_005106E0, FUN_005400C0)
+# what is drawn with a model: the body of its shadow with the member it is in and whether it turns with the light (FUN_00487C10), the ball
+# that is looked for ahead of the eye, and from where to where it gets clearer (FUN_005096F0, FUN_005098A0: that one doubles both)
+PERSON = (None, 0x90C018, True)
+DRAWN = {**{name: (PERSON, 0x90EEC8, 600.0, 1200.0) for name in ("officer", "riot", "agent", "shooter", "bomber", "shocker", "officer_post", "agent_post")},
+         "sprayer": (PERSON, 0x90D498, 600.0, 1200.0), "sprayer_elite": (PERSON, 0x90D498, 600.0, 1200.0), "gunman": (PERSON, 0x90EEC8, 800.0, 1400.0),
+         "captain": (PERSON, 0x90FA08, 600.0, 1200.0), "lasher": (PERSON, 0x911BB0, 600.0, 1200.0),
+         "caster": (PERSON, 0x90CE08, 400.0, 500.0), "sniper": (PERSON, 0x9119B8, 400.0, 500.0),
+         "dog": ((5, 0x90B628, False), 0x90E230, 100.0, 600.0), **{name: ((11, 0x90B76C, True), 0x90E6D8, 800.0, 1400.0) for name in ("brute", "brute1", "brute2")},
+         "interceptor": ((27, 0x90BD7C, False), 0x909930, 300.0, 700.0), "rider": ((23, 0x90BC30, False), 0x909AF0, 300.0, 700.0),
+         "patrol": ((21, 0x90BB80, False), 0x910238, 300.0, 700.0), "patrol_car": ((21, 0x90BB80, False), 0x910238, 600.0, 1200.0),
+         "wagon": ((21, 0x90BBE0, False), 0x90958C, 600.0, 1200.0), "agent_car": ((27, 0x90BD7C, False), 0x909930, 600.0, 1200.0),
+         "agent_wreck": ((27, 0x90BD7C, False), 0x909930, 300.0, 700.0), "bike_wreck": ((23, 0x90BC30, False), 0x909AF0, 300.0, 700.0),
+         "patrol_wreck": ((21, 0x90BB80, False), 0x910238, 300.0, 700.0), "tank": (None, 0x911EE8, 600.0, 800.0), "tank_gun": (None, 0x9121AC, 500.0, 800.0),
+         **{"vandal%d_%d%s" % (kind, look, runs): (None, 0x911100, 500.0, 800.0) for kind in (18, 19, 20) for look in range(3) for runs in ("", "_runs")}}
 PIECES = {5: (0x90B6DC, 0x90B74C)}              # what is left of one that blows up: tree and motion (FUN_005049B0)
 # the effects all kinds share, a pair of members of their own: tree, motion and pictures (FUN_0050D5A0, FUN_0050C740)
 SHARED, SHARED_LOADED, SHARED_BASE = 45, 0x20FF0000, 0x8CFF0000
@@ -529,6 +543,30 @@ def numbers(image, kind):
     return {"numbers": out, "places": places}
 
 
+def shadow_body(image, archive, member, tree):
+    """A closed body {bone, corners, faces, tip}: the tip, its first corner with x = 0, is put where the light says."""
+    data, loaded, base = (SHARED, SHARED_LOADED, SHARED_BASE) if member is None else (member, LOADED, BASE)
+    blob = ninja.Blob(archive.read(data), base)
+    objects = ninja.find_objects(blob)
+    root = image.i32(tree)[0] - loaded + base
+    body = [p for p in ninja.read_tree(blob, objects, root)[1] if p.volume][0]
+    corners = [list(corner) for corner in dict.fromkeys(tuple(round(v, 4) for v in p) for p in body.positions)]
+    where = {tuple(corner): n for n, corner in enumerate(corners)}
+    faces = [where[tuple(round(v, 4) for v in body.positions[i])] for i in body.indices]
+    raw = blob.u32(blob.u32(ninja.tree_nodes(objects, root)[body.owners[0]][0].addr + 4))
+    tip = next(p for p in (blob.f32s(raw + 8 + 12 * n, 3) for n in range(blob.u16(raw + 4))) if p[0] == 0.0)
+    return {"bone": body.owners[0], "corners": corners, "faces": faces, "tip": where[tuple(round(v, 4) for v in tip)]}
+
+
+def drawn(image, archive):
+    out = {}
+    for name, (body, ball, near, far) in DRAWN.items():
+        out["models/enemies/%s.glb" % name] = {"ball": [real(image, ball + 4 * n) for n in range(4)], "near": near, "far": far}
+        if body:
+            out["models/enemies/%s.glb" % name].update({"turns": body[2], **shadow_body(image, archive, *body[:2])})
+    return out
+
+
 def main(argv):
     if "-h" in argv or "--help" in argv:
         print(__doc__)
@@ -556,6 +594,7 @@ def main(argv):
         listing[kind] = vandal(image, archive, kind, out_dir)
     listing["vehicles"] = vehicles(image, archive, out_dir)
     listing["effects"] = effects(image, archive, out_dir)
+    listing["drawn"] = drawn(image, archive)
     listing["clouds"] = clouds(image, archive, out_dir)
     with open(os.path.join(out_dir, "enemies.json"), "w") as f:
         json.dump(listing, f, separators=(",", ":"))

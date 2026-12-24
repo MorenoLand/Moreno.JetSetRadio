@@ -137,7 +137,8 @@ python tools/crowds.py [--game DIR] [--exe DIR] [--out DIR]
 
 Writes the enemies on foot, those who stand at fixed posts, the vehicles parked there, the vehicles that drive with their smoke and wrecks, the helicopters with their missiles and what is left of them, the flyers with the flames of their packs, the captain, those who blow up, shock or spray with their effects, the rivals at a wall in their three looks, the dogs, the gunmen with their parachutes, the snipers, the tanks with their small gun, the one with the ribbon and the one with the current and its wave, the flashes of the guns, and the clouds of the gas: one model per kind with its
 motions (`assets/models/enemies/`) and `assets/enemies.json` with the length of
-every motion, the parts it moves, the numbers a squad goes by, its formations for one to five members and the motion a kind `stands` in when an exit is closed.
+every motion, the parts it moves, the numbers a squad goes by, its formations for one to five members and the motion a kind `stands` in when an exit is closed. `drawn` has the shadow bodies and the distances
+from which a model gets clearer, by file.
 
 ```
 python tools/enemies.py [--game DIR] [--exe DIR] [--out DIR]

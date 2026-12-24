@@ -41,6 +41,8 @@ uniform float extent_large = 0.0;
 uniform sampler2D faces : filter_nearest, repeat_disable;
 uniform sampler2D cells : filter_nearest, repeat_disable;
 uniform sampler2D entries : filter_nearest, repeat_disable;
+uniform sampler2D foes : filter_nearest, repeat_disable;
+uniform int count_of_foes = 0;
 uniform vec3 corner_of_cells;
 uniform ivec2 count_of_cells = ivec2(0);
 void vertex() {
@@ -69,6 +71,29 @@ bool crosses(vec2 at, vec2 a, vec2 b) {
 	vec2 high = a.y < b.y ? b : a;
 	return at.x < low.x + (high.x - low.x) * (at.y - low.y) / (high.y - low.y);
 }
+bool covered(vec3 at) {
+	// in one of the closed bodies of the enemies: an odd number of its faces is above
+	for (int n = 0; n < count_of_foes; n++) {
+		vec4 ball = texelFetch(foes, ivec2(FACES * 3, n), 0);
+		if (distance(at, ball.xyz) > ball.w) {
+			continue;
+		}
+		int above = 0;
+		for (int k = 0; k < int(texelFetch(foes, ivec2(0, n), 0).w) * 3; k += 3) {
+			vec3 a = texelFetch(foes, ivec2(k, n), 0).xyz;
+			vec3 b = texelFetch(foes, ivec2(k + 1, n), 0).xyz;
+			vec3 c = texelFetch(foes, ivec2(k + 2, n), 0).xyz;
+			if ((crosses(at.xz, a.xz, b.xz) != crosses(at.xz, b.xz, c.xz)) != crosses(at.xz, c.xz, a.xz)) {
+				vec3 out_of = cross(b - a, c - a);
+				above += a.y - (out_of.x * (at.x - a.x) + out_of.z * (at.z - a.z)) / out_of.y > at.y ? 1 : 0;
+			}
+		}
+		if ((above & 1) == 1) {
+			return true;
+		}
+	}
+	return false;
+}
 bool shaded(vec3 at) {
 	ivec2 cell = ivec2(floor((at.xz - corner_of_cells.xy) / corner_of_cells.z));
 	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, count_of_cells))) {
@@ -96,7 +121,7 @@ bool shaded(vec3 at) {
 void fragment() {
 	vec4 view = INV_PROJECTION_MATRIX * vec4(vec3(SCREEN_UV, texture(ahead, SCREEN_UV).r) * 2.0 - 1.0, 1.0);
 	vec4 at = INV_VIEW_MATRIX * vec4(view.xyz / view.w, 1.0);
-	if (!inside(bodies, (to_light * at).xyz, extent) && !inside(bodies_large, (to_light_large * at).xyz, extent_large) && !shaded(at.xyz)) {
+	if (!inside(bodies, (to_light * at).xyz, extent) && !inside(bodies_large, (to_light_large * at).xyz, extent_large) && !covered(at.xyz) && !shaded(at.xyz)) {
 		discard;
 	}
 	ALBEDO = vec3(0.0);
@@ -104,6 +129,8 @@ void fragment() {
 }"""
 const SPARED := 1                      # in the stencil: helicopters and tanks are not darkened themselves (0x400 of FUN_005B4EF0 is not set)
 const WIDE := 1020                     # of the pictures with the faces
+const FOES := 32                       # enemies whose shadow is drawn, the nearest,
+const FACES := 16                      # and the faces of the body of each
 const DEPTH := 2000.0                  # what the light sees
 
 static var _body: ShaderMaterial
@@ -114,6 +141,8 @@ var _stands := false                   # there are shadows of buildings
 var _views: Array[SubViewport] = []
 var _lights: Array[Camera3D] = []
 var _sheet := MeshInstance3D.new()
+var _foes_picture: ImageTexture
+var _foes := 0
 var _paint := ShaderMaterial.new()
 
 
@@ -156,10 +185,12 @@ func setup(camera: Camera3D, from: StageLight, stage := "") -> void:
 		_views.append(view)
 		_lights.append(eye)
 	_paint.shader = Shader.new()
-	_paint.shader.code = SHEET.replace("WIDE", str(WIDE)) % [SPARED, SIZE - 1, DEPTH, LENGTH, float(SIZE), float(SIZE - 1), DARK]
+	_paint.shader.code = SHEET.replace("WIDE", str(WIDE)).replace("FACES", str(FACES)) % [SPARED, SIZE - 1, DEPTH, LENGTH, float(SIZE), float(SIZE - 1), DARK]
 	_paint.render_priority = Material.RENDER_PRIORITY_MIN
 	_paint.set_shader_parameter("bodies", _views[0].get_texture())
 	_paint.set_shader_parameter("bodies_large", _views[1].get_texture())
+	_foes_picture = ImageTexture.create_from_image(Image.create_empty(FACES * 3 + 1, FOES, false, Image.FORMAT_RGBAF))
+	_paint.set_shader_parameter("foes", _foes_picture)
 	_sheet.mesh = QuadMesh.new()
 	_sheet.material_override = _paint
 	_sheet.custom_aabb = AABB(Vector3.ONE * -1.0e6, Vector3.ONE * 2.0e6)
@@ -179,7 +210,8 @@ func _process(_delta: float) -> void:
 			var reach := mesh.get_aabb().size.length() if large else REACH
 			var around := AABB(at * turned - Vector3.ONE * reach, Vector3.ONE * reach * 2.0)
 			boxes[large] = boxes[large].merge(around) if boxes[large].has_volume() else around
-	_sheet.visible = _stands or boxes[0].has_volume() or boxes[1].has_volume()
+	_cover()
+	_sheet.visible = _stands or _foes > 0 or boxes[0].has_volume() or boxes[1].has_volume()
 	for n in boxes.size():
 		var there := boxes[n].has_volume()
 		var side := maxf(boxes[n].size.x, boxes[n].size.y)
@@ -191,6 +223,33 @@ func _process(_delta: float) -> void:
 			_lights[n].global_transform = Transform3D(turned, turned * middle)
 			_lights[n].size = side
 			_paint.set_shader_parameter(["to_light", "to_light_large"][n], _lights[n].global_transform.affine_inverse())
+
+
+func _cover() -> void:
+	var foes := get_tree().get_nodes_in_group(FoeShape.GROUP).filter(func(foe: FoeShape) -> bool: return foe.get_world_3d() == get_world_3d() and foe.casts())
+	var eye := seen_by.global_position
+	if foes.size() > FOES:
+		foes.sort_custom(func(a: FoeShape, b: FoeShape) -> bool: return a.global_position.distance_squared_to(eye) < b.global_position.distance_squared_to(eye))
+	_foes = mini(foes.size(), FOES)
+	_paint.set_shader_parameter("count_of_foes", _foes)
+	if _foes == 0:
+		return
+	var row := (FACES * 3 + 1) * 4
+	var values: PackedFloat32Array = []
+	values.resize(row * FOES)
+	for n in _foes:
+		var corners: PackedVector3Array = foes[n].faces(light.way, seen_by.global_basis.orthonormalized())
+		var box := AABB(corners[0], Vector3.ZERO)
+		for i in corners.size():
+			box = box.expand(corners[i])
+			for axis in 3:
+				values[n * row + i * 4 + axis] = corners[i][axis]
+		values[n * row + 3] = corners.size() / 3.0
+		var middle := box.get_center()
+		for axis in 3:
+			values[(n + 1) * row - 4 + axis] = middle[axis]
+		values[(n + 1) * row - 1] = box.size.length() * 0.5
+	_foes_picture.update(Image.create_from_data(FACES * 3 + 1, FOES, false, Image.FORMAT_RGBAF, values.to_byte_array()))
 
 
 func _stand(file: String) -> void:

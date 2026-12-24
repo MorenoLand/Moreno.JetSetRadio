@@ -40,6 +40,7 @@ static func model(relative: String) -> Node3D:
 		return null
 	var node := doc.generate_scene(state)
 	_brighten(node, relative)
+	FoeShape.on(node, relative)
 	return node
 
 

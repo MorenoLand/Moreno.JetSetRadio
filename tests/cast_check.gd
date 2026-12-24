@@ -34,6 +34,7 @@ func _run() -> void:
 		_expect("which only the other light sees", casts.all(func(m: MeshInstance3D) -> bool: return m.layers == Shadows.LAYER_LARGE), true)
 		body.free()
 	_lights()
+	_foes()
 	for part: Array in [["1", 0], ["2", 2], ["3", 5]]:
 		await _stage(part[0], part[1])
 	print("cast_check: ", "ok" if _failed == 0 else "%d failed" % _failed)
@@ -82,6 +83,21 @@ func _stage(id: String, character: int) -> void:
 		_expect("there is a shadow", darker > 1000, true)
 	stage.free()
 
+
+
+func _foes() -> void:
+	for file: String in Assets.json("enemies")["drawn"]:
+		var made: Dictionary = Assets.json("enemies")["drawn"][file]
+		if made.has("faces"):
+			_expect("%s: faces that fit" % file.get_file(), made["faces"].size() % 3 == 0 and made["faces"].size() <= Shadows.FACES * 3, true)
+	var model := Assets.model("models/enemies/officer.glb")
+	root.add_child(model)
+	model.rotation.y = 1.0
+	var shape: FoeShape = model.find_children("*", "FoeShape", true, false)[0]
+	var corners := shape.faces(Vector3(-1.0, -1.0, -1.0), Basis.IDENTITY)
+	var tip := Vector3(-30.0, -10.0, -30.0) / sqrt(3.0)
+	_expect("the tip is where the light goes", Array(corners).any(func(c: Vector3) -> bool: return (c - shape._skeleton.get_bone_global_pose(0).origin).distance_to(tip) < 0.01), true)
+	model.free()
 
 
 func _lights() -> void:

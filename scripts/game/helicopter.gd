@@ -811,7 +811,7 @@ func _fade() -> void:
 	# FUN_00512650
 	var near := float(_numbers["fades"])
 	var far := float(_numbers["shown"])
-	var from := police._camera.global_position.distance_to(at)
+	var from := (at - police._camera.global_position).dot(-police._camera.global_basis.z)
 	_body_node.visible = not _burst and from < far
 	_wreck.visible = _burst and from < far
 	var shown := clampf((far - from) / (far - near), 0.0, 1.0)

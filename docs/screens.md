@@ -146,6 +146,10 @@ looks along the light at these bodies. The shadows of the buildings in stages 1,
 same sheet; there the shader counts the faces above a point. Bystanders have none. Helicopters and tanks
 cast theirs from any distance, seen by a camera of their own, and are never darkened themselves.
 
+The enemies and their vehicles have a small closed body instead, turned with the light and with its tip put where the light goes; a point is in
+it when an odd number of its faces is above. The people of the crowds only get a flat picture along the light, half clear. The way of the
+light is that of the block of the stage the skater is in (`stage_light.gd`) and goes over in 10 or 30 ticks.
+
 ## Sound
 
 The title has no music, only a talk of the DJ (157). The garage plays playlist 0, the save slots 1, a stage in free play one of the two of
