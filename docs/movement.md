@@ -105,6 +105,9 @@ bring him down until he has struggled free, sooner with the jump button. The gas
 
 In the air over a pit (`tools/pits.py`) the skater sinks for 30 ticks and comes back at the place of the pit.
 
+Who has fallen more than 56 units and for 18 ticks after that goes down hard (motion 77) and loses health; until then it is a landing with
+motion 75.
+
 Leaving a rail or a wall without a jump is a fall of its own: pushed 5 units aside and without speed off a rail that has stopped, 3 units off a wall.
 
 ## What is not carried

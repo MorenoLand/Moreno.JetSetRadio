@@ -98,6 +98,7 @@ var character := 0
 var pad := Pad.new()
 var silent := false
 var goals: Goals                       # what a lesson asks for
+var tricks: TrickView                  # who counts what the skater does; nobody for a rival
 var _ground_ticks := 0                 # +0xF8
 var seen := false                      # the camera that follows has run once: until then its angle reads 0 (FUN_004D1060)
 var waiting := true                      # FUN_004CD550: a skater waits for the camera, and a tick to begin
@@ -191,6 +192,9 @@ var _off_climb := false               # +0x1F8: the jump left a rail going up, w
 var _grind_left := 6                 # +0x1E8: ticks of standing still the rail allows
 var _grind_distance := 0.0           # +0x3D4: how far the rail has carried the skater
 var _grind_variant := 0              # +0x1E4
+var _grind_twice := 0                # +0x1FC: the grinds that count twice, five after a hop
+var _hopped := false                 # +0x164: the last jump was one with the stick thrown round
+var _turn_due := 0                   # +0x3D8: ticks until the hop on the ground is called
 var debug_motion := -1
 var debug_clip := -1                   # the port's own: play a slot of the character file straight (--clip=)
 var motion_goal := 0                   # the motion the physics asks for
@@ -568,6 +572,8 @@ func _start_wall_ride() -> void:
 	_launch = 0
 	_grind_distance = 0.0
 	motion_goal = 46 if wall_side else 51
+	if tricks:
+		tricks.quiet()
 	_skid_latch = true
 	launch_camera = 0
 	if trace:
@@ -584,6 +590,10 @@ func _wall_ride_tick(press: bool) -> void:
 	if press:
 		start_jump(JUMP_WALL)
 		return
+	_grind_distance += absf(speed) / TICK
+	if _grind_distance > _sf(0xA0):
+		_grind_distance = 0.0
+		_shout(TrickView.WALL, 0)
 	if _struck_off():
 		_drop_off(false, true)
 		return
@@ -703,7 +713,10 @@ func _start_grind(hit: Dictionary) -> void:
 	_grind_left = 6
 	_grind_distance = 0.0
 	_grind_variant = randi() % GRIND_MOTIONS.size()
+	_grind_twice = 5 if _hopped else 0
 	motion_goal = GRIND_MOTIONS[_grind_variant]
+	if tricks:
+		tricks.quiet()
 	_skid_latch = true
 	_braking = false
 	_burst = 0
@@ -728,22 +741,25 @@ func _grind_tick(press: bool) -> void:
 	_grind_move()
 	if mode != MODE_GRIND:
 		return
+	_grind_distance += absf(speed) / TICK
+	if _grind_distance > _sf(0x9C):
+		# FUN_004F0FF0
+		_grind_distance = 0.0
+		_shout(TrickView.GRIND_FAR if _rail_side else TrickView.GRIND, _grind_variant, _grind_twice > 0)
+		_grind_twice = maxi(_grind_twice - 1, 0)
 	if press:
 		_rail_free = true
 		start_jump(JUMP_RAIL)
 		return
 	if goals:
 		goals.along(Goals.GRIND, global_position, speed / TICK)
-	_grind_distance += absf(speed) / TICK
-	if _grind_distance > _sf(0x9C):
-		_grind_distance = 0.0
-		_grind_variant = randi() % GRIND_MOTIONS.size()
-		motion_goal = GRIND_MOTIONS[_grind_variant]
 	if ending != 0 or _struck_off():
+		_combo_over(false)
 		_drop_off(true, true)
 		return
 	_rail_speed()
 	if speed == 0.0:
+		_combo_over(true)
 		_grind_left -= 1
 		if _grind_left < 0:
 			_drop_off(true, true)
@@ -884,6 +900,10 @@ func _ground_tick(press: bool) -> void:
 	if holders > 2:
 		_pinned()
 		return
+	if _turn_due > 0:
+		_turn_due -= 1
+		if _turn_due == 0:
+			_shout(TrickView.TURN, 0)
 	if goals and _ground_ticks == Goals.STAND_TICKS:
 		goals.done(Goals.STAND, global_position)
 	if press:
@@ -1071,6 +1091,7 @@ func _bump(motion: int) -> void:
 	# FUN_004EDB20 and FUN_004EDBE0: a glancing hit at speed takes nearly all of it, and tires the skater for as long
 	# as the motion plays
 	speed *= _cf(0xB0)
+	_combo_over(false)
 	motion_goal = motion
 	_skid_latch = true
 	_braking = false
@@ -1085,6 +1106,7 @@ func _crash(wall: Vector3, pace: float) -> void:
 	var away := atan2(wall.x, wall.z)
 	var old := speed
 	var difference := absi(wrap_bams(angle_bams(heading) - angle_bams(away)))
+	_combo_over(false)
 	mode = MODE_CRASH
 	_braking = false
 	_skid_latch = false
@@ -1178,12 +1200,15 @@ func start_jump(kind: int = JUMP_NORMAL) -> void:
 	var pace := absf(speed) / TICK
 	_skid_latch = false
 	var hop := _skid_hop()
+	_hopped = hop and kind != JUMP_PIPE
 	if kind == JUMP_PIPE:
 		_pipe_launch()
 	elif pace > _cf(0x10C) and not PIPE_TYPES.has(_surface):
 		# the long jump: one of two motions of 48 frames, half of them up and half down
 		_air_motion = 62
-		motion_goal = [60, 61][randi() % 2] if hop else [56, 57][randi() % 2]
+		var way := randi() % 2
+		motion_goal = (60 if hop else 56) + way
+		_shout(TrickView.JUMP_BACK if hop else TrickView.JUMP, way + 2 if hop else way)
 		var frames: int = anim.frames_of(motion_goal)
 		_set_fall(_cf(0xC0), frames >> 1, frames >> 1)
 		_long_jump = true
@@ -1209,6 +1234,8 @@ func start_jump(kind: int = JUMP_NORMAL) -> void:
 		else:
 			_air_motion = 71
 		motion_goal = _air_motion
+	if hop and not _long_jump and kind != JUMP_PIPE:
+		_shout(TrickView.HOP, 0)
 	# FUN_004E6BD0: a third more speed up to the limit of the block, and a push to its smallest when the stick is held
 	if kind != JUMP_PIPE:
 		speed = clampf(_cf(0xC8) * speed, -_cf(0xD0) * TICK, _cf(0xD0) * TICK)
@@ -1266,8 +1293,10 @@ func _pipe_launch() -> void:
 	var along := tilt * Vector3(sin(heading), 0.0, cos(heading)) * (speed / TICK)
 	vy = maxf(along.y, _cf(0xFC))
 	cry(randi() % 2)
-	_air_motion = 58 + randi() % 2
+	var trick := randi() % 2
+	_air_motion = 58 + trick
 	motion_goal = _air_motion
+	_shout(TrickView.JUMP, trick + 2)
 	var frames: int = anim.frames_of(_air_motion)
 	var half := maxi(frames >> 1, 1)
 	_rise = vy / float(half)
@@ -1312,6 +1341,7 @@ func ledge_fall(at: Vector3) -> void:
 	_off_climb = false
 	_long_jump = false
 	_special_air = false
+	_hopped = false
 	_jump_held = false
 	_phase = 1
 	_phase_ticks = 18
@@ -1525,6 +1555,8 @@ func _land(hit: Dictionary, met: Array, moved: Vector3) -> void:
 	_surface = _hit_type(hit)
 	ground_y = (hit["position"] as Vector3).y
 	_landing_loss()
+	_turn_due = 0
+	var far := _phase == 4
 	_let_go = false
 	_hold_at = global_position
 	_hold_heading = heading
@@ -1548,9 +1580,14 @@ func _land(hit: Dictionary, met: Array, moved: Vector3) -> void:
 	_burst = 0
 	_burst_cool = 0
 	_idle_count = 0
+	if far and _phase_ticks < 1:
+		_crash_down()
+		return
 	_wall_reaction(met, moved)
 	if mode != MODE_GROUND:
 		return
+	# a wall touched on the way down breaks the row of tricks
+	_combo_over(blocker == "")
 	# FUN_004EFC20
 	_noise(8 if _surface in HARD_GROUND else 6)
 	if from_pipe and PIPE_TYPES.has(_surface):
@@ -1560,7 +1597,9 @@ func _land(hit: Dictionary, met: Array, moved: Vector3) -> void:
 		_skid_latch = true
 		return
 	var motion := 0
-	if fall >= 40.0:
+	if far:
+		motion = 75
+	elif fall >= 40.0:
 		motion = 64
 	elif fall >= 20.0:
 		motion = 67
@@ -1573,6 +1612,43 @@ func _land(hit: Dictionary, met: Array, moved: Vector3) -> void:
 	else:
 		motion_goal = MOTION_IDLE
 		_skid_latch = false
+
+
+func _crash_down() -> void:
+	# FUN_004DB780: from very high the skater goes down hard and slides on
+	mode = MODE_CRASH
+	_long_jump = false
+	_special_air = false
+	launch_camera = 0
+	vy = 0.0
+	_launch = 0
+	_braking = false
+	_skid_latch = false
+	_brake_accel = -speed / _sf(0xD8)
+	motion_goal = 77
+	_crash_motion = motion_goal
+	_lose(0x3C)
+	_noise(7)
+	if tricks:
+		Achievements.give(Achievements.FALL)
+
+
+func _shout(kind: int, slot: int, twice := false) -> void:
+	# FUN_004F0FF0, FUN_004F10A0, FUN_004F1100 and FUN_004F1160: which trick it is depends on the character
+	if tricks == null:
+		return
+	var own: Array = Assets.json("skaters")["skaters"][character]["tricks"]
+	tricks.shout(kind, int(own[0 if kind <= TrickView.GRIND else 1][slot]) if kind <= TrickView.JUMP_BACK else 0, twice)
+	_grind_distance = 0.0
+
+
+func _combo_over(kept: bool) -> void:
+	# FUN_004F0C70 with what the row of tricks brings, FUN_004F0C20 without
+	if tricks:
+		if kept:
+			tricks.finish()
+		else:
+			tricks.drop()
 
 
 static func angle_bams(a: float) -> int:
@@ -1660,6 +1736,7 @@ func _move_tick(grounded: bool) -> void:
 				if (motion_goal == MOTION_FALL_MEDIUM or motion_goal == MOTION_FALL_FAST) and _skid_hop():
 					# the stick was thrown right to the side: the hop of motion 15 takes the motion over
 					motion_goal = MOTION_SKID_HOP
+					_turn_due = 3
 					if goals:
 						goals.done(Goals.HOP, global_position)
 					_skid_latch = true
@@ -2102,6 +2179,7 @@ func _held_tick() -> void:
 func _lose(offset: int, cries := true) -> void:
 	# FUN_004DC5A0: a number of the character's block is what it costs, and the next loss of a held one waits
 	safe = _si(0x0)
+	_combo_over(false)
 	hurt.emit(_ci(offset))
 	if cries:
 		# FUN_004EF6D0

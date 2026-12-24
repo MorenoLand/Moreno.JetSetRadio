@@ -60,6 +60,7 @@ var _item_count := 0
 var _can_label: Label
 var _hud_view: Hud
 var _gestures := GestureView.new()
+var _tricks := TrickView.new()
 var _sign := WaySign.new()
 var _closing: Closing                  # the picture of a way out he went through; everything else waits
 var _scene: EventScene                 # a scene of the mission, for which everything else waits too, and the one that is due
@@ -190,6 +191,10 @@ func _ready() -> void:
 	layer.add_child(_black)
 	layer.add_child(_hud_view)
 	layer.add_child(_gestures)
+	layer.add_child(_tricks)
+	if not _background:
+		_skater.tricks = _tricks
+		_tricks.scored.connect(func(points: int) -> void: _tagger.score += points)
 	_curtain.color = Color.BLACK
 	_curtain.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1332,12 +1337,14 @@ func _physics_process(delta: float) -> void:
 		_arena.tick(false)
 	if not _tagger.tag.is_empty():
 		_tagger.tick()
+		_tricks.tick()
 		_update_traffic()
 		_skater.animate()
 		_skater.show_orientation()
 		_update_camera(delta)
 		return
 	_skater.tick(_chase.yaw)
+	_tricks.tick()
 	_skater.pit = _pits.at(_skater.global_position, _props.district()) if _skater.mode != Skater.MODE_PIT else _skater.pit
 	_black.color.a = _arena.fade if _arena else move_toward(_black.color.a, 1.0 if _skater.mode == Skater.MODE_PIT and not _skater.pit.is_empty() else 0.0, 1.0 / Skater.PIT_TICKS)
 	_update_traffic()

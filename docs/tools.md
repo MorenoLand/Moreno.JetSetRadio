@@ -285,8 +285,8 @@ python tools/gestures.py "path/to/PC release"
 ## physics.py
 
 Reads the movement parameters of the skaters (the block they share and the block of each of the 16 characters) from the PC
-release's executable and writes `assets/physics.json`: every block as the integers and as the floats of the same dwords. The
-movement in `scripts/game/skater.gd` reads them by their offset; [movement.md](movement.md) says what they do.
+release's executable and writes `assets/physics.json`: every block as the integers and as the floats of the same dwords, and the
+names and points of the tricks (`tricks`; the lists of each character are in `assets/skaters.json`). The movement in `scripts/game/skater.gd` reads them by their offset; [movement.md](movement.md) says what they do.
 
 ```
 python tools/physics.py "path/to/PC release"

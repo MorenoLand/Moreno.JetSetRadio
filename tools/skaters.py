@@ -103,6 +103,14 @@ def back(character):
             "marker": f(at + 0x40, 6), "quad": quad}
 
 
+def tricks(character):
+    """The names of the grinds and of the jumps with a motion of their own, as numbers of the lists of physics.py. The record points at them
+    at +0x78 and +0x80."""
+    blob = character.blob
+    record = blob.u32(blob.base + 8)
+    return [[blob.u32(blob.u32(record + at) + 4 * k) for k in range(count)] for at, count in ((0x78, 6), (0x80, 4))]
+
+
 def cameras(character):
     """The camera motions of the character, in its own space: the end of a won mission, of a lost one, and three ways a mission
     opens. The record points at them at +0x88; the first word of an entry is a view matrix the keys replace."""
@@ -139,7 +147,7 @@ def export(arc, member, name, out_dir):
     path = os.path.join(out_dir, "models", "skaters", "%s.glb" % name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)
-    return path, len(nodes), len(motions), [m.frames for m in motions], cameras(c), back(c)
+    return path, len(nodes), len(motions), [m.frames for m in motions], cameras(c), back(c), tricks(c)
 
 
 def main(argv):
@@ -156,10 +164,11 @@ def main(argv):
         if only is not None and n != only:
             continue
         name = SKATERS[n]
-        path, objects, count, frames, views, spot = export(arc, member, name, out_dir)
+        path, objects, count, frames, views, spot, moves = export(arc, member, name, out_dir)
         print("%-10s member %2d: %d objects, %d motions -> %s" % (name, member, objects, count, path))
         listing.append({"id": n, "name": name, "label": LABELS[n], "file": "models/skaters/%s.glb" % name,
-                        "motions": frames, "hull": hull(arc.read(member)), "points": points(arc.read(member)), "cameras": views, "back": spot})
+                        "motions": frames, "hull": hull(arc.read(member)), "points": points(arc.read(member)), "cameras": views, "back": spot,
+                        "tricks": moves})
     if only is None:
         with open(os.path.join(out_dir, "skaters.json"), "w") as f:
             json.dump({"skaters": listing}, f, indent=1)

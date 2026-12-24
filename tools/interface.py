@@ -92,7 +92,8 @@ HUD_BASE = 0x8C980000
 # the pictures of the heads-up display: slots of the pointer table at the start of the archive
 HUD_PICTURES = {"frame": [0x214], "can_big": [0x228], "can": [0x22C], "box": [0x234], "sign": [0x238], "lamp": [0x23C],
                 "score": range(0x278, 0x2A0, 4), "clock": range(0x2A0, 0x2CC, 4),
-                "points": range(0x248, 0x270, 4), "plus": [0x274]}       # what a gesture is worth, and the sign of the extra (0x8FE414, 0x8FE48C)
+                "points": range(0x248, 0x270, 4), "plus": [0x274],       # what a gesture is worth, and the sign of the extra (0x8FE414, 0x8FE48C)
+                "times": [0x270]}      # and the one of a trick that counts more than once
 # the solid titles of the display: slot of the tree, slots of its motions
 HUD_TITLES = {"cleared": (0x70, 0xAC), "time_up": (0x94, 0xD8), "you_won": (0xA4, 0xE0), "game_over": (0x78, 0xB4), "time_over": (0x98, 0xD4),
               "you_lost": (0x84, 0xAC), "retry": (0x90, 0xCC, 0x100), "to_garage": (0x7C, 0xB8, 0xF0), "to_menu": (0x9C, 0xE8, 0x104),
