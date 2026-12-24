@@ -1303,6 +1303,7 @@ func _load_props() -> void:
 	add_child(_props)
 	_skater.probe.world = _skater.get_world_3d()
 	_skater.probe.body = _skater.get_rid()
+	_skater.stairs_rail = str(data.get("stage_id", "1")) == "5"
 	var first := int(_mission.rules["begins"] if _mission else Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("block", -1))
 	_props.setup(str(data.get("stage_id", "1")), _prop_templates, first)
 	_light = StageLight.new(str(data.get("stage_id", "1")), first)

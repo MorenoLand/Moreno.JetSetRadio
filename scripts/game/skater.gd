@@ -202,6 +202,9 @@ var _off_climb := false               # +0x1F8: the jump left a rail going up, w
 var _grind_left := 6                 # +0x1E8: ticks of standing still the rail allows
 var _grind_distance := 0.0           # +0x3D4: how far the rail has carried the skater
 var _grind_variant := 0              # +0x1E4
+var _step_rise := 0.0                # +0xD4: how far up the step of this tick goes
+var _rail_climbs := 0                # DAT_0098FCF8: 1 up, -1 down, kept while a rail is flat
+var stairs_rail := false             # the stage has the rail that turns back on itself (stage 4 of the game)
 var _grind_twice := 0                # +0x1FC: the grinds that count twice, five after a hop
 var _hopped := false                 # +0x164: the last jump was one with the stick thrown round
 var _move_heading := 0               # +0x8B0
@@ -755,6 +758,25 @@ func _align_to_rail(hit: Dictionary) -> void:
 	global_position = line[0]
 	if absf(axis.x) + absf(axis.z) > 0.001:
 		heading = atan2(axis.x, axis.z) if speed >= 0.0 else atan2(-axis.x, -axis.z)
+	if absf(_step_rise) > 0.2:
+		_rail_climbs = 1 if _step_rise > 0.0 else -1
+	if stairs_rail and _hit_type(hit) == 15:
+		var turn := wrap_bams(angle_bams(heading) - 0x8000)
+		var turned := turned_at_stairs(global_position, turn, speed, _rail_climbs)
+		heading = facing(turned) if turned != turn else heading
+
+
+static func turned_at_stairs(at: Vector3, turn: int, pace: float, climbs: int) -> int:
+	# FUN_004D40B0: the rail beside the stairs of stage 5 turns back at three landings, where the triangles alone would send the skater the way it came
+	if at.x <= 160.0 or at.x >= 180.0 or at.z <= 80.0 or at.z >= 160.0 or climbs == 0 or pace == 0.0:
+		return turn
+	if at.y > 65.0 and at.y < 75.0:
+		return -0x4000 if (pace > 0.0) == (climbs > 0) and (turn > 0 or turn < -0x4000) else turn
+	if at.y > 100.0 and at.y < 110.0:
+		return (0x4000 if turn < 0 else turn) if climbs > 0 and pace > 0.0 else -0x4000 if climbs < 0 and pace > 0.0 and turn > 0 else turn
+	if at.y > 130.0 and at.y < 140.0:
+		return (-0x4000 if turn < -0x4000 else turn) if climbs > 0 and pace > 0.0 else -0x4000 if climbs < 0 and pace < 0.0 and turn > 0 else turn
+	return turn
 
 
 func _grind_tick(press: bool) -> void:
@@ -823,6 +845,7 @@ func _grind_move() -> void:
 	var from := global_position
 	var ahead := tilt * Vector3(sin(_step_way), 0.0, cos(_step_way))
 	var to := from + carried + ahead * _step_pace
+	_step_rise = to.y - from.y
 	var up := tilt * Vector3(0.0, _cf(0x12C), 0.0)
 	var hit := probe.ground(to + up, to - up, 5)
 	if hit.is_empty():
@@ -1519,6 +1542,7 @@ func _air_step() -> Dictionary:
 	var vertical := vy * cos(a) + pace * sin(a)
 	var along := pace * cos(a) - vy * sin(a)
 	var to := from + _drift + ahead * along + Vector3.UP * vertical + Vector3(cos(_step_way), 0.0, -sin(_step_way)) * _shove
+	_step_rise = to.y - from.y
 	_shove = 0.0
 	# the game's ray runs 7.6 above the feet. A stage without the collision data has thin roofs and canopies that carry
 	# no type to be left out, so there the ray does not reach above the five the ground ray covers
