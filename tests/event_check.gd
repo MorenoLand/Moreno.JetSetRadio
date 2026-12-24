@@ -23,9 +23,45 @@ func _run() -> void:
 	game.free()
 	seed(1)
 	_scenes()
+	_put_up()
 	await _mission()
 	print("event_check: ok" if _failed == 0 else "event_check: %d failed" % _failed)
 	quit(1 if _failed else 0)
+
+
+# What scene 60 puts up in stage 3 is neither seen nor solid before, and is gone again with its block.
+func _put_up() -> void:
+	var props := StageProps.new()
+	root.add_child(props)
+	var template := Node3D.new()
+	template.add_child(MeshInstance3D.new())
+	props.setup("3", {0: template})
+	var block := int(props._places.filter(func(place: Array) -> bool: return int(place[0]) == 0)[0][11])
+	var there := func() -> Array:
+		return props._live.values().filter(func(p: Dictionary) -> bool: return p["kind"]["do"] == "unseen").map(func(p: Dictionary) -> Array:
+			return [p["node"].visible, not p["solid"].is_empty() and p["solid"].all(func(shape: CollisionShape3D) -> bool: return not shape.disabled)])
+	props._turn_on(block)
+	_expect("nothing stands there at first", there.call(), [[false, false]])
+	var asked := [0]
+	var scene := EventScene.new()
+	root.add_child(scene)
+	scene.appears.connect(func() -> void:
+		asked[0] += 1
+		props.appear())
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	scene.setup(Assets.json("events")["60"], camera)
+	scene.skip()
+	for i in 200:
+		scene.tick()
+	_expect("scene 60 puts it up once", asked[0], 1)
+	_expect("it stands there after the scene", there.call(), [[true, true]])
+	props._turn_on(0)
+	props._turn_on(block)
+	_expect("it is gone with its block", there.call(), [[false, false]])
+	scene.finish()
+	props.free()
+	template.free()
 
 
 func _scenes() -> void:

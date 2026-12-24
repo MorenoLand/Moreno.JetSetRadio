@@ -29,6 +29,7 @@ Behaviours:
     still    does nothing
     puff     sends up a copy of its model every `every` ticks, which rises, grows and fades and always faces the view
     flip     shows its `pictures` one after the other, one a tick
+    unseen   is not there before a scene of the mission puts it up (FUN_004492F0)
     holder   has no model; the props standing in its hull are thrown together when it is hit
 """
 import json
@@ -140,7 +141,8 @@ def _stage3():
                  (0x3E, 0x20DA3218), (0x3F, 0x20DA5F58), (0x40, 0x20DA6D80)):
         t[k] = _sound(dict(THROW_IDLE, motions=[m]), 0x1C if k < 0x36 else 0x1F)
     t[0x2E], t[0x41] = _loop(0x20D9C590), _loop(0x20DA4EC0)
-    return _spread(t, {"do": "still"}, 0, 6, 0x2F, 0x39, 0x3A, 0x3B)
+    t[0] = {"do": "unseen"}
+    return _spread(t, {"do": "still"}, 6, 0x2F, 0x39, 0x3A, 0x3B)
 
 
 def _stage5():

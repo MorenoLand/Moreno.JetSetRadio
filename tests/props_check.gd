@@ -37,7 +37,7 @@ func _run() -> void:
 			var place: Array = file["places"][n]
 			var type := str(int(place[0]))
 			var kind: Dictionary = file["types"][type]
-			if kind["hull"].is_empty() or kind["do"] in ["still", "loop", "holder"] or seen.get(type, 0) >= 6:
+			if kind["hull"].is_empty() or kind["do"] in ["still", "loop", "holder", "unseen"] or seen.get(type, 0) >= 6:
 				continue
 			seen[type] = seen.get(type, 0) + 1
 			props._live = {n: props._make(n)}

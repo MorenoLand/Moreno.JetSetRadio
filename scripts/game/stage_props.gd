@@ -143,6 +143,8 @@ func _make(n: int) -> Dictionary:
 		_pose(p)
 	elif kind["do"] == "flip":
 		_flip(p)
+	elif kind["do"] == "unseen":
+		_there(p, false)
 	_place(p)
 	return p
 
@@ -188,6 +190,19 @@ static func solids_of(hull: Array) -> Array:
 		mesh.set_faces(faces)
 		out.append([WorldProbe.layer_of(int(shape[1]), int(shape[2])), int(shape[1]), int(shape[2]), mesh])
 	return out
+
+
+## What a scene puts up (FUN_00449030): only if it is near, and gone again with its block.
+func appear() -> void:
+	for p: Dictionary in _live.values():
+		if p["kind"]["do"] == "unseen" and p["node"]:
+			_there(p, true)
+
+
+static func _there(p: Dictionary, there: bool) -> void:
+	p["node"].visible = there
+	for shape: CollisionShape3D in p["solid"]:
+		shape.disabled = not there
 
 
 func _place(p: Dictionary) -> void:

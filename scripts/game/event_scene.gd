@@ -6,7 +6,9 @@ enum {WAIT = 1, UNTIL = 2, CAMERA = 0x07, SHUT = 0x0F, OPEN = 0x13, FIGURE = 0x2
 	MODEL = 0x2D, MODEL_WAY = 0x2F, MODEL_HOLDS = 0x31, MODEL_ROUND = 0x34, MODEL_GONE = 0x38, SKATER = 0x39, SKATER_STANDS = 0x3A, SKATER_WAY = 0x3B,
 	SKATER_OWN = 0x3D, SKATER_MOTION = 0x3E, SKATER_GONE = 0x40, SKATER_SAYS = 0x43, CLOUD = 0x5B, BLAST = 0x5C, STREAM = 0x5D, SPARK = 0x5E, HANDS = 0x5F,
 	SWAYS = 0x08, FROM_HERE = 0x09, TURNED = 0x0A, LINE = 0x15, NAMED = 0x18, JOINER = 0x45, JOINER_WAY = 0x48, JOINER_MOTION = 0x4B, JOINER_SAYS = 0x4D, JOINER_FACE = 0x4E,
-	JOINER_GONE = 0x4F, LIGHTS_UP = 0x51, LIGHTS_OUT = 0x52, NO_TUNE = 0x59}
+	JOINER_GONE = 0x4F, LIGHTS_UP = 0x51, LIGHTS_OUT = 0x52, APPEARS = 0x55, NO_TUNE = 0x59}
+signal appears                         # something of the stage that was not there before
+
 const START := 0
 const SCENE := 1
 const END := 2
@@ -152,6 +154,8 @@ func _run() -> bool:
 			JOINER_GONE:
 				_new["node"].queue_free()
 				_new = {}
+			APPEARS:
+				appears.emit()
 			LIGHTS_UP, LIGHTS_OUT:
 				dark = int(step[0]) == LIGHTS_OUT
 			NO_TUNE:

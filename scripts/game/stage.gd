@@ -842,6 +842,7 @@ func _begin_scene() -> void:
 	_scene.stage = str(data.get("stage_id", "1"))
 	_scene.joiner = int(_mission.rules["player"]) - 1 if _joining else -1
 	add_child(_scene)
+	_scene.appears.connect(func() -> void: if _props: _props.appear())
 	_scene.setup(Assets.json("events")[str(_scene_due)], _camera)
 	_scene_due = -1
 	_clear_away(_scene.bars)
