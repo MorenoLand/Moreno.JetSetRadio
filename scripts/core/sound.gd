@@ -1,11 +1,13 @@
 class_name Sound
 extends Node
-# Music and effects. One music voice, a few effect voices; streams are read from the archives of the game (archives.gd) as they are asked for, the banks from assets/audio.
+# Music and effects. One music voice, a few effect voices; streams are read from the archives of the game (archives.gd) as they are asked for;
+# a thread decodes the banks.
 #
 # The music is started by the numbers of the game; which one a screen or a stage starts is read from its code.
 
 const MUSIC := "audio/music/"
 const EFFECTS := "audio/sounds/"
+const BANKS := "E_SND_SE.AFS"
 const VOICES := 6
 const SHARED := "sounds/e_se_seq_e_se%03d.ogg"
 const SHARED_GO_ON := [0, 1, 2, 3, 4, 5, 6, 12, 13, 14, 15, 18]     # those of the shared ones that go on until they are ended (0x81C638)
@@ -57,6 +59,10 @@ var _playing := ""
 var _playlist: Array = []
 var _queue_index := 0
 var _again := -1
+var _decoded := {}                     # the sounds of the banks by their files, filled by a thread from the start on
+var _lock := Mutex.new()
+var _task := -1
+var _leaving := false
 
 
 func _init() -> void:
@@ -80,13 +86,49 @@ func _init() -> void:
 		_voices.append(p)
 
 
+func _ready() -> void:
+	if not Archives.member(Archives.data(BANKS), 0).is_empty():
+		_task = WorkerThreadPool.add_task(_decode_all.bind(Assets.json("audio/sfx").get("sounds", [])))
+
+
+func _exit_tree() -> void:
+	_leaving = true
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+
+
+func _decode_all(sounds: Array) -> void:
+	var member := -1
+	var bank := PackedByteArray()
+	for item: Dictionary in sounds:
+		if _leaving:
+			return
+		if int(item["uses"][0][0]) != member:
+			member = int(item["uses"][0][0])
+			bank = Archives.member(Archives.data(BANKS), member)
+		var made := SoundBank.sound(bank, int(item["uses"][0][1]))
+		_lock.lock()
+		_decoded[item["file"]] = made
+		_lock.unlock()
+
+
+func _of_file(file: String) -> AudioStream:
+	_lock.lock()
+	var made: AudioStream = _decoded.get(file)
+	_lock.unlock()
+	return made
+
+
 func _stream(relative: String) -> AudioStream:
 	if _cache.has(relative):
 		return _cache[relative]
 	var path := Assets.path(relative)
 	var stream: AudioStream = null
 	if path.ends_with(".wav"):
-		stream = _load_wav(path) if FileAccess.file_exists(path) else null
+		stream = _of_file(path.get_file())
+		if stream == null:
+			stream = _load_wav(path) if FileAccess.file_exists(path) else null
 	else:
 		var bytes := Archives.sound(relative)
 		stream = AudioStreamOggVorbis.load_from_buffer(bytes) if not bytes.is_empty() else AudioStreamOggVorbis.load_from_file(path) if FileAccess.file_exists(path) else null

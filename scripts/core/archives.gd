@@ -11,6 +11,7 @@ const NAME := 0x40
 const TALKS := {"voice": "E_SND_SE.AFS", "radio": "E_SND_MUSEN.AFS", "dj": "SND_DJTALK.AFS"}
 
 static var _lists := {}
+static var _lock := Mutex.new()        # the banks are read by a thread
 
 
 static func folder() -> String:
@@ -30,16 +31,18 @@ static func sound(relative: String) -> PackedByteArray:
 			return member("CUSTOM/SOUNDS.ARC", parts[1])
 		"voices":
 			var words := parts[1].get_basename().rsplit("_", true, 1)
-			return member("%s/JETRADIO/%s" % [_data(), TALKS[words[0]]], int(words[1])) if words.size() == 2 and TALKS.has(words[0]) else PackedByteArray()
+			return member(data(TALKS[words[0]]), int(words[1])) if words.size() == 2 and TALKS.has(words[0]) else PackedByteArray()
 	return PackedByteArray()
 
 
 ## The bytes of a member, by its name in a container of CUSTOM or by its number in an archive.
 static func member(file: String, key: Variant) -> PackedByteArray:
 	var path := folder().path_join(file)
+	_lock.lock()
 	if not _lists.has(path):
 		_lists[path] = _list(path)
 	var place: Variant = _lists[path].get(key)
+	_lock.unlock()
 	if place == null:
 		return PackedByteArray()
 	var source := FileAccess.open(path, FileAccess.READ)
@@ -49,8 +52,9 @@ static func member(file: String, key: Variant) -> PackedByteArray:
 	return source.get_buffer(place[1])
 
 
-static func _data() -> String:
-	return "DATA_BE" if DirAccess.dir_exists_absolute(folder().path_join("DATA_BE")) else "DATA"
+## Where an archive of JETRADIO is in the release.
+static func data(file: String) -> String:
+	return "%s/JETRADIO/%s" % ["DATA_BE" if DirAccess.dir_exists_absolute(folder().path_join("DATA_BE")) else "DATA", file]
 
 
 static func _list(path: String) -> Dictionary:

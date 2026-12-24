@@ -81,7 +81,7 @@ These write into `build/` and `assets/`, which are ignored by git. Then open thi
 Arguments after `--` for testing: `--screen=title|garage|loading|stage`, `--stage=N`, `--character=ID`, `--keys=confirm@1.5,...`
 (presses), `--hold=up@4` (holds an action from then on), `--shot=PATH --wait=SECONDS`, `--spawn=X,Y,Z[,YAW]`, `--debug` (starts with F1 on), `--trace`
 (prints the skater's position every half second). Setting `JETSET_ASSETS` to a folder uses the exported files from there.
-Music, voices and the menu sounds are read from the archives of the game in `build/xbla`; `JETSET_GAME` is the folder of another release,
+Music, voices and sounds are read from the archives of the game in `build/xbla`; `JETSET_GAME` is the folder of another release,
 console or PC.
 
 ## Viewer
