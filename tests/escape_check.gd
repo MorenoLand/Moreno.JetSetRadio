@@ -131,6 +131,13 @@ func _mission() -> void:
 	_expect("the trigger ran and gave the next way out", mission._given, [217])
 	_expect("the way out is shown", _stage._closing != null, true)
 	_expect("only the picture is drawn", [_stage._hud_view.visible, _stage._skater.visible, _stage._police.visible], [false, false, false])
+	for unlit: Array in [[13, false], [15, false], [10, true]]:
+		var shown := Closing.new()
+		_stage.add_child(shown)
+		shown.setup(unlit[0], _stage._placed()["closings"][0].filter(func(shot: Variant) -> bool: return shot is Dictionary and not shot.is_empty()).front(), 1)
+		var bodies := shown.find_children("*_shadow", "MeshInstance3D", true, false)
+		_expect("kind %d has a shadow in the picture" % unlit[0], [bodies.size() > 0, bodies.any(func(body: MeshInstance3D) -> bool: return body.visible)], [true, unlit[1]])
+		shown.finish()
 	if _stage._closing:
 		var ticks := 0
 		while _stage._closing:

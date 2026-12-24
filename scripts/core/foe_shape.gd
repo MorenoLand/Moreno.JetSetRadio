@@ -8,6 +8,7 @@ const TIP := Vector3(30.0, 10.0, 30.0)     # times the way of the light, as the 
 
 var made: Dictionary
 var also: Array[Node] = []                 # what goes clear with it
+var limits: Array = []                     # [node, from, to]: drawn only while it is this far ahead of the eye
 var _skeleton: Skeleton3D
 var _corners: PackedVector3Array = []
 var _clear := 0.0
@@ -42,6 +43,8 @@ func _process(_delta: float) -> void:
 		return
 	var ball: Array = made["ball"]
 	var ahead := (_skeleton.global_transform * Vector3(ball[0], ball[1], ball[2]) - camera.global_position).dot(-camera.global_basis.z.normalized())
+	for row: Array in limits:
+		(row[0] as Node3D).visible = ahead > row[1] and ahead <= row[2]
 	var clear := clampf((ahead - float(made["near"])) / (float(made["far"]) - float(made["near"])), 0.0, 1.0)
 	if clear != _clear:
 		_clear = clear

@@ -166,13 +166,9 @@ def named(builder, found):
             m["name"] = "picture_%d" % found[texture["index"]]
 
 
-def export(arc, member, name, out_dir):
-    c = play.Character(arc.read(member), arc.read(member + 1))
-    nodes = ninja.tree_nodes(c.objects, c.trees[0])
-    motions = c.motions(len(nodes))
-    slots = dict(enumerate(pictures(c, 0x04)))
-    builder = glb.Builder()
-    pngs = {}
+def textures(c, at):
+    """What gives a part the textures of the PTEX record at `at`."""
+    slots, pngs = dict(enumerate(pictures(c, at))), {}
 
     def texture_for(texture):
         idx = slots.get(texture)
@@ -183,6 +179,23 @@ def export(arc, member, name, out_dir):
             pngs[idx] = (idx, pvr.png_bytes(w, h, rgba), any(rgba[i] != 255 for i in range(3, len(rgba), 4)))
         return pngs[idx]
 
+    return texture_for
+
+
+def far(c, name, out_dir):
+    """The simpler body of a rival far away, +0x14 of the record, on the same bones: <name>_far.glb, without motions."""
+    builder = glb.Builder()
+    rig.add_skinned_tree(builder, c.blob, c.objects, c.blob.u32(c.blob.u32(c.blob.base + 8) + 0x14), textures(c, 0x14), name)
+    named(builder, [key for key, _ in builder._image_index])
+    builder.save(os.path.join(out_dir, "models", "skaters", "%s_far.glb" % name))
+
+
+def export(arc, member, name, out_dir):
+    c = play.Character(arc.read(member), arc.read(member + 1))
+    nodes = ninja.tree_nodes(c.objects, c.trees[0])
+    motions = c.motions(len(nodes))
+    builder = glb.Builder()
+    texture_for = textures(c, 0x04)
     order = rig.add_skinned_tree(builder, c.blob, c.objects, c.trees[0], texture_for, name)
     index = {o.addr: node for o, node in order}
     shadow = c.blob.u32(c.blob.u32(c.blob.base + 8) + 0x44)
@@ -193,6 +206,7 @@ def export(arc, member, name, out_dir):
     path = os.path.join(out_dir, "models", "skaters", "%s.glb" % name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)
+    far(c, name, out_dir)
     return path, len(nodes), len(motions), [m.frames for m in motions], cameras(c), back(c), tricks(c)
 
 

@@ -830,7 +830,7 @@ func _close(number: int) -> void:
 		return
 	_closing = Closing.new()
 	add_child(_closing)
-	_closing.setup(Assets.json("enemies")[str(way.kind)], shots[number][way.exit], way.count)
+	_closing.setup(way.kind, shots[number][way.exit], way.count)
 	_clear_away(_closing.bars)
 
 
@@ -1249,6 +1249,13 @@ func _update_traffic() -> void:
 			if body is StaticBody3D:
 				(body as StaticBody3D).global_transform = hull["now"]
 	_skater.held = _car_ahead(_skater.hold_point()) if _skater.mode == Skater.MODE_GROUND else {}
+
+
+func _process(_delta: float) -> void:
+	var eye := get_viewport().get_camera_3d()
+	for car in _traffic if eye else []:
+		if car["kind"] != TRAIN:
+			Vehicle.shows(car["node"], eye.global_position)
 
 
 func _leaves(car: Dictionary) -> void:

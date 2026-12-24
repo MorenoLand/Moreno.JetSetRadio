@@ -3,6 +3,7 @@ extends Node3D
 # The picture of a way out right after the skater went through it (event 0x21, FUN_00508FD0): those who were after him stand there while
 # everything else waits.
 const MOST := 5
+const UNSHADED := [13, 15]            # the helicopters cast no shadow here (FUN_00508CA0)
 const BAR_HIGH := 70.0                 # the black bars over a picture 480 high (FUN_00458270)
 const BAR_LOW := 90.0
 const HEIGHT := 480.0
@@ -18,7 +19,8 @@ var _flames: Array[Figure] = []
 var _fires: Array[Node3D] = []
 
 
-func setup(made: Dictionary, shot: Dictionary, count: int) -> void:
+func setup(kind: int, shot: Dictionary, count: int) -> void:
+	var made: Dictionary = Assets.json("enemies")[str(kind)]
 	_made = made
 	_shot = shot
 	_left = int(shot["ticks"])
@@ -26,6 +28,8 @@ func setup(made: Dictionary, shot: Dictionary, count: int) -> void:
 	for n in mini(count, MOST):
 		var model := Assets.model(str(made["file"]))
 		add_child(model)
+		for body in model.find_children("*_shadow", "MeshInstance3D", true, false) if kind in UNSHADED else []:
+			body.visible = false
 		model.position = Vector3(shot["places"][n][0], shot["places"][n][1], shot["places"][n][2])
 		model.rotation.y = Skater.bams_rad(int(shot["turns"][n]))
 		if stands >= 0:

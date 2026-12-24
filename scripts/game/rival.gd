@@ -14,6 +14,8 @@ const MOTION_TAGGED := 0x13
 const PRESS := 29                      # what a press paints of the piece on the back (FUN_004CEFE0)
 const DRIES := 9                       # and what is added a tick once it is full (FUN_004E38A0)
 
+const SIMPLE := 500.0                  # from here ahead of the eye it is drawn with the simpler body and without a face (FUN_004CE8E0)
+const SHADOW := 300.0                  # and to here with its shadow
 const FADES := {"ball": [0.0, 0.0, 0.0], "near": 750.0, "far": 1000.0}   # FUN_004CE8E0
 
 var skater := Skater.new()
@@ -44,7 +46,7 @@ func setup(parts: Array, type: int, slot: int, spots: Spots, player: Skater, sig
 	add_child(skater)
 	skater.setup(id, Assets.model(str(figure["file"])), player.probe.typed)
 	skater.pulse = null                 # only the player shows it
-	FoeShape.far(skater.model, FADES)
+	_simplify(FoeShape.far(skater.model, FADES), str(figure["file"]))
 	_trails = SkateEffects.new(skater)
 	add_child(_trails)
 	skater.anim.look(id, slot)
@@ -63,6 +65,21 @@ func setup(parts: Array, type: int, slot: int, spots: Spots, player: Skater, sig
 	skater.animate()
 	skater.show_orientation()
 	_trails.tick()
+
+
+func _simplify(shape: FoeShape, file: String) -> void:
+	var skeleton := skater.anim.skeleton()
+	for part: Node3D in skeleton.get_children():
+		if part is MeshInstance3D or part is BoneAttachment3D:
+			shape.limits.append([part, -INF, SHADOW if part.is_in_group(Shadows.GROUP) else SIMPLE])
+	var other := Assets.model(file.replace(".glb", "_far.glb"))
+	for body: MeshInstance3D in other.find_children("*_skin", "MeshInstance3D", true, false):
+		body.owner = null
+		body.reparent(skeleton, false)
+		body.name = "far"
+		body.skeleton = NodePath("..")
+		shape.limits.append([body, SIMPLE, INF])
+	other.free()
 
 
 func _enter(part: int) -> void:

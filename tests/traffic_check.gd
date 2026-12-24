@@ -118,6 +118,15 @@ func _trains() -> void:
 	for i in 8:
 		await physics_frame
 	_expect("they are gone at the end", stage._traffic.size(), before)
+	stage.set_physics_process(false)
+	var other: Dictionary = stage._traffic.filter(func(one: Dictionary) -> bool: return one["kind"] != stage.TRAIN)[0]
+	var node: MeshInstance3D = other["node"]
+	for row: Array in [[80.0, true, 1.0], [50.0, true, 1.0 - 1100.0 / 2975.0], [20.0, false, 0.0], [80.0, true, 1.0]]:
+		stage.get_viewport().get_camera_3d().look_at_from_position(node.global_position + Vector3(0.0, 0.6, 0.8) * row[0], node.global_position)
+		stage._process(0.0)
+		_expect("a car %d from the eye" % row[0], [node.visible, snappedf((node.get_active_material(0) as BaseMaterial3D).albedo_color.a, 0.01) if row[1] else 0.0], [row[1], snappedf(row[2], 0.01)])
+		if row[1]:
+			await _shot("traffic_eye_%d" % row[0])
 	stage.free()
 
 

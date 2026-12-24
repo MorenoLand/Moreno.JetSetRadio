@@ -7,6 +7,8 @@ const AHEAD := 0x1B05                  # how wide the way ahead of it is
 const FLARE := 0.25
 const BRIGHT := 3.0
 const REACH := 40.0                    # of the skater's body and a tick's way
+const CLEAR_FROM := 3600.0             # nearer to the eye than this, squared, a car gets clear, and nearer than the other it is not drawn (FUN_00429860)
+const UNSEEN := 625.0
 const PASSES := 30.0                   # ticks before the end of its way that a train is heard once more, within 300 (FUN_00410D50)
 const PASSES_NEAR := 90000.0
 
@@ -77,6 +79,15 @@ func honks(who: Vector3, sounds: bool) -> bool:
 	if not lamps.is_empty():
 		_flares = 1
 	return true
+
+
+## What the eye sees of a car that is close to it.
+static func shows(node: Node3D, eye: Vector3) -> void:
+	var off := node.global_position.distance_squared_to(eye)
+	node.visible = off >= UNSEEN
+	for mesh: Node in [node] + node.get_children():
+		if mesh is MeshInstance3D:
+			Fade.one(mesh, maxf((CLEAR_FROM - off) / (CLEAR_FROM - UNSEEN), 0.0))
 
 
 ## A tick of the lamps: the one that sounded its horn makes those of its type grow and shrink.
