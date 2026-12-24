@@ -51,11 +51,12 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
         seen = p.diffuse >> 24 if style is None and label is None and p.alpha and all(c is None for c in p.colors) else 255
         if seen == 0:
             continue
+        fades = style is None and label is None and p.alpha and any(c is not None and c >> 24 < 255 for c in p.colors)
         reflects = style is not None and p.mirror >= 0 and label.startswith("glass")
         picture = p.mirror if reflects else p.texture
         found = texture_for(picture) if picture >= 0 else None
         own = style is None and p.ignore_light          # drawn in its own colour whatever the light
-        key = (found[0] if found else None, p.double_sided, label, seen < 255, own)
+        key = (found[0] if found else None, p.double_sided, label, seen < 255 or fades, own)
         g = groups.setdefault(key, {"positions": [], "uvs": [], "colors": [], "indices": [], "joints": [],
                                     "normals": [], "found": found})
         base = len(g["positions"])
