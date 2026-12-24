@@ -32,7 +32,7 @@ func _wait(seconds: float) -> void:
 
 func _calm() -> void:
 	await process_frame
-	while _page._options.busy():
+	while _page._page.busy():
 		await process_frame
 
 
@@ -45,7 +45,7 @@ func _shot(name: String) -> void:
 
 
 func _to(choice: int) -> void:
-	while _page._options.choice != choice:
+	while _page._page.choice != choice:
 		_press("down")
 	_press("confirm")
 	await _calm()
@@ -65,7 +65,7 @@ func _run() -> void:
 	_page.data = {"page": "options", "back": "garage", "back_data": {"list": 6}}
 	_page.finished.connect(func(next: String, info: Dictionary) -> void: _left = [next, info])
 	root.add_child(_page)
-	var options: OptionsPage = _page._options
+	var options: OptionsPage = _page._page
 	_expect("four entries", options._entries.map(func(entry: Control) -> String: return entry.get_child(0).text), ["HOW TO PLAY", "CONTROLS", "SETTINGS", "CREDITS"])
 	await _shot("options")
 	_press("up")

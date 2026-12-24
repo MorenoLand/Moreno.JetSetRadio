@@ -271,6 +271,15 @@ static func music(name: String, loop: bool = true) -> void:
 		main.play_music(name, loop)
 
 
+## A song that is not one of the soundtrack, by its file.
+static func song(file: String) -> void:
+	if main:
+		main._playlist = []
+		main._music.stream = main._stream(file)
+		main._playing = file
+		main._music.play()
+
+
 static func tune(number: int) -> void:
 	if main:
 		main.play_tune(number)

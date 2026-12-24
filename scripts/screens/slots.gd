@@ -112,4 +112,5 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			# a new game starts with the story: the picture strip of the opening, then the first lessons
 			Progress.begin(_choice)
+			Achievements.give(Achievements.BEAT)
 			finished.emit("cutscene", {"scene": 30, "next": "loading", "next_data": {"character": 0, "stage": "1", "mission": Progress.LESSONS}})

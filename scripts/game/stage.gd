@@ -42,6 +42,10 @@ var _zone_nodes: Array = []
 var _camera: Camera3D
 var _chase: ChaseCamera
 var _arena: Arena
+var _healing := 0                       # the health items of the mission, and those that were taken (0x945C7C, 0x945C80)
+var _healed := 0
+var _clung := 0                         # ticks somebody has held on to the skater
+var _was_held := false
 var _typed := false                 # the stage is solid by the game's own collision data (assets/collision)
 var _collision_views: Array = []    # what F1 draws of it
 var _hud: Label
@@ -61,6 +65,9 @@ var _closing: Closing                  # the picture of a way out he went throug
 var _scene: EventScene                 # a scene of the mission, for which everything else waits too, and the one that is due
 var _scene_due := -1
 const UNPAUSED := 6                    # the type of the missions that do not stop
+const HELD_FROM := 15                   # ticks
+const CHASE := 3                       # the kind of a mission against rivals, and how fast one is caught for an achievement
+const CAUGHT_FAST := 900
 const PAUSE_AGAIN := 15
 const BRIEFED := [1, 2, 5, 8]          # and of those that begin with the sheet
 const CLEARS := 0.04                   # of the black at the start in a tick
@@ -694,9 +701,14 @@ func _bring_rival(slot: int, recording: int) -> void:
 
 
 func _update_rivals() -> void:
+	# half a second is enough (FUN_004EB830)
+	_clung = _clung + 1 if _skater.holders > 0 else 0
+	_was_held = _was_held or _clung > HELD_FROM
 	for slot in _rivals.keys():
 		var rival: Rival = _rivals[slot]
 		rival.tick(_skater.global_position, _rivals_go)
+		if rival.result == Rival.TAGGED and int(_mission.rules["type"]) == CHASE and int(_mission.rules["seconds"]) * 30 - _mission.ticks_left < CAUGHT_FAST:
+			Achievements.give(Achievements.RIVAL)
 		if rival.result == Rival.GONE:
 			_rivals.erase(slot)
 			_tagger.rivals = _rivals.values()
@@ -823,6 +835,8 @@ func _begin_end() -> void:
 
 
 func _leave_mission(what: int) -> void:
+	if _was_held:
+		Progress.game.counts["held"] = 1
 	# FUN_004C8E10 and state 0xE of FUN_004C4590; after a lost try the other tune of the mission is due (FUN_00415980)
 	if what == MissionEnd.RETRY:
 		_go_on(_mission.again_rules, _mission.again_places, {1: 3, 2: 4}.get(_tune_due, 0) if _skater.ending < 0 else _tune_due)
@@ -849,6 +863,8 @@ func _won_part() -> void:
 	var time := floori(_end_view.total / 30.0 * 100.0 + 0.5)
 	game.record(member, rules, time if int(rules["type"]) == RACE_TYPE else _end_view.total, _end_view.rank, int(data.get("character", 0)))
 	game.finish(member, rules)
+	if _healing > 0 and _healed == 0:
+		Achievements.give(Achievements.NO_RECOVERY)
 	game.store()
 	if _mission.next_rules >= 0 and _mission.next_places >= 0:
 		if int(Assets.json("missions")["data"][member]["blocks"][_mission.next_rules]["scene"]) == PAIR_SCENE:
@@ -954,6 +970,7 @@ func _load_cans() -> void:
 			if child is MeshInstance3D:
 				child.visibility_range_end = CAN_VIEW
 		Assets.play_in(node, g[2])
+		_healing += int(int(g[4]) in [2, 3])
 		_cans.append({"node": node, "pos": node.position, "radius": g[3], "kind": g[4], "wait": 0.0, "grow": 1.0})
 	for scene in scenes.values():
 		scene.free()
@@ -1125,10 +1142,12 @@ func _load_people() -> void:
 	add_child(_crowd)
 	if _mission:
 		_crowd.setup(_people_templates, Assets.json("crowds").get("lists", []))
+		_crowd.counts = not _background
 		return
 	var all: Array = Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("people", []).map(func(r: Dictionary) -> Array:
 		return [r["type"], r["variant"], r["b2"], r["pitch"], r["yaw"], r["roll"], r["way"].slice(0, int(r["n"]))])
 	_crowd.setup(_people_templates, [all])
+	_crowd.counts = not _background
 	_crowd.put(0, 0)
 
 
@@ -1198,6 +1217,7 @@ func _update_cans(delta: float) -> void:
 				_item_count += 1
 			elif can["kind"] >= 2:
 				# FUN_004D6280
+				_healed += int(not can.has("thrown"))
 				_health = mini(_health + _hud_view.health_full * HEALS[can["kind"] - 2] / 100, _hud_view.health_full)
 			else:
 				_can_count += 1

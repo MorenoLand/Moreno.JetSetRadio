@@ -34,6 +34,7 @@ const POSED := 120.0                   # farther away the pose is set every four
 enum {PLACED, STARTS, WALKS, STANDS, STILL, STARTLED, LEAPS_ASIDE, FALLS_OVER, LIES_THERE}
 
 var probe: WorldProbe
+var counts := false                    # not in the demonstrations
 var _templates: Dictionary
 var _lists: Array
 var _walks: Array
@@ -167,8 +168,12 @@ func _step(person: Person, player: Skater) -> void:
 				_fall(person)
 			if person.state != LEAPS_ASIDE:
 				person.shown = person.turn
-		if person.state != LEAPS_ASIDE and (_comes_at(person, player) or _follows(person)):
-			person.state = STARTLED
+		if person.state != LEAPS_ASIDE:
+			var pushed := _comes_at(person, player)
+			if pushed and person.state > STARTS and counts:
+				Achievements.add("shoved", Achievements.HUNDRED, Achievements.MENACE)
+			if pushed or _follows(person):
+				person.state = STARTLED
 	match person.state:
 		PLACED:
 			_place(person)

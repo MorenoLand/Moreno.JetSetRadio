@@ -48,10 +48,16 @@ static func keep(size: int, picture_made: Image) -> bool:
 	if number >= ROOM:
 		return false
 	DirAccess.make_dir_recursive_absolute(folder)
-	return picture_made.save_png(folder.path_join(OWN % [size, number])) == OK
+	var kept := picture_made.save_png(folder.path_join(OWN % [size, number])) == OK
+	# FUN_00484FE0
+	if range(COUNTS.size()).all(func(each: int) -> bool: return own_count(each) > 0):
+		Achievements.give(Achievements.CREATIVE)
+	return kept
 
 
 ## The one of a size the player sprays has been sprayed (FUN_004C2530).
 static func used(size: int) -> void:
 	if int(Progress.game.chosen[size]) < COUNTS[size]:
 		Progress.game.sprayed[Progress.SIZES[size] + int(Progress.game.chosen[size])] = true
+		if Achievements.whole(Progress.game.sprayed):
+			Achievements.give(Achievements.ALL_GRAFFITI)

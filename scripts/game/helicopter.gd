@@ -356,6 +356,7 @@ func _act() -> void:
 			if _does == LIES and _clip != BREAKS:
 				_does = WRECKED
 				police.sign_of(self, Police.DONE)
+				Achievements.add("helicopters", Achievements.FIVE, Achievements.HELICOPTERS)
 			if _sparks >= _made["sparks"].size():
 				return
 			_count += 1

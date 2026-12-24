@@ -385,6 +385,8 @@ func _say(bank: int, number: int) -> void:
 
 func _launch() -> void:
 	Sound.silence()
+	if Achievements.PLAYED.has(_player_id):
+		Achievements.give(Achievements.PLAYED[_player_id])
 	finished.emit("loading", {"character": _player_id, "stage": Progress.STAGES[_area], "mission": Progress.member_of(_area, _mission), "rival": _rival})
 
 

@@ -44,6 +44,7 @@ var sprayed: Array = []                 # the graffiti that were sprayed at leas
 var chosen: Array = [0, 0, 0]           # the one the player sprays, by size
 var results: Array = []                 # [area table][table][place] = [score, rank, character, picture]
 var percent: Array = [0, 0, 0, 0, 0]
+var counts := {}                        # what the achievements ask for: how often something was done, and whether anyone held on
 var way := 0                            # the part of the town that was finished with first: 1 the second area, 2 the third
 
 
@@ -113,8 +114,11 @@ func finish(member: int, rules: Dictionary) -> void:
 	match chapter:
 		0:
 			if scene == 0x12: _join(1, 1)
-			elif scene == 0x15: _join(2, 2)
+			elif scene == 0x15:
+				_join(2, 2)
+				Achievements.give(Achievements.CREW)
 		3:
+			Achievements.give(Achievements.FIRST_COAT)
 			characters[3] = CHALLENGE
 			characters[6] = CHALLENGE
 		4: _challenge(5)
@@ -140,7 +144,12 @@ func finish(member: int, rules: Dictionary) -> void:
 		0x13:
 			if scene == 10: _join(7, 6)
 		0x14: _join(8, 8)
-		LAST: _next_round()
+		LAST:
+			Achievements.give(Achievements.RED_TOWN)
+			if not counts.has("held"):
+				Achievements.give(Achievements.DETACHED)
+			_next_round()
+		0x1B: Achievements.give(Achievements.SECOND_COAT)
 	_count_area(area_of(member), chapter)
 	if characters[14] == AWAY and way == 1 and all_best() and area_of(member) == 5:
 		characters[14] = CHALLENGE
@@ -148,11 +157,17 @@ func finish(member: int, rules: Dictionary) -> void:
 		if characters[13] == AWAY and percent[3] > 99 and percent[4] > 99:
 			_join(13, 0x21)
 		if results.all(func(area: Array) -> bool: return _played(area)):
+			Achievements.give(Achievements.KING)
 			for number in [0x18, 0x19, 0x3B, 0x60]:
 				graffiti[number] = true
+	if all_best() and results.all(func(area: Array) -> bool: return range(1, 4).all(func(table: int) -> bool: return int(area[table][0][1]) == 5)):
+		Achievements.give(Achievements.JET)
 	if characters.all(func(state: int) -> bool: return state == JOINED):
+		Achievements.give(Achievements.GANG)
 		for number in [0x22, 0x23, 0x24, 0x47, 0x6C]:
 			graffiti[number] = true
+	if Achievements.whole(graffiti):
+		Achievements.give(Achievements.SOULS)
 
 
 func _next_round() -> void:
@@ -285,7 +300,7 @@ func store() -> void:
 	var file := FileAccess.open(_path(slot), FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify({"round": round_number, "done": done, "characters": characters, "graffiti": graffiti, "sprayed": sprayed, "chosen": chosen, "results": results,
-				"percent": percent, "way": way}))
+				"percent": percent, "way": way, "counts": counts}))
 
 
 static func exists(number: int) -> bool:
@@ -320,4 +335,5 @@ static func restore(number: int) -> bool:
 	game.results = _whole(saved["results"])
 	game.percent = _whole(saved["percent"])
 	game.way = int(saved["way"])
+	game.counts = saved.get("counts", {})
 	return true

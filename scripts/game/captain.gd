@@ -304,6 +304,7 @@ func _act() -> void:
 			_draws = false
 			_wait = 0
 			state = DAZED
+			Achievements.add("captains", Achievements.FIVE, Achievements.COPS)
 			_clip = SITS
 			_met()
 		DAZED:
