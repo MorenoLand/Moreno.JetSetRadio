@@ -172,7 +172,7 @@ shows only at times is in nodes of its own: `far_<district>` and `inside`, with 
 
 ```
 python tools/extract.py                # stages 1 2 3 5 6
-python tools/extract.py --stage 3      # one stage (the last stage has no placement tables yet: --stage last)
+python tools/extract.py --stage 3      # one stage (the last stage is made by arena.py)
 ```
 
 Options: `--game DIR` (unpacked package, default `build/xbla`), `--exe DIR` (default `build/exe`), `--out DIR` (default
@@ -262,7 +262,7 @@ objects with motions, and solids that are trees with motions as well.
 python tools/arena.py                # assets/models/arena/<name>.glb and assets/arena.json
 ```
 
-`arena.json` has the file and the frames of the motions of every model, the shapes of every node of the solids and the five spots.
+`arena.json` has the file and the frames of the motions of every model, the shapes of every node of the solids, the five spots and the pictures of the fire.
 
 ## spots.py / graffiti.py
 

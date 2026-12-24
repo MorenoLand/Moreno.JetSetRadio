@@ -127,8 +127,8 @@ func _ready() -> void:
 	world.environment = env
 	add_child(world)
 
-	Sound.stage = str(data.get("stage_id", "1"))
-	_typed = _load_collision() or Sound.stage == Arena.LAST
+	Sound.character = int(data.get("character", 0))
+	_typed = _load_collision() or str(data.get("stage_id", "1")) == Arena.LAST
 	_world = data.get("stage") as Node3D
 	if _world:
 		add_child(_world)
@@ -205,7 +205,7 @@ func _ready() -> void:
 	_tagger.view = _gestures
 	_load_people()
 	_load_props()
-	if _mission and Sound.stage == Arena.LAST:
+	if _mission and str(data.get("stage_id", "1")) == Arena.LAST:
 		_arena = Arena.new()
 		add_child(_arena)
 		_arena.setup(_skater, _police, _spots)
@@ -1001,7 +1001,7 @@ func _placed() -> Dictionary:
 # The parked cars of the mission (FUN_0042A920): a model by kind, some kinds without one, and the hull of the kind. What a hit does to them
 # is not ported.
 func _load_cars() -> void:
-	var hulls: Array = Assets.json("props/stage" + str(data.get("stage_id", "1")))["cars"]
+	var hulls: Array = Assets.json("props/stage" + str(data.get("stage_id", "1"))).get("cars", [])
 	var solids := {}
 	for place in _placed().get("cars", []):
 		var kind := int(place[0])

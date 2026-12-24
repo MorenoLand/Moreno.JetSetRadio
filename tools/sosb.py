@@ -116,7 +116,7 @@ def write_wav(path, sound):
 LIST_TABLE = 0x82D79938
 LISTS = 78
 # the banks of the streets, by the list the stage loads (the numbers of the stage tables, FUN_004BCC70)
-STAGE_LISTS = {"1": 61, "2": 60, "3": 59, "last": 66, "5": 73, "6": 74}
+STAGE_LISTS = {"1": 61, "2": 60, "3": 59, "5": 73, "6": 74}
 # what the garage loads, by the bank number it is played from (FUN_004BF340)
 GARAGE_LISTS = (56, 57, 58)
 # the lists of the enemies by their kinds, in jetsetradio.exe (FUN_00507D10); below 0 a kind is silent

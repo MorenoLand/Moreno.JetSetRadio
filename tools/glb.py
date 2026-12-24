@@ -199,6 +199,9 @@ class Builder:
             "accessors": self.accessors,
             "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
         }
+        if not self.blob:
+            # a tree of bare nodes: an empty buffer is not allowed
+            doc = {k: v for k, v in doc.items() if k not in ("buffers", "bufferViews", "accessors")}
         if any("extensions" in m for m in self.materials):
             doc["extensionsUsed"] = ["KHR_materials_unlit"]
         if self.animations:

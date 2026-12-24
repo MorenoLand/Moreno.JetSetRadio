@@ -33,6 +33,7 @@ func _run() -> void:
 	await _wait(60)
 	await _shot("plays")
 	_expect("the skater stands", me.mode, Skater.MODE_GROUND)
+	await _wait(1)
 	var was := me.global_position
 	var spun := arena._spin
 	await _wait(20)
