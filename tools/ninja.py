@@ -126,6 +126,7 @@ class Primitive:
         self.ignore_ambient = False
         self.mirror = NO_TEXTURE    # the texture an environment mapped strip reflects
         self.blend = None       # source and destination factor of a see-through strip
+        self.wrap = 0           # past the edge of the picture: 8 mirrored across, 4 down, 2 held across, 1 down (FUN_00598E70)
         self.volume = False     # a collision volume (chunk types 56 to 58) rather than something that is drawn
 
 
@@ -181,6 +182,7 @@ def parse_polygons(blob, p, verts, prims):
     texture = NO_TEXTURE
     diffuse = 0xFFFFFFFF
     blend = (4, 5)
+    wrap = 0
     steps = 0
     while blob.has(p, 2) and steps < 100000:
         steps += 1
@@ -193,6 +195,7 @@ def parse_polygons(blob, p, verts, prims):
             p += 2
         elif t < 16:
             texture = blob.u16(p + 2) & 0x1FFF
+            wrap = flags >> 4
             p += 4
         elif t < 32 or 56 <= t <= 58 or 64 <= t <= 75:
             size = blob.u16(p + 2)
@@ -201,7 +204,7 @@ def parse_polygons(blob, p, verts, prims):
             if 16 <= t < 24:
                 blend = (flags >> 3 & 7, flags & 7)
             if t in STRIP_TYPES:
-                _strips(blob, p, t, flags, texture, diffuse, blend, verts, prims)
+                _strips(blob, p, t, flags, texture, diffuse, blend, wrap, verts, prims)
             elif t in VOLUME_TYPES:
                 _volumes(blob, p, t, verts, prims)
             p += 4 + size * 2
@@ -210,7 +213,7 @@ def parse_polygons(blob, p, verts, prims):
     return False
 
 
-def _strips(blob, p, t, flags, texture, diffuse, blend, verts, prims):
+def _strips(blob, p, t, flags, texture, diffuse, blend, wrap, verts, prims):
     count_word = blob.u16(p + 4)
     n = count_word & 0x3FFF
     user = count_word >> 14
@@ -218,11 +221,11 @@ def _strips(blob, p, t, flags, texture, diffuse, blend, verts, prims):
     mirror = texture if flags & 0x40 else NO_TEXTURE
     if t == 64:
         texture = NO_TEXTURE        # strips without texture coordinates are not textured
-    key = (texture, diffuse, bool(flags & 0x10), bool(flags & 0x08), bool(flags & 0x01), mirror, blend if flags & 0x08 else None, bool(flags & 0x04))
+    key = (texture, diffuse, bool(flags & 0x10), bool(flags & 0x08), bool(flags & 0x01), mirror, blend if flags & 0x08 else None, bool(flags & 0x04), wrap if t != 64 else 0)
     prim = prims.get(key)
     if prim is None:
         prim = prims[key] = Primitive(texture, diffuse, key[2], key[3])
-        prim.ignore_light, prim.mirror, prim.blend, prim.ignore_ambient = key[4:]
+        prim.ignore_light, prim.mirror, prim.blend, prim.ignore_ambient, prim.wrap = key[4:]
     q = p + 6
     for _ in range(n):
         length = blob.s16(q)
