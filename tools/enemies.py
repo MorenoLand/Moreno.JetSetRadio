@@ -91,7 +91,8 @@ DRAWN = {**{name: (PERSON, 0x90EEC8, 600.0, 1200.0) for name in ("officer", "rio
          "patrol": ((21, 0x90BB80, False), 0x910238, 300.0, 700.0), "patrol_car": ((21, 0x90BB80, False), 0x910238, 600.0, 1200.0),
          "wagon": ((21, 0x90BBE0, False), 0x90958C, 600.0, 1200.0), "agent_car": ((27, 0x90BD7C, False), 0x909930, 600.0, 1200.0),
          "agent_wreck": ((27, 0x90BD7C, False), 0x909930, 300.0, 700.0), "bike_wreck": ((23, 0x90BC30, False), 0x909AF0, 300.0, 700.0),
-         "patrol_wreck": ((21, 0x90BB80, False), 0x910238, 300.0, 700.0), "tank": (None, 0x911EE8, 600.0, 800.0), "tank_gun": (None, 0x9121AC, 500.0, 800.0),
+         "patrol_wreck": ((21, 0x90BB80, False), 0x910238, 300.0, 700.0), "tank": (None, 0x911EE8, 600.0, 800.0), "flyer": (None, 0x911590, 600.0, 1400.0), "flyer_elite": (None, 0x911590, 600.0, 1400.0),
+         "chute": (None, 0x9100B4, 100.0, 700.0), "chute_falls": (None, 0x9100C4, 100.0, 700.0), "tank_gun": (None, 0x9121AC, 500.0, 800.0),
          **{"vandal%d_%d%s" % (kind, look, runs): (None, 0x911100, 500.0, 800.0) for kind in (18, 19, 20) for look in range(3) for runs in ("", "_runs")}}
 PIECES = {5: (0x90B6DC, 0x90B74C)}              # what is left of one that blows up: tree and motion (FUN_005049B0)
 # the effects all kinds share, a pair of members of their own: tree, motion and pictures (FUN_0050D5A0, FUN_0050C740)

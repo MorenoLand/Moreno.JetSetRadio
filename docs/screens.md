@@ -148,7 +148,15 @@ cast theirs from any distance, seen by a camera of their own, and are never dark
 
 The enemies and their vehicles have a small closed body instead, turned with the light and with its tip put where the light goes; a point is in
 it when an odd number of its faces is above. The people of the crowds only get a flat picture along the light, half clear. The way of the
-light is that of the block of the stage the skater is in (`stage_light.gd`) and goes over in 10 or 30 ticks.
+light is that of the block of the stage the skater is in (`stage_light.gd`) and goes over in 10 or 30 ticks. The figures have the two
+colours of that light, one on the side it comes from and one on the other, with a hard edge between them.
+
+### What the skates leave behind
+
+The heels of the player pull two streaks of light from a speed of 2.78 on, in some turns at every speed. A streak is the last ten places of a
+line, kept where they were on the screen, so it hangs on the camera (`streak.gd`). A boost has two short white strips at the skates, and
+every push of a skate leaves a black line on the ground, darker the more the skater leans, which goes away after three seconds
+(`skate_lines.gd`). Rivals only have the strips of the boost.
 
 ## Sound
 

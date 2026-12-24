@@ -132,6 +132,16 @@ def pictures(c, at):
     return [c.texture_at(listed.u32(place + 8 + 4 * k)) for k in range(listed.u32(place + 4))] if place else []
 
 
+def streak(c, name, out_dir):
+    """The picture of the light the heels leave behind, +0x44 of the PTEX record."""
+    _, w, h, rgba = c.image(pictures(c, 0x44)[0])
+    file = "images/skaters/%s_streak.png" % name
+    os.makedirs(os.path.join(out_dir, "images", "skaters"), exist_ok=True)
+    with open(os.path.join(out_dir, file), "wb") as f:
+        f.write(pvr.png_bytes(w, h, rgba))
+    return file
+
+
 def looks(c, name, out_dir):
     """For every rival the pictures that are not those of the character itself: {picture: file}."""
     out = []
@@ -235,6 +245,7 @@ def main(argv):
         listing.append({"id": n, "name": name, "label": LABELS[n], "file": "models/skaters/%s.glb" % name,
                         "motions": frames, "hull": hull(arc.read(member)), "points": points(arc.read(member)), "cameras": views, "back": spot,
                         "tricks": moves, "face": face(arc, member, name, out_dir),
+                        "streak": streak(play.Character(arc.read(member), arc.read(member + 1)), name, out_dir),
                         "looks": looks(play.Character(arc.read(member), arc.read(member + 1)), name, out_dir)})
     if only is None:
         with open(os.path.join(out_dir, "skaters.json"), "w") as f:

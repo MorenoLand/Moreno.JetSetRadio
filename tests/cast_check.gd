@@ -98,6 +98,33 @@ func _foes() -> void:
 	var tip := Vector3(-30.0, -10.0, -30.0) / sqrt(3.0)
 	_expect("the tip is where the light goes", Array(corners).any(func(c: Vector3) -> bool: return (c - shape._skeleton.get_bone_global_pose(0).origin).distance_to(tip) < 0.01), true)
 	model.free()
+	_distances()
+
+
+func _distances() -> void:
+	# solid up to one distance ahead of the eye and gone at the other, whatever hangs on it as well
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	camera.current = true
+	for file: String in ["flyer", "chute", "chute_falls"]:
+		var body := Assets.model("models/enemies/%s.glb" % file)
+		var hung := Assets.model("models/enemies/flyer_flame.glb")
+		root.add_child(body)
+		root.add_child(hung)
+		var shape: FoeShape = body.find_children("*", "FoeShape", true, false)[0]
+		shape.also.append(hung)
+		var near := float(shape.made["near"])
+		var far := float(shape.made["far"])
+		var seen := []
+		for ahead: float in [near - 40.0, (near + far) * 0.5, far + 40.0, near - 40.0]:
+			body.position = Vector3(0.0, 0.0, -ahead)
+			shape._process(0.0)
+			seen.append([snappedf(shape._clear, 0.1), hung.find_children("*", "MeshInstance3D", true, false).any(func(m: MeshInstance3D) -> bool: return m.has_meta(Fade.KEPT))])
+		_expect("%s fades" % file, seen.map(func(s: Array) -> float: return s[0]), [0.0, 0.5, 1.0, 0.0])
+		_expect("and what hangs on it", seen.map(func(s: Array) -> bool: return s[1]), [false, true, true, false])
+		body.free()
+		hung.free()
+	camera.free()
 
 
 func _lights() -> void:

@@ -64,6 +64,8 @@ func setup(owner_post: Post, made: Dictionary, place: Vector3, facing: int) -> v
 	flock = owner_post as Flock
 	var flame: Dictionary = made["flame"]
 	_flame_node = Assets.model(str(flame["file"]))
+	for shape: FoeShape in find_children("*", "FoeShape", true, false):
+		shape.also.append(_flame_node)
 	add_child(_flame_node)
 	_flame_figure.bind(_flame_node)
 	if not _poses.has(flame["file"]):

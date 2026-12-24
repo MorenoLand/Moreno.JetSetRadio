@@ -14,7 +14,10 @@ const MOTION_TAGGED := 0x13
 const PRESS := 29                      # what a press paints of the piece on the back (FUN_004CEFE0)
 const DRIES := 9                       # and what is added a tick once it is full (FUN_004E38A0)
 
+const FADES := {"ball": [0.0, 0.0, 0.0], "near": 750.0, "far": 1000.0}   # FUN_004CE8E0
+
 var skater := Skater.new()
+var _trails: SkateEffects
 var tagger: Tagger
 var result := 0
 var race: bool
@@ -37,6 +40,9 @@ func setup(parts: Array, type: int, slot: int, spots: Spots, player: Skater, sig
 	add_child(skater)
 	skater.setup(id, Assets.model(str(figure["file"])), player.probe.typed)
 	skater.pulse = null                 # only the player shows it
+	FoeShape.far(skater.model, FADES)
+	_trails = SkateEffects.new(skater)
+	add_child(_trails)
 	skater.anim.look(id, slot)
 	skater.doorways = player.doorways
 	skater.bounds = player.bounds
@@ -52,6 +58,7 @@ func setup(parts: Array, type: int, slot: int, spots: Spots, player: Skater, sig
 	_enter(0)
 	skater.animate()
 	skater.show_orientation()
+	_trails.tick()
 
 
 func _enter(part: int) -> void:
@@ -91,6 +98,7 @@ func tick(player: Vector3, go := false) -> void:
 		tagger.tick()
 	skater.animate()
 	skater.show_orientation()
+	_trails.tick()
 	if skater.pad.spray_pressed():
 		_camera.snap()
 	_camera.tick()

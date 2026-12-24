@@ -66,6 +66,7 @@ var _hud_view: Hud
 var _gestures := GestureView.new()
 var _flying := FlyingItems.new()
 var _tricks := TrickView.new()
+var _trails: SkateEffects
 var _joining := false                   # the scene of somebody who joins is the last thing of the stage
 var _leaving := false                  # through a way out of the stage
 var _replay_due: Array = []
@@ -171,6 +172,8 @@ func _ready() -> void:
 	_camera.fov = 70.0
 	add_child(_camera)
 	_camera.current = true
+	_trails = SkateEffects.new(_skater, _camera)
+	add_child(_trails)
 	_suns = light_scene(env, _camera)
 	_environment = env
 
@@ -1524,6 +1527,7 @@ func _physics_process(delta: float) -> void:
 		_skater.animate()
 		_skater.show_orientation()
 		_update_camera(delta)
+		_trails.tick()
 		return
 	_skater.low = _health < _hud_view.health_low
 	_skater.tick(_chase.yaw)
@@ -1547,6 +1551,7 @@ func _physics_process(delta: float) -> void:
 	if centres:
 		_chase.snap()
 	_update_camera(delta)
+	_trails.tick()
 	if Skater.trace and (_trace_ticks or Engine.get_physics_frames() % 15 == 0):
 		print("trace ", _skater.global_position, " mode ", _skater.mode, " speed ", snappedf(_skater.speed / Skater.TICK, 0.001),
 				" vy ", snappedf(_skater.vy, 0.001), " slope ", _skater.slope, " heading ", snappedf(rad_to_deg(_skater.heading), 1.0),

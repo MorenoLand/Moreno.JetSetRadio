@@ -7,6 +7,7 @@ const GROUP := "foe_shapes"
 const TIP := Vector3(30.0, 10.0, 30.0)     # times the way of the light, as the eye sees it (0x8DD9B0)
 
 var made: Dictionary
+var also: Array[Node] = []                 # what goes clear with it
 var _skeleton: Skeleton3D
 var _corners: PackedVector3Array = []
 var _clear := 0.0
@@ -16,13 +17,19 @@ var _clear := 0.0
 static func on(model: Node3D, file: String) -> void:
 	var known: Dictionary = Assets.json("enemies").get("drawn", {}).get(file, {})
 	if known:
-		var shape := FoeShape.new()
-		shape.made = known
+		var shape := far(model, known)
 		for corner: Array in known.get("corners", []):
 			shape._corners.append(Vector3(corner[0], corner[1], corner[2]))
-		shape._skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
 		shape.add_to_group(GROUP)
-		model.add_child(shape)
+
+
+## One that only makes the model clearer.
+static func far(model: Node3D, known: Dictionary) -> FoeShape:
+	var shape := FoeShape.new()
+	shape.made = known
+	shape._skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
+	model.add_child(shape)
+	return shape
 
 
 func casts() -> bool:
@@ -38,7 +45,8 @@ func _process(_delta: float) -> void:
 	var clear := clampf((ahead - float(made["near"])) / (float(made["far"]) - float(made["near"])), 0.0, 1.0)
 	if clear != _clear:
 		_clear = clear
-		Fade.all(get_parent(), clear)
+		for node: Node in [get_parent()] + also:
+			Fade.all(node, clear)
 
 
 ## The corners of the faces of the body as it stands now, three a face.
