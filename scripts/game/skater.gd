@@ -877,8 +877,11 @@ func _grind_move() -> void:
 	var ahead := tilt * Vector3(sin(_step_way), 0.0, cos(_step_way))
 	var to := from + carried + ahead * _step_pace
 	_step_rise = to.y - from.y
-	var up := tilt * Vector3(0.0, _cf(0x12C), 0.0)
-	var hit := probe.ground(to + up, to - up, 5)
+	var start := from + carried
+	var up := Vector3(0.0, _cf(0x1F8), 0.0)
+	var hit := probe.ground(start + up, to + up, 5)
+	if hit.is_empty() or not probe.typed:
+		hit = probe.ground(to + up, to + Vector3(0.0, _cf(0x204), 0.0), 5)
 	if hit.is_empty():
 		global_position = to
 		_take_drift()
@@ -2084,9 +2087,9 @@ func _boost_press(mag: float) -> void:
 
 func _boost_count(grounded: bool, mag: float, boosting: bool) -> void:
 	# FUN_004ED060: the burst runs while the boost is held with the stick over and the skater on the ground,
-	# and the cooldown comes down every tick
+	# touching no wall and not on stairs, and the cooldown comes down every tick
 	if _burst > 0:
-		if grounded and boosting and mag > STICK_FULL:
+		if grounded and boosting and mag > STICK_FULL and _limit <= 0.0 and not STAIR_TYPES.has(_surface):
 			_burst -= 1
 		else:
 			_burst = 0

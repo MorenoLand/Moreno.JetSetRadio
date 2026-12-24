@@ -27,7 +27,7 @@ def read_stream(data, offset):
         if wait & 0x80:
             break
         q += 4
-    return {"scene": scene, "start": [round(x, 2), round(y, 2), round(z, 2)], "heading": heading, "speed": round(speed, 6),
+    return {"scene": scene, "start": [float("%.9g" % v) for v in (x, y, z)], "heading": heading, "speed": round(speed, 6),
             "records": records}
 
 
