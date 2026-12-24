@@ -8,16 +8,25 @@ const LOOKS := 3                       # the ticks between two looks for a wall
 const REST := 30                       # and at least between two sparks where it ends
 const PICTURES := 8
 const MIDDLE := 3.0                    # the size of a puff that is not scaled
+const ARENA_MOST := 29
+const ARENA_LEAST := 1.9
+const ARENA_PUSH := 1.5
+const ARENA_LESS := 0.0466667
+const ARENA_PACE := 0.8
+const ARENA_SOUND := 0x180000
 enum {STARTS, BLOWS, ENDS, GONE}
 
 static var _radius := 3.0              # 0x90D874: how thick the puffs are felt, from the last one that was drawn
-static var _forms: Array = []          # {mesh, material} of every shape
+static var _known := {}                # {mesh, material} of every shape
 
 var state := STARTS
 var stops := false                     # flag 4
 var police: Police                     # none in a scene, where nothing is in the way and nobody is touched
 var camera: Camera3D
+var _forms: Array = []
 var _grows: float
+var _push := 0.0                       # in the arena: how fast the puffs go out, less from tick to tick
+var _pushes: PackedFloat32Array = []
 var _least := 0.0
 var _most := MOST
 var _lasts: int
@@ -47,11 +56,12 @@ func setup(owner_police: Police, made: Dictionary, ticks: int) -> void:
 	police = owner_police
 	_grows = made["grows"]
 	_lasts = ticks
-	for file: String in made["puffs"] if _forms.is_empty() else []:
+	for file: String in made["puffs"] if not _known.has(made["puffs"][0]) else []:
 		var model := Assets.model(file)
 		var mesh: MeshInstance3D = model.find_children("*", "MeshInstance3D", true, false)[0]
-		_forms.append({"mesh": mesh.mesh, "material": mesh.get_active_material(0)})
+		_known.get_or_add(made["puffs"][0], []).append({"mesh": mesh.mesh, "material": mesh.get_active_material(0)})
 		model.free()
+	_forms = _known[made["puffs"][0]]
 	_pictures = made["pictures"].map(func(file: String) -> Texture2D: return Assets.texture(file))
 	camera = police._camera if police else null
 	_make_room(MOST)
@@ -64,9 +74,17 @@ func in_scene(seen_by: Camera3D, most: int, least: float) -> void:
 	_make_room(most)
 
 
+## The fire of the last stage (FUN_00451910): it starts faster than it goes on, and has a sound of its own.
+func in_arena() -> void:
+	_least = ARENA_LEAST
+	_push = ARENA_PUSH
+	_make_room(ARENA_MOST)
+	police.voices.say(self, ARENA_SOUND)
+
+
 func _make_room(most: int) -> void:
 	_most = most
-	for list in [_at, _way, _size, _shape]:
+	for list in [_at, _way, _size, _shape, _pushes]:
 		list.resize(most + 1)
 
 
@@ -111,12 +129,15 @@ func _advance(from: Vector3, through: Vector3) -> void:
 		_way[i] = _way[i - 1]
 		_size[i] = _size[i - 1]
 		_shape[i] = _shape[i - 1]
-		_at[i] = _at[i - 1] + _way[i] * _size[i] * (_least + float(i + 1) * _grows)
+		_pushes[i] = _pushes[i - 1]
+		_at[i] = _at[i - 1] + _way[i] * (_pushes[i] if _push > 0.0 else _size[i]) * (_least + float(i + 1) * _grows)
+	_push = _push - ARENA_LESS if _push > ARENA_PACE else _push
+	_pushes[0] = _push
 	var to := through - from
 	_pitch = Skater.rotate_bams(_pitch, Skater.angle_bams(-atan2(to.y, Vector2(to.x, to.z).length())), TURN)
 	_turn = Skater.rotate_bams(_turn, Officer.bearing(to), TURN)
 	_at[0] = from
-	if police:
+	if police and _push == 0.0:
 		police.voices.feed(EnemyVoices.STREAMS, from)
 	_way[0] = Basis.from_euler(Vector3(float(_pitch), float(_turn), 0.0) / 65536.0 * TAU) * Vector3(0.0, 0.0, PACE)
 	_size[0] = (randf() + 1.0) * 0.5
@@ -156,7 +177,7 @@ func _shorten(from: Vector3) -> void:
 		return
 	while _last > _first and from.distance_to(_at[_last]) > from.distance_to(_wall):
 		_last -= 1
-	if _rested > REST:
+	if _rested > REST and _push == 0.0:
 		police.spark(_wall)
 		_rested = 0
 

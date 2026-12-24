@@ -13,7 +13,7 @@ const RACE_TYPE := 8
 const PAIR_SCENE := 0x1C                # Combo and Cube come one after the other, and the second part is skated with Combo (FUN_004F21E0)
 const PAIR_FIRST := 3
 # the first chapter of each stage: the member of MISSIONDATA (assets/missions.json)
-const FIRST_MISSION := {"1": 0, "2": 12, "3": 24, "5": 40, "6": 46}
+const FIRST_MISSION := {"1": 0, "2": 12, "3": 24, Arena.LAST: 36, "5": 40, "6": 46}
 const CAN_RADIUS := [5.0, 7.5]            # pickup spheres of the small and the large can
 const CAN_RESPAWN := 120.0                # seconds until a can is back (3600 updates)
 const CAN_GROWS := 3.0                    # and how fast it grows then (0.1 an update)
@@ -41,6 +41,7 @@ var _sky: Array = []
 var _zone_nodes: Array = []
 var _camera: Camera3D
 var _chase: ChaseCamera
+var _arena: Arena
 var _typed := false                 # the stage is solid by the game's own collision data (assets/collision)
 var _collision_views: Array = []    # what F1 draws of it
 var _hud: Label
@@ -126,7 +127,8 @@ func _ready() -> void:
 	world.environment = env
 	add_child(world)
 
-	_typed = _load_collision()
+	Sound.stage = str(data.get("stage_id", "1"))
+	_typed = _load_collision() or Sound.stage == Arena.LAST
 	_world = data.get("stage") as Node3D
 	if _world:
 		add_child(_world)
@@ -203,6 +205,13 @@ func _ready() -> void:
 	_tagger.view = _gestures
 	_load_people()
 	_load_props()
+	if _mission and Sound.stage == Arena.LAST:
+		_arena = Arena.new()
+		add_child(_arena)
+		_arena.setup(_skater, _police, _spots)
+		_arena.scene.connect(func(number: int) -> void: _scene_due = number)
+		_arena.beaten.connect(_mission.finish.bind(true))
+		_skater.bounds = AABB(Vector3(-1500, -500, -1500), Vector3(3000, 2000, 3000))
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	_spawn()
@@ -1258,12 +1267,17 @@ func _physics_process(delta: float) -> void:
 		_begin_scene()
 	if _scene:
 		_scene.tick()
+		if _arena:
+			_arena.tick(true)
 		for sky in _sky:
 			sky.global_position = _camera.global_position
 		if _scene.done:
 			_scene.finish()
 			_bring_back()
 			_scene = null
+			if _arena:
+				_arena.resume()
+				_chase.snap()
 		return
 	if not _demo.is_empty():
 		_demo_step()
@@ -1294,6 +1308,8 @@ func _physics_process(delta: float) -> void:
 			_police.escape.tick(_skater.global_position, _sign, _camera)
 		_sign.tick(_skater.global_position, -_camera.global_basis.z)
 	_crowd.tick(_props.on if _mission else [0], _skater, _camera)
+	if _arena and _end_view == null:
+		_arena.tick(false)
 	if not _tagger.tag.is_empty():
 		_tagger.tick()
 		_update_traffic()
@@ -1303,7 +1319,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_skater.tick(_chase.yaw)
 	_skater.pit = _pits.at(_skater.global_position, _props.district()) if _skater.mode != Skater.MODE_PIT else _skater.pit
-	_black.color.a = move_toward(_black.color.a, 1.0 if _skater.mode == Skater.MODE_PIT and not _skater.pit.is_empty() else 0.0, 1.0 / Skater.PIT_TICKS)
+	_black.color.a = _arena.fade if _arena else move_toward(_black.color.a, 1.0 if _skater.mode == Skater.MODE_PIT and not _skater.pit.is_empty() else 0.0, 1.0 / Skater.PIT_TICKS)
 	_update_traffic()
 	# the spray button puts the camera behind the skater; with that setting off only at a spot (FUN_004CE390)
 	var centres := _skater.pad.spray_pressed() and _path.is_empty() and (Settings.on(Settings.CENTER_CAMERA) or _tagger.at_spot())

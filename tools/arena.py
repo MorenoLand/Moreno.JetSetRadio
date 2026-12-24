@@ -69,11 +69,26 @@ class Arena:
 
         builder = glb.Builder()
         order = rig.add_skinned_tree(builder, self.blob, self.objects, self.address(tree), picture, name)
+        for material in builder.materials:
+            shown = material["pbrMetallicRoughness"].get("baseColorTexture")
+            slot = next((n for n, bound in slots.items() if shown and builder._image_index.get(bound[:3]) == shown["index"]), None)
+            if slot is not None and "name" not in material:
+                material["name"] = "slot_%d" % slot
         found = self.motions(moves, len(nodes))
         rig.add_motions(builder, nodes, found, {o.addr: node for o, node in order})
         file = "models/arena/%s.glb" % name
         builder.save(os.path.join(out_dir, file))
         return {"file": file, "frames": [m.frames for m in found], "moved": [[[n for n, e in enumerate(m.entries) if c in e] for c in ("pos", "ang", "scl")] for m in found]}
+
+    def smoke(self, out_dir):
+        """The eight pictures the parts of the fire go through."""
+        slots = self.bindings.choose(self.bindings.header(self.word(0x144)), "STAGELAST")
+        os.makedirs(os.path.join(out_dir, "images", "arena"), exist_ok=True)
+        files = ["images/arena/smoke%d.png" % n for n in sorted(slots)]
+        for n, file in zip(sorted(slots), files):
+            with open(os.path.join(out_dir, file), "wb") as f:
+                f.write(self.pictures.get(*slots[n][:3])[0])
+        return files
 
     def solid(self, name, tree, moves, out_dir):
         """The nodes of a tree of solids with their own place, and the shapes of each in its own space."""
@@ -96,13 +111,15 @@ class Arena:
         for k, m in enumerate(found):
             channels = []
             for n, entry in enumerate(m.entries):
-                channels.append((n, "translation", [tuple(v) for v in entry.get("pos", [nodes[n][1]])]))
+                # a later motion leaves alone what only the first one moves
+                kept = {c for c in ("pos", "ang", "scl") if k and c in found[0].entries[n] and c not in entry}
+                channels += [] if "pos" in kept else [(n, "translation", [tuple(v) for v in entry.get("pos", [nodes[n][1]])])]
                 quats = [turned(a) for a in entry.get("ang", [nodes[n][2]])]
                 for i in range(1, len(quats)):
                     if sum(x * y for x, y in zip(quats[i], quats[i - 1])) < 0:
                         quats[i] = tuple(-x for x in quats[i])
-                channels.append((n, "rotation", quats))
-                channels.append((n, "scale", [tuple(v) for v in entry.get("scl", [nodes[n][3]])]))
+                channels += [] if "ang" in kept else [(n, "rotation", quats)]
+                channels += [] if "scl" in kept else [(n, "scale", [tuple(v) for v in entry.get("scl", [nodes[n][3]])])]
             builder.add_animation("m%03d" % k, channels, rig.FPS)
         file = "models/arena/%s_hull.glb" % name
         builder.save(os.path.join(out_dir, file))
@@ -118,7 +135,7 @@ def export(game, exe, out_dir):
     places = list(arena.shapes.words(arena.word(SPOTS), "4I")) + [arena.shapes.words(arena.word(BACK_SPOT), "I")[0]]
     found = [spots.read(arena.blob, arena.objects, arena.shapes.at(at) - BASE, 0, n) for n, at in enumerate(places)]
     with open(os.path.join(out_dir, "arena.json"), "w", encoding="utf-8", newline="\n") as f:
-        json.dump({"models": models, "solids": solids, "spots": found}, f, separators=(",", ":"))
+        json.dump({"models": models, "solids": solids, "spots": found, "smoke": arena.smoke(out_dir)}, f, separators=(",", ":"))
     return models, solids, found
 
 

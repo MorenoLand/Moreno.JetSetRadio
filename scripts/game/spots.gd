@@ -59,9 +59,14 @@ func move(sp: Dictionary, frame: Transform3D, open: bool) -> void:
 	var sd: Dictionary = sp["data"]
 	sp["open"] = open and not sp["tagged"]
 	sp["sides"] = sd["volume"].map(func(v: Array) -> Plane: return Plane((frame.basis * Vector3(v[3], v[4], v[5])).normalized(), frame * Vector3(v[0], v[1], v[2])))
+	var points: Array = sp.get_or_add("points", sd["points"])
+	sd["points"] = points.map(func(p: Array) -> Array:
+		var there := frame * Vector3(p[0], p[1], p[2])
+		return [there.x, there.y, there.z])
 	sp["first"] = frame * Vector3(sd["pos"][0], sd["pos"][1], sd["pos"][2])
 	var front := frame.basis * Vector3(sp.get_or_add("front", sd["front"])[0], sp["front"][1], sp["front"][2])
 	sd["front"] = [front.x, front.y, front.z]
+	sp["face"] = atan2(front.x, front.z) + PI
 	var over: Array = sp.get_or_add("marker", sd["marker"])
 	var there := frame * Vector3(over[0], over[1], over[2])
 	sd["marker"] = [there.x, there.y, there.z] + over.slice(3)
