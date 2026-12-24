@@ -315,6 +315,11 @@ static func exists(number: int) -> bool:
 	return FileAccess.file_exists(_path(number))
 
 
+## The second the game of a slot was stored.
+static func stored_at(number: int) -> int:
+	return FileAccess.get_modified_time(_path(number))
+
+
 static func _path(number: int) -> String:
 	return "user://slot%d.json" % number
 

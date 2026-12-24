@@ -5,9 +5,6 @@ extends Screen
 # front of the camera, scaled down, so the same transform is used here (see docs/screens.md).
 
 const FPS := 30.0
-const ITEMS := ["NEW GAME", "LOAD", "TUTORIAL", "ACHIEVEMENTS", "LEADERBOARDS", "HELP & OPTIONS", "BONUS", "EXIT GAME"]
-const ITEM_TOP := 203.0
-const ITEM_PITCH := 26.7
 const LAST_FRAME := 259
 const FULL_POSITION := Vector3(-10.6, 28.15, 600.0)
 const FULL_SCALE := 0.017
@@ -23,13 +20,10 @@ var _model: Node3D
 var _players: Array = []
 var _trees: Array = []        # the nodes of the four trees
 var _press_start: TextureRect
-var _items: Array = []        # the texts of the menu
-var _cursor: TextureRect
+var _menu: MainMenu
 var _background: SubViewport      # the demonstration of the game that plays behind the logo
 var _logo_view: SubViewport
 var _loader: Thread
-var _choice := 0
-var _arrows: Array = []
 var _blink := 0.0
 var _mix := 0.0               # 0 = logo as in the intro, 1 = logo as in the menu
 
@@ -39,12 +33,17 @@ const MENU_TUNE := 3
 
 
 func _ready() -> void:
-	Sound.silence()
-	Sound.talk(157)      # the call of the station; the music begins with the menu
+	if not data.has("menu"):
+		Sound.silence()
+		Sound.talk(157)      # the call of the station; the music begins with the menu
 	var info := Assets.screen("title")
 	_make_views()
 	_build_3d(info)
 	_build_2d(info)
+	if data.has("menu"):
+		_skip_intro()
+		_mix = 1.0
+		_show_menu(int(data["menu"]))
 	_apply_mix()
 
 
@@ -127,32 +126,6 @@ func _build_2d(info: Dictionary) -> void:
 	_press_start = sprite(by_place["195,245"])
 	_press_start.position.y = 362.0          # below the full-size logo
 	_press_start.visible = false
-	var names: Array = []
-	var listed: Array = Assets.json("strings").get("strings", [])
-	var from_file := {0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 8}
-	for n in ITEMS.size():
-		var label := str(ITEMS[n])
-		var at: int = from_file[n]
-		if at < listed.size() and listed[at].size() > 0 and str(listed[at][0]) != "":
-			label = str(listed[at][0])
-		names.append(label)
-	for n in names.size():
-		var item := BitmapText.new()
-		item.font = "mainmenu"
-		item.text = names[n]
-		item.text_scale = 0.46
-		item.centered = true
-		item.position = Vector2(320.0, ITEM_TOP + n * ITEM_PITCH)
-		item.visible = false
-		canvas.add_child(item)
-		_items.append(item)
-	_cursor = TextureRect.new()
-	_cursor.texture = Assets.texture("images/sprayy.png")
-	_cursor.stretch_mode = TextureRect.STRETCH_SCALE
-	_cursor.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_cursor.size = Vector2(12, 24)
-	_cursor.visible = false
-	canvas.add_child(_cursor)
 	_add_copyright(str(by_place["195,245"]["sheet"]))
 
 
@@ -221,23 +194,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			Phase.INTRO:
 				_skip_intro()
 			Phase.WAIT:
-				_phase = Phase.MENU
 				Sound.sfx(Sound.CONFIRM)
-				# FUN_004BDC80
-				Sound.tune(MENU_TUNE)
-				_show_menu()
+				_show_menu(0)
 			Phase.MENU:
-				_choose()
+				_menu.press(event)
 	elif _phase == Phase.MENU:
-		if event.is_action_pressed("up"):
-			_select(_choice - 1)
-		elif event.is_action_pressed("down"):
-			_select(_choice + 1)
-		elif event.is_action_pressed("back"):
+		if event.is_action_pressed("back") and not _menu.leaves:
 			_phase = Phase.WAIT
-			for item in _items:
-				item.visible = false
-			_cursor.visible = false
+			_menu.queue_free()
+		else:
+			_menu.press(event)
 
 
 func _skip_intro() -> void:
@@ -248,26 +214,19 @@ func _skip_intro() -> void:
 	_clock = 0.0
 
 
-func _show_menu() -> void:
-	for item in _items:
-		item.visible = true
-	_cursor.visible = true
-	_select(_choice, false)
+func _show_menu(choice: int) -> void:
+	_phase = Phase.MENU
+	# FUN_004BDC80
+	if Sound.number() != MENU_TUNE:
+		Sound.tune(MENU_TUNE)
+	_menu = MainMenu.new()
+	canvas.add_child(_menu)
+	_menu.setup(choice, canvas.position.x / canvas.scale.x)
+	_menu.opened.connect(_open)
 
 
-func _select(index: int, sound: bool = true) -> void:
-	if sound:
-		Sound.sfx(Sound.MOVE)
-	_choice = (index + _items.size()) % _items.size()
-	for i in _items.size():
-		_items[i].tint = Color(1.0, 0.92, 0.1) if i == _choice else Color(0.62, 0.58, 0.1, 0.85)
-	var chosen: BitmapText = _items[_choice]
-	_cursor.position = Vector2(320.0 - chosen.width_of(chosen.text) * 0.5 - 22.0, chosen.position.y - 3.0)
-
-
-func _choose() -> void:
-	Sound.sfx(Sound.CONFIRM)
-	match _choice:
+func _open(choice: int) -> void:
+	match choice:
 		0:
 			finished.emit("slots", {"mode": "new"})
 		1:
@@ -277,12 +236,12 @@ func _choose() -> void:
 			Sound.tune(LOADING_TUNE)
 			finished.emit("loading", {"character": 0, "stage": Progress.STAGES[0], "mission": Progress.member_of(0, 4)})
 		3:
-			finished.emit("pages", {"page": "achievements"})
+			finished.emit("pages", {"page": "achievements", "back_data": {"menu": choice}})
 		4:
-			finished.emit("pages", {"page": "leaderboards"})
+			finished.emit("pages", {"page": "leaderboards", "back_data": {"menu": choice}})
 		5:
-			finished.emit("pages", {"page": "options"})
+			finished.emit("pages", {"page": "options", "back_data": {"menu": choice}})
 		6:
-			finished.emit("pages", {"page": "bonus"})
+			finished.emit("pages", {"page": "bonus", "back_data": {"menu": choice}})
 		7:
 			get_tree().quit()

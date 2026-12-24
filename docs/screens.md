@@ -185,8 +185,8 @@ number with the length) and then through the effect files; `/` plays the current
 
 The title shows the game's demonstration (the recorded input of `PLAYDEMO`) in a window behind the logo, a second
 transparent window holds the logo trees. Menu: NEW GAME, LOAD, TUTORIAL, ACHIEVEMENTS, LEADERBOARDS, HELP & OPTIONS,
-BONUS, EXIT GAME in the menu font (`mainmenu`), the spray can as cursor. NEW GAME and LOAD lead to ten save slots on the
-green zigzag picture (`slots.gd`); a new game plays the opening strip (`cutscene.gd`, `DEMO30`) before the garage. The
+BONUS, EXIT GAME in the menu font (`main_menu.gd`), 40 apart from (640, 320) of 1280 x 720, the chosen one bright and the others at 0.65.
+NEW GAME and LOAD lead to ten save slots on the green zigzag picture (`slots.gd`), each with the day it was stored; storing over one asks first. A new game plays the opening strip (`cutscene.gd`, `DEMO30`) before the garage. The
 other entries open the pages of the PC release (`pages.gd`); HELP & OPTIONS is described below. The loading screen shows `loading_EN.png` on black.
 The head-up display of a stage is `hud.gd`. All of it comes from the table of pictures at the start of `E_GAME.AFS` (`hud` in
 `assets/screens.json`) and is placed in the 640 x 480 picture: the frame of the bar (slot `0x214`) with the bar from (34, 36), 240 wide for a

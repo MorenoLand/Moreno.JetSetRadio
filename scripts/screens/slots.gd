@@ -1,116 +1,87 @@
 extends Screen
-# NEW GAME / LOAD: ten save slots on the green zigzag picture. The title of the screen is set in the large menu font, red
-# and tilted; the bottom bar names the two buttons.
+# NEW GAME and LOAD (FUN_005CC530, FUN_005CCF60): ten places to keep a game, each with the day it was stored.
 
 const SLOTS := 10
-const TOP := 164.0
-const PITCH := 26.7
+const FIRST := Vector2(640.0, 250.0)
+const STEP := 40.0
+const EMPTY := "---"
+const OVERWRITE := 187
+const ANSWERS := [124, 123]
 
-var _marks: Array = []
+var _page := MenuPage.new()
+var _lines: Array[BitmapText] = []
 var _choice := 0
+var _left := -1
+var _since := 0.0
+var _loads := false
 
 
 func _ready() -> void:
-	Sound.tune(1)
-	var ground := TextureRect.new()
-	ground.texture = Assets.texture("images/BACKGROUND1.PNG")
-	ground.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ground.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	ground.stretch_mode = TextureRect.STRETCH_SCALE
-	ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root_control.add_child(ground)
-	root_control.move_child(ground, 0)
-
-	var title := BitmapText.new()
-	title.font = "title"
-	title.text = "LOAD" if str(data.get("mode", "new")) == "load" else "NEW GAME"
-	title.text_scale = 0.74
-	title.tint = Color(1.0, 0.25, 0.25)
-	title.position = Vector2(10.0, 40.0)
-	title.rotation = deg_to_rad(8.0)
-	canvas.add_child(title)
-
+	_loads = str(data.get("mode", "new")) == "load"
+	canvas.add_child(_page)
+	_page.fit(canvas.position.x / canvas.scale.x)
+	_page._ground("BACKGROUND1.PNG")
+	_page._title(MenuPage.word(1 if _loads else 0), false)
+	_page._foot(true)
 	for i in SLOTS:
-		var mark := Control.new()
-		mark.position = Vector2(320.0, TOP + i * PITCH)
-		for k in 3:
-			var bit := ColorRect.new()
-			bit.size = Vector2(5, 2)
-			bit.position = Vector2(-9.0 + k * 7.0, 0.0)
-			bit.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			mark.add_child(bit)
-		canvas.add_child(mark)
-		_marks.append(mark)
-	_select(0, false)
-
-	# the bar at the bottom of the window
-	var bar := ColorRect.new()
-	bar.color = Color(0.0, 0.0, 0.0, 0.45)
-	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bar.anchor_top = 0.896
-	bar.anchor_bottom = 0.938
-	bar.offset_top = 0.0
-	bar.offset_bottom = 0.0
-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root_control.add_child(bar)
-	_button(bar, "images/button_a.png", "SELECT", 0.19)
-	_button(bar, "images/button_b.png", "BACK", 0.71)
+		var line := _page._line(stored(i), "pausemenu", BonusPage.YELLOW)
+		line.centered = true
+		line.middle = true
+		line.position = FIRST + Vector2(0.0, STEP * i)
+		_lines.append(line)
+	_process(0.0)
 
 
-func _button(bar: Control, icon_file: String, label: String, at: float) -> void:
-	var icon := TextureRect.new()
-	icon.texture = Assets.texture(icon_file)
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.anchor_left = at
-	icon.anchor_right = at
-	icon.anchor_top = 0.0
-	icon.anchor_bottom = 1.0
-	icon.offset_left = 0.0
-	icon.offset_right = 26.0
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_child(icon)
-	var text := BitmapText.new()
-	text.font = "mainmenu"
-	text.text = label
-	text.text_scale = 0.5
-	text.anchor_left = at
-	text.anchor_right = at
-	text.anchor_top = 0.0
-	text.offset_left = 30.0
-	text.offset_top = 1.0
-	bar.add_child(text)
+## When the game of a slot was stored (FUN_00548A80).
+static func stored(number: int) -> String:
+	if not Progress.exists(number):
+		return EMPTY
+	var at := Time.get_datetime_dict_from_unix_time(Progress.stored_at(number) + int(Time.get_time_zone_from_system()["bias"]) * 60)
+	return "%02d/%02d/%04d %02d:%02d" % [at["day"], at["month"], at["year"], at["hour"], at["minute"]]
 
 
-func _select(index: int, sound: bool = true) -> void:
-	if sound:
-		Sound.sfx(Sound.MOVE)
-	_choice = (index + SLOTS) % SLOTS
-	for i in SLOTS:
-		var on := i == _choice
-		var mark: Control = _marks[i]
-		mark.scale = Vector2(1.25, 1.5) if on else Vector2.ONE
-		for bit in mark.get_children():
-			(bit as ColorRect).color = Color(1.0, 0.95, 0.0) if on else Color(0.85, 0.85, 0.1, 0.85)
+func _process(delta: float) -> void:
+	_since += delta
+	var seen := clampf(_since / BonusPage.CHANGE, 0.0, 1.0)
+	for i in _lines.size():
+		_lines[i].modulate.a = lerpf(BonusPage.FAINT, 1.0, seen) if i == _choice else lerpf(1.0, BonusPage.FAINT, seen) if i == _left else BonusPage.FAINT
+		_lines[i].scale = Vector2.ONE * (BonusPage.CHOSEN + BonusPage.SWELL * sin(_since * TAU) if i == _choice else 1.0)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_echo():
 		return
-	if event.is_action_pressed("up"):
-		_select(_choice - 1)
-	elif event.is_action_pressed("down"):
-		_select(_choice + 1)
+	var way := int(event.is_action_pressed("down")) - int(event.is_action_pressed("up"))
+	if way != 0:
+		Sound.sfx(Sound.MOVE)
+		_left = _choice
+		_choice = posmod(_choice + way, SLOTS)
+		_since = 0.0
 	elif event.is_action_pressed("back"):
 		Sound.sfx(Sound.BACK)
-		finished.emit("title", {})
+		finished.emit("title", {"menu": 1 if _loads else 0})
 	elif event.is_action_pressed("confirm"):
-		Sound.sfx(Sound.CONFIRM)
-		if str(data.get("mode", "new")) == "load":
-			if Progress.restore(_choice):
-				finished.emit("loading", {"style": "bubble", "next": "garage"})
-		else:
-			# a new game starts with the story: the picture strip of the opening, then the first lessons
-			Progress.begin(_choice)
-			Achievements.give(Achievements.BEAT)
-			finished.emit("cutscene", {"scene": 30, "next": "loading", "next_data": {"character": 0, "stage": "1", "mission": Progress.LESSONS}})
+		_choose()
+
+
+func _choose() -> void:
+	# FUN_005CCD90
+	Sound.sfx(Sound.CONFIRM)
+	if _loads:
+		if Progress.exists(_choice) and Progress.restore(_choice):
+			finished.emit("loading", {"style": "bubble", "next": "garage"})
+	elif Progress.exists(_choice):
+		var box := MessageBox.new([OVERWRITE], ANSWERS, 1)
+		root_control.add_child(box)
+		box.chosen.connect(func(number: int) -> void:
+			if number == 0:
+				_begin())
+	else:
+		_begin()
+
+
+func _begin() -> void:
+	# a new game starts with the story: the picture strip of the opening, then the first lessons
+	Progress.begin(_choice)
+	Achievements.give(Achievements.BEAT)
+	finished.emit("cutscene", {"scene": 30, "next": "loading", "next_data": {"character": 0, "stage": "1", "mission": Progress.LESSONS}})

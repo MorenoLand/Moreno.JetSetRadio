@@ -15,8 +15,7 @@ func _initialize() -> void:
 	await process_frame
 	var left: Array = []
 	title.finished.connect(func(screen: String, given: Dictionary) -> void: left.append([screen, given]))
-	title._choice = 2
-	title._choose()
+	title._open(2)
 	title.queue_free()
 	_expect("the practice", [left[0][0], Sound.number()], ["loading", 0xB0])
 	await _part("loading", left[0][1], func() -> void: _expect("over the loading screen", Sound.number(), 0xB0))
