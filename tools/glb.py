@@ -33,6 +33,8 @@ class Builder:
         return len(self.views) - 1
 
     def _accessor(self, view, component, count, kind, minimum=None, maximum=None, normalized=False):
+        if not count:
+            raise ValueError("an empty list is not allowed in a model file")
         acc = {"bufferView": view, "componentType": component, "count": count, "type": kind}
         if minimum is not None:
             acc["min"] = minimum

@@ -460,6 +460,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
                         continue
                     keep += tri
                 g["indices"] = keep
+        stage_groups = {key: g for key, g in stage_groups.items() if g["indices"]}
     builder.add_mesh("stage", prims_for(stage_groups))
     # the people of the stage: one node tree per type its crowd spawns (tools/mission.py), for the game to copy per
     # person, and the walk cycles of the variants for assets/people.json
