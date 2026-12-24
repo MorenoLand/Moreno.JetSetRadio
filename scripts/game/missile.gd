@@ -100,6 +100,7 @@ func tick(camera: Camera3D) -> void:
 			else:
 				_go()
 				_hit = _police._probe().ground(was, at, SOLID)
+				ParkedCar.feels(_hit, ParkedCar.BLAST)
 				_ticks += 1
 				if _ticks > LASTS:
 					state = GONE

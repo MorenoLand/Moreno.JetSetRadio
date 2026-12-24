@@ -52,7 +52,7 @@ ZONES = {"1": (0x8F6784, 0x827338, (5, 17, 7, 22, 0, 12)), "2": (0x8F8788, 0x834
 # of the quad, its normal and how far who goes through is moved
 DOORS = {"1": (0x8276D8, 4), "2": (0x834CD8, 14), "3": (0x848058, 4), "5": (0, 0), "6": (0, 0)}
 # the hulls of the parked cars by kind, in the program: one table a stage, one hull for every kind of stage 2
-CAR_HULLS = {"1": (0x8F85B0, 18), "2": (0x8FA23C, 1), "3": (0x8456C0, 10), "5": (0x812338, 18), "6": (0x806BA0, 18)}
+CAR_HULLS = {"1": (0x8F85B0, 18), "2": (0x8FA23C, 1), "3": (0x8456C0, 13), "5": (0x812338, 18), "6": (0x806BA0, 18)}
 # The driving vehicles: how many types, the table of their hulls and the one of the boxes behind them (FUN_0042A2D0)
 VEHICLES = {"1": (9, 0x8F6C24, 0x8F7404), "2": (4, 0, 0), "3": (12, 0x8454F8, 0x845558), "5": (16, 0x812158, 0x8121D8), "6": (0, 0, 0)}
 # What hits the skater (FUN_0049D750) and which of its sounds is the horn; the numbers of stage 5 are never written, so they are 0

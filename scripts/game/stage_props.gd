@@ -133,7 +133,7 @@ func _make(n: int) -> Dictionary:
 	node.visible = kind["do"] != "puff"
 	add_child(node)
 	p["node"] = node
-	_gather(node, p["parts"])
+	gather(node, p["parts"])
 	for part in p["parts"]:
 		p["rest"].append(part.transform)
 	if not _solids.has(key):
@@ -165,12 +165,12 @@ static func stand(node: Node3D, solids: Array, what: String) -> Array:
 	return shapes
 
 
-func _gather(node: Node, parts: Array) -> void:
+static func gather(node: Node, parts: Array) -> void:
 	# the objects in the order of the tree, which is the order the motions have them in
 	for child in node.get_children():
 		if child is Node3D:
 			parts.append(child)
-			_gather(child, parts)
+			gather(child, parts)
 
 
 static func solids_of(hull: Array) -> Array:
@@ -556,18 +556,22 @@ func _pose(p: Dictionary) -> void:
 	if p["motion"] >= motions.size() or p["node"] == null:
 		return
 	var nodes: Array = motions[p["motion"]]["nodes"]
-	var parts: Array = p["parts"]
+	pose(p["parts"], p["rest"], nodes, p["frame"])
+
+
+## Puts the parts of a model as a motion has them at a frame.
+static func pose(parts: Array, rests: Array, nodes: Array, frame: float) -> void:
 	for i in mini(nodes.size(), parts.size()):
 		var entry: Dictionary = nodes[i]
 		if entry.is_empty():
 			continue
-		var rest: Transform3D = p["rest"][i]
-		var basis := rest.basis.orthonormalized() if not entry.has("ang") else Basis.from_euler(_key(entry["ang"], p["frame"], true) * BAMS, EULER_ORDER_ZYX)
-		var size := rest.basis.get_scale() if not entry.has("scl") else _key(entry["scl"], p["frame"], false)
-		parts[i].transform = Transform3D(basis * Basis.from_scale(size), rest.origin if not entry.has("pos") else _key(entry["pos"], p["frame"], false))
+		var rest: Transform3D = rests[i]
+		var basis := rest.basis.orthonormalized() if not entry.has("ang") else Basis.from_euler(_key(entry["ang"], frame, true) * BAMS, EULER_ORDER_ZYX)
+		var size := rest.basis.get_scale() if not entry.has("scl") else _key(entry["scl"], frame, false)
+		parts[i].transform = Transform3D(basis * Basis.from_scale(size), rest.origin if not entry.has("pos") else _key(entry["pos"], frame, false))
 
 
-func _key(keys: Array, frame: float, angles: bool) -> Vector3:
+static func _key(keys: Array, frame: float, angles: bool) -> Vector3:
 	var k := clampi(int(frame), 0, keys.size() - 1)
 	var a := Vector3(keys[k][0], keys[k][1], keys[k][2])
 	var part := frame - k
@@ -591,7 +595,7 @@ func _puff(p: Dictionary) -> void:
 	node.visible = true
 	add_child(node)
 	var parts: Array = []
-	_gather(node, parts)
+	gather(node, parts)
 	_puffs.append({"node": node, "parts": parts, "at": p["at"], "size": 0.5, "age": 0, "kind": p["kind"]})
 	_show_puff(_puffs.back())
 

@@ -414,6 +414,7 @@ func _rounds_tick() -> void:
 		if shell["ticks"] >= 0:
 			var hit := _probe().ground(shell["at"], shell["at"] + shell["step"], 3)
 			shell["met"] = not hit.is_empty()
+			ParkedCar.feels(hit, ParkedCar.BLAST)
 			shell["at"] = hit.get("position", shell["at"] + shell["step"])
 		shell["ticks"] += 1
 
@@ -444,6 +445,9 @@ func _blasts_tick() -> void:
 	for blast in _blasts.duplicate():
 		var before: Vector3 = blast.middle()
 		blast.tick()
+		var look: Vector3 = blast.look()
+		if look != Vector3.INF:
+			ParkedCar.feels(_probe().ground(look + Vector3.UP * Blast.ABOVE, look, 3), ParkedCar.BLAST)
 		blast.set_meta("before", before if before != Vector3.INF else blast.middle())
 		if blast.heard():
 			heard.append(blast.position)

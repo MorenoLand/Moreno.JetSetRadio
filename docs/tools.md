@@ -270,6 +270,16 @@ python tools/arc.py build/xbla/CUSTOM/MUSIC.ARC            # list
 python tools/audio.py                                      # assets/audio/music, assets/audio/sounds
 ```
 
+## cars.py
+
+What the parked cars of the stages react to: per kind whether a blast, a tank or fire does something to it, whether it rocks when it is
+touched, and the solid of the flattened car; the jump of a car that blows up, the sparks, the puff and the pictures of the flames. The
+wrecks and the flat cars are nodes `wreck_<kind>` and `flat_<kind>` in the model of the stage, beside `car_<kind>` (extract.py).
+
+```
+python tools/cars.py                 # assets/cars.json, assets/models/cars/ and assets/images/cars/
+```
+
 ## arena.py
 
 Writes the last stage, which has no blocks and placements: a turning record, four towers and the figure in the middle, each a tree of

@@ -4,6 +4,8 @@ extends Node3D
 const RADIUS := 20.0
 const HEARD := [6, 9]                  # the frames in which it sets off what lies beside it (FUN_0050DBD0)
 const FELT := 21                       # the ticks it throws whoever is near
+const ABOVE := 20.0                    # it looks for cars from this far above, at one of these places a tick (0x90D2C4)
+const LOOKS: Array[Vector3] = [Vector3(0.0, 0.0, 5.0), Vector3(5.0, 0.0, 0.0), Vector3(0.0, 0.0, -5.0), Vector3(-5.0, 0.0, 0.0), Vector3(8.0, 0.0, 8.0), Vector3(8.0, 0.0, -8.0), Vector3(-8.0, 0.0, -8.0), Vector3(-8.0, 0.0, 8.0), Vector3.ZERO]
 const BONE := 1                        # the part of the fire that is felt
 const RING_FULL := 4.0                 # the frames the two are solid, and how fast they fade after
 const RING_FADE := 0.1
@@ -46,6 +48,11 @@ func tick() -> void:
 
 func heard() -> bool:
 	return not done and _frame >= HEARD[0] and _frame <= HEARD[1]
+
+
+## The place it looks for a car at in this tick, or Vector3.INF.
+func look() -> Vector3:
+	return transform * LOOKS[_ticks - 1] if _ticks <= LOOKS.size() else Vector3.INF
 
 
 ## Where it is felt from, or Vector3.INF once it is not felt any more.

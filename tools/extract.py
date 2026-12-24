@@ -16,6 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
+import cars
 import collision
 import edges
 import glb
@@ -315,7 +316,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
     placed_roots = set()
     vehicles = 0
     last = len(layout.FAMILIES.get(stem.upper(), [])) - 1      # the props: node trees of their own, see _add_props
-    car_groups = {}
+    car_trees = {}
     at_times = {name: {} for name in AT_TIMES.get(stem, {}).values()}
     # the objects some missions put there and take away: a node per bit and way
     code = open(os.path.join(exe, "jetsetradio.exe"), "rb").read()
@@ -345,8 +346,8 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
             root = 0x8C000000 | (p & 0x01FFFFFF) if 0x20000000 <= p < 0x22000000 else p
             if root in objs:
                 header = bindings.header(model[1]) if model[1] else None
-                car_groups[kind] = {}
-                instances.append((root, None, header, False, car_groups[kind], None))
+                placed_roots.add(root)
+                car_trees["car_%d" % kind] = (root, header)
                 vehicles += 1
     # the vehicle types of the moving traffic (tools/traffic.py): one template each, copied by the game per car
     traffic_groups = {}
@@ -502,9 +503,13 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
         builder.add_node("lamp_%d_%d" % (kind, n), mesh=builder.mesh("lamp_%d_%d" % (kind, n), prims_for(groups)), translation=at)
     if train_group:
         builder.add_node("train", mesh=builder.mesh("train", prims_for(train_group)))
-    for kind, groups in car_groups.items():
-        builder.add_node("car_%d" % kind, mesh=builder.mesh("car_%d" % kind, prims_for(groups)))
     if placements:
+        # the parked cars and what can be left of them, each a tree of its own as the props are: they jump (tools/cars.py)
+        left = {name: what for name, what in cars.remains(bindings.image, stem.upper(), props.Stage(stem.upper(), game, exe)).items()
+                if "car_" + name.split("_")[1] in car_trees}
+        for name, (root, header) in {**car_trees, **left}.items():
+            slots = slots_for(bindings.header(header) if header else object_list.get(root, fallback))
+            _add_tree(builder, pictures, prims_for, blob, objs, root, slots, name, builder.add_node(name))
         _add_props(builder, pictures, bindings, prims_for, blob, objs, stem, slots_for, fallback, game, exe)
         props.export(game, exe, out_dir, stem.upper())
     os.makedirs(os.path.join(out_dir, "models"), exist_ok=True)

@@ -478,6 +478,7 @@ func _leap_tick() -> void:
 		if not _aloft and (_touched or at.distance_to(squad.player.global_position) <= BLOWS):
 			state = BURSTS
 			squad.police.burst(at)
+			ParkedCar.feels(squad.probe.ground(at + Vector3.UP * Blast.ABOVE, at, 3), ParkedCar.BLAST)
 			_burst_tick()
 			return
 	elif _touched and _grab():

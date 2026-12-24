@@ -17,6 +17,7 @@ const PUSH_TYPES := [1, 2, 4, 18, 27, 10, 55, 56]   # what pushes sideways (DAT_
 
 var body: RID
 var world: World3D
+var touched: Array[Node] = []        # what the spheres met on the last way
 var typed := false                  # the stage has the game's collision data: masks, not normals, tell what a surface is
 var sphere := SphereShape3D.new()
 var _query := PhysicsShapeQueryParameters3D.new()
@@ -77,6 +78,7 @@ func sweep(from: PackedVector3Array, to: PackedVector3Array, radii: Array, mask:
 	# FUN_00499F70 and FUN_0049B130: the three spheres of the body, each swept from where it was in the last tick to where it is.
 	# Returns what the first two met and what the last one met, the least deep first: {type, normal, depth, point}
 	var met: Array = [[], []]
+	touched.clear()
 	for i in 3:
 		var a := from[i]
 		var b := to[i]
@@ -87,7 +89,11 @@ func sweep(from: PackedVector3Array, to: PackedVector3Array, radii: Array, mask:
 		for found in world.direct_space_state.intersect_shape(_query, 32):
 			var other: Node3D = found["collider"]
 			if other.has_meta("type"):
-				_faces_of(other, int(found["shape"])).meet(other.global_transform, a, b, float(radii[i]), int(other.get_meta("type")), met[1 if i == 2 else 0])
+				var list: Array = met[1 if i == 2 else 0]
+				var before := list.size()
+				faces_of(_shape_of(other, int(found["shape"]))).meet(other.global_transform, a, b, float(radii[i]), int(other.get_meta("type")), list)
+				if list.size() > before and not touched.has(other):
+					touched.append(other)
 	for list in met:
 		list.sort_custom(func(one: Dictionary, two: Dictionary) -> bool: return one["depth"] < two["depth"])
 	return met
@@ -140,8 +146,11 @@ static func first_of(met: Array, high: Array, low: Array) -> Dictionary:
 	return {}
 
 
-func _faces_of(other: Node3D, shape: int) -> WallFaces:
-	var owner := (other as CollisionObject3D).shape_owner_get_owner((other as CollisionObject3D).shape_find_owner(shape)) as CollisionShape3D
+static func _shape_of(other: Node3D, shape: int) -> CollisionShape3D:
+	return (other as CollisionObject3D).shape_owner_get_owner((other as CollisionObject3D).shape_find_owner(shape)) as CollisionShape3D
+
+
+static func faces_of(owner: CollisionShape3D) -> WallFaces:
 	var solid := owner.shape as ConcavePolygonShape3D
 	if not solid.has_meta("faces"):
 		solid.set_meta("faces", WallFaces.new(solid.get_faces()))

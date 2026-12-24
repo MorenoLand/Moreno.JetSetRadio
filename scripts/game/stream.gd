@@ -158,6 +158,7 @@ func _feel(from: Vector3, balls: Array) -> void:
 	_looked += 1
 	if _looked >= LOOKS:
 		var hit := police._probe().ground(from, _at[_last], 3)
+		ParkedCar.feels(hit, ParkedCar.FIRE)
 		_wall = hit["position"] if not hit.is_empty() else Vector3.INF
 
 

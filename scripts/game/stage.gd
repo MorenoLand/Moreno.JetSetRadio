@@ -90,7 +90,9 @@ var _curtain := ColorRect.new()
 var _pause: Pause
 var _pause_from := PAUSE_AGAIN        # the tick from which the game can be paused again
 var _put_away: Array = []              # and is not drawn (FUN_00493AB0, FUN_004BC5C0)
-var _car_templates := {}           # vehicle type -> the mesh instance of the stage file that is copied per parked car
+const CARS := ["car", "wreck", "flat"]
+const TREES := ["prop", "car", "wreck", "flat"]
+var _car_templates := {}           # "car_<kind>", "wreck_<kind>" and "flat_<kind>" -> the tree of the stage file that is copied per parked car
 var _lamp_templates := {}              # vehicle type -> its two lamps, for those that flash them
 var _traffic_templates := {}       # vehicle type -> the mesh instance of the stage file that is copied per car
 var _traffic: Array = []           # driving vehicles: {node, route, frame, speed, end, box, now, was}
@@ -101,6 +103,7 @@ var _spots: Spots
 var _tagger: Tagger
 var _rivals_go := false
 var _police := Police.new()
+var _parked := ParkedCars.new()
 var _pits: Pits
 var _black := ColorRect.new()          # over the picture while a pit has the skater
 var _rivals := {}                  # slot -> the skater there that is not the player's
@@ -393,7 +396,7 @@ func _collect_stage(node: Node) -> void:
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
 		stack.append_array(n.get_children())
-		if n.get_parent() != null and str(n.get_parent().name).begins_with("prop_"):
+		if n.get_parent() != null and TREES.has(str(n.get_parent().name).get_slice("_", 0)):
 			pass
 		elif n is MeshInstance3D and str(n.name).begins_with("people_"):
 			var figure: Skeleton3D = n.get_parent()
@@ -408,9 +411,9 @@ func _collect_stage(node: Node) -> void:
 		elif n is MeshInstance3D and n.name == "train":
 			n.visible = false
 			_traffic_templates[TRAIN] = n
-		elif n is MeshInstance3D and str(n.name).begins_with("car_"):
+		elif n is Node3D and CARS.has(str(n.name).get_slice("_", 0)):
 			n.visible = false
-			_car_templates[int(str(n.name).substr(4))] = n
+			_car_templates[str(n.name)] = n
 		elif n is Node3D and str(n.name).begins_with("prop_"):
 			n.visible = false
 			_prop_templates[int(str(n.name).substr(5))] = n
@@ -1131,20 +1134,11 @@ func _placed() -> Dictionary:
 	return Assets.json("missions")["sets"][int(_mission.rules["set"])][int(data["places"])] if _mission else {}
 
 
-# The parked cars of the mission (FUN_0042A920): a model by kind, some kinds without one, and the hull of the kind. What a hit does to them
-# is not ported.
+# The parked cars of the mission (FUN_0042A920): a model by kind, some kinds without one, and the hull of the kind.
 func _load_cars() -> void:
-	var hulls: Array = Assets.json("props/stage" + str(data.get("stage_id", "1"))).get("cars", [])
-	var solids := {}
-	for place in _placed().get("cars", []):
-		var kind := int(place[0])
-		var car: Node3D = _car_templates[kind].duplicate() if _car_templates.has(kind) else Node3D.new()
-		car.visible = true
-		add_child(car)
-		car.transform = Transform3D(Basis(Quaternion(place[4], place[5], place[6], place[7])), Vector3(place[1], place[2], place[3]))
-		if not solids.has(kind):
-			solids[kind] = StageProps.solids_of(hulls[mini(kind, hulls.size() - 1)])
-		StageProps.stand(car, solids[kind], "car %d" % kind)
+	var stage := str(data.get("stage_id", "1"))
+	add_child(_parked)
+	_parked.setup(_car_templates, stage, Assets.json("props/stage" + stage).get("cars", []), _placed().get("cars", []), _police.voices)
 
 
 # Driving traffic (FUN_0042A2D0, FUN_00429C30): the vehicles the rules of the mission bring in with command 9, [what happens at the end of the
@@ -1544,6 +1538,7 @@ func _physics_process(delta: float) -> void:
 		if _skater.ending == 0:
 			_police.escape.tick(_skater.global_position, _sign, _camera)
 		_sign.tick(_skater.global_position, -_camera.global_basis.z)
+		_parked.tick(_skater.global_position, _skater.touched())
 	_crowd.tick(_props.on if _mission else [0], _skater, _camera)
 	if _arena and _end_view == null:
 		_arena.tick(false)

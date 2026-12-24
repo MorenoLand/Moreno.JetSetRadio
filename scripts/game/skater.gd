@@ -178,6 +178,7 @@ var _crash_motion := 0
 var _rail_side := false              # +0x1E0: which side of its heading the rail was when the skater came onto it
 var _shove := Vector3.ZERO           # +0x844: a push for one step, to the side and ahead
 var _crash_air := false              # thrown out of the air: it falls first
+var _under: Variant = null             # the solid the ray of the feet found
 var _balls := PackedVector3Array()   # +0x4A8, +0x4B4, +0x4C0: where the spheres of the body were a tick ago
 var _met: Array = [[], []]           # +0x4D8, +0x4DC: what the first two and the last of them met
 var blocker := ""                  # what the skater last ran into (shown with F1)
@@ -1056,6 +1057,14 @@ func _meet(block: int, at: Vector3, frame: Basis, radii: Array, mask: int) -> Ar
 	return _met
 
 
+## The solids the ray and the spheres of the body met in this tick.
+func touched() -> Array[Node]:
+	var all := probe.touched.duplicate()
+	if is_instance_valid(_under) and not all.has(_under):
+		all.append(_under)
+	return all
+
+
 func _press_out(met: Array, high: Array, low: Array, margin := 0.0) -> int:
 	# the push of what was met goes to the skater, its spheres and the top of its ray. Returns how many walls pushed
 	var way := Vector3(sin(heading), 0.0, cos(heading)) * (1.0 if speed >= 0.0 else -1.0)
@@ -1085,6 +1094,7 @@ func _ground_move(crashing: bool) -> void:
 	var hit := probe.ground(start + up, to + up)
 	if hit.is_empty() or not probe.typed:
 		hit = probe.ground(to + up, to + tilt * Vector3(0.0, _cf(block + 16), 0.0))
+	_under = hit.get("collider")
 	var narrow := _surface == NARROW_TYPE and probe.typed
 	var off := _off_narrow(to, way, up, tilt * Vector3(0.0, _cf(block + 16), 0.0)) if narrow else Vector3.ZERO
 	var frame := tilt * Basis(Vector3.UP, heading)
@@ -1570,6 +1580,7 @@ func _air_step() -> Dictionary:
 	var hit := probe.ground(_head, to + up, mask)
 	if hit.is_empty():
 		hit = probe.ground(to + up, to, mask)
+	_under = hit.get("collider")
 	_head = to + up
 	_meet(0x1B0, to, frame, [_cf(0x11C), _cf(0x11C), _cf(0x11C)], 3)
 	global_position = hit["position"] if not hit.is_empty() else to
