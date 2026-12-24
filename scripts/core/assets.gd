@@ -61,6 +61,9 @@ static func _brighten(node: Node, relative: String) -> void:
 			material.roughness = 0.0
 		if material and shows_both:
 			material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		if material and material.resource_name.begins_with("sheer"):
+			# water, windows and shadows are half clear; what is solid of them still hides what is behind
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
 		if material and material.resource_name == "add":
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD

@@ -20,7 +20,7 @@ func _init(camera: Camera3D, picture: Texture2D, holder: Node3D, ends: Array, fr
 
 
 func tick() -> void:
-	if not is_instance_valid(_holder) or not _holder.is_inside_tree():
+	if not is_instance_valid(_holder) or _holder.is_queued_for_deletion() or not _holder.is_inside_tree():
 		over = true
 		_streak.queue_free()
 		return

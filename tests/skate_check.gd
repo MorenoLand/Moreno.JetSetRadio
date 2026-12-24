@@ -199,6 +199,8 @@ func _mirrors() -> void:
 	_stage.set_physics_process(false)
 	mirror = _stage._trails._mirror
 	_expect("a mirror below the floor", [mirror.visible, snappedf(mirror.global_position.y + _stage._skater.global_position.y, 1.0), mirror.global_basis.determinant() < 0.0], [true, -645.0, true])
+	_stage._skater.global_position += Vector3(-9.0, 0.0, 10.0)
+	_stage._trails.tick()
 	var at: Vector3 = _stage._skater.global_position
 	for i in 4:
 		_stage._camera.look_at_from_position(at + Vector3(0.0, 9.0, 24.0).rotated(Vector3.UP, i * PI / 2.0), at + Vector3.UP * 2.0)

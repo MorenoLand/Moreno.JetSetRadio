@@ -54,6 +54,7 @@ class Pictures:
         self.root = root
         self._members = {}
         self._pictures = {}
+        self._sheer = {}
 
     def get(self, pack, member, index):
         key = (pack, member, index)
@@ -69,7 +70,21 @@ class Pictures:
             rgba = pvr.decode(pixel, fmt, w, h, data[pvrt + 16:end])
             alpha = any(rgba[i] != 255 for i in range(3, len(rgba), 4))
             self._pictures[key] = (pvr.png_bytes(w, h, rgba), alpha)
+            self._sheer[key] = sum(CLEAR < rgba[i] < 255 - CLEAR for i in range(3, len(rgba), 4)) > w * h * SHEER
         return self._pictures[key]
+
+    def sheer(self, pack, member, index):
+        """Whether much of a picture is neither solid nor empty, as water and shadows are."""
+        self.get(pack, member, index)
+        return self._sheer[(pack, member, index)]
+
+
+CLEAR, SHEER = 20, 0.1
+
+
+def _clear(p):
+    """0 for a strip that hides what is behind it, 1 for one its picture makes clear, 2 for one that is clear all over."""
+    return 0 if not p.alpha else 1 if (p.diffuse >> 24) == 255 else 2
 
 
 # flat facade cards of the far skyline that float in the air (every corner above 20 units): the PC release has none of them.
@@ -136,7 +151,8 @@ def _prims(builder, pictures, used, groups):
             mask = has_alpha
             used.add(bound)
         # cut-out cards (bicycles, leaves, grilles) are seen from both sides; the game does not cull them
-        mat = builder.material(image, (1.0, 1.0, 1.0, 1.0), double or mask, mask, blend, unlit=not any(lit))
+        sheer = blend == 1 and bound is not None and pictures.sheer(*bound)
+        mat = builder.material(image, (1.0, 1.0, 1.0, 1.0), double or mask, mask, blend == 2, unlit=not any(lit), name="sheer" if sheer else None)
         out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"], "normals": g["normals"] if any(lit) else None,
                     "indices": g["indices"], "joints": g.get("joints"), "material": mat})
     return out
@@ -168,7 +184,7 @@ def _add_figure(builder, prims_for, blob, objs, root, slots, name):
             continue
         bound = slots.get(pr.texture) if pr.texture >= 0 else None
         lit = not pr.ignore_light and all(n is not None for n in pr.normals)
-        g = groups.setdefault((bound[:3] if bound else None, pr.double_sided, pr.alpha and (pr.diffuse >> 24) < 255, lit),
+        g = groups.setdefault((bound[:3] if bound else None, pr.double_sided, _clear(pr), lit),
                               {"positions": [], "uvs": [], "colors": [], "normals": [], "indices": [], "joints": []})
         base = len(g["positions"])
         g["positions"] += [ninja.transform_point(worlds[owner], pos) for pos, owner in zip(pr.positions, pr.owners)]
@@ -224,7 +240,7 @@ def _add_tree(builder, prims_for, blob, objs, root, slots, name, top=None):
         if pr.volume:
             continue
         bound = slots.get(pr.texture) if pr.texture >= 0 else None
-        key = (bound[:3] if bound else None, pr.double_sided, pr.alpha and (pr.diffuse >> 24) < 255)
+        key = (bound[:3] if bound else None, pr.double_sided, _clear(pr))
         for k in range(0, len(pr.indices), 3):
             tri = pr.indices[k:k + 3]
             part = pr.owners[tri[0]]
@@ -381,7 +397,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
                 bound = slots.get(p.texture) if p.texture >= 0 else None
                 if p.texture >= 0 and bound is None:
                     unbound += len(p.indices) // 3
-                translucent = p.alpha and (p.diffuse >> 24) < 255
+                translucent = _clear(p)
                 key = (bound[:3] if bound else None, p.double_sided, translucent)
                 g = groups.setdefault(key, {"positions": [], "uvs": [], "colors": [], "indices": []})
                 base = len(g["positions"])
@@ -516,7 +532,7 @@ def export_gallery(bindings, pictures, out_dir, file_name, blob, models_of, item
             if not pr.indices or pr.volume:
                 continue
             bound = slots.get(pr.texture) if pr.texture >= 0 else None
-            key = (bound[:3] if bound else None, pr.double_sided, False)
+            key = (bound[:3] if bound else None, pr.double_sided, min(_clear(pr), 1))
             g = groups.setdefault(key, {"positions": [], "uvs": [], "colors": [], "indices": []})
             base = len(g["positions"])
             for pos, uv, col, owner in zip(pr.positions, pr.uvs, pr.colors, pr.owners):
@@ -532,7 +548,7 @@ def export_gallery(bindings, pictures, out_dir, file_name, blob, models_of, item
             image = builder.image(bound, png)
             mask = has_alpha
         out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"], "indices": g["indices"],
-                    "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, blend)})
+                    "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, name="sheer" if blend and bound and pictures.sheer(*bound) else None)})
     builder.add_mesh("stage", out)
     os.makedirs(os.path.join(out_dir, "models"), exist_ok=True)
     path = os.path.join(out_dir, "models", file_name)
