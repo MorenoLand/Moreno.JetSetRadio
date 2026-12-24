@@ -111,7 +111,10 @@ var _ground_ticks := 0                 # +0xF8
 var seen := false                      # the camera that follows has run once: until then its angle reads 0 (FUN_004D1060)
 var waiting := true                      # FUN_004CD550: a skater waits for the camera, and a tick to begin
 var model: Node3D
-var speed := 0.0
+var speed := 0.0:
+	set(to):
+		speed = _single(to / TICK) * TICK
+var _limit := -1.0                  # +0xE0: how fast a skater can go who touches a wall, -1 without one
 var flat := Vector3.ZERO           # horizontal velocity, follows heading * speed with some slip
 var heading := 0.0
 var lean := 0.0
@@ -137,9 +140,15 @@ var _surface := -1                  # +0x178: the type of the surface under the 
 var _steep := 0                     # +0x184: how far the ground leans, whatever way the skater looks
 var _downhill := 0.0                # +0x188: the way the ground under the feet goes down
 var wall_ahead := false             # +0x5B4: a wall met nearly face on
-var vy := 0.0                       # +0xE4: vertical speed, units a tick
-var _rise := 0.0                    # +0xE8
-var _fall := 0.0                    # +0xEC
+var vy := 0.0:                      # +0xE4: vertical speed, units a tick
+	set(to):
+		vy = _single(to)
+var _rise := 0.0:                   # +0xE8
+	set(to):
+		_rise = _single(to)
+var _fall := 0.0:                   # +0xEC
+	set(to):
+		_fall = _single(to)
 var _phase := 0                     # +0x204: 0 rising, 1 falling off an edge, 2 falling, 3 and 4 falling far
 var _phase_ticks := 0               # +0xF0
 var _jump_held := false             # +0xF4
@@ -408,6 +417,11 @@ func _load_physics() -> void:
 
 
 # ---- the parameter blocks: floats and integers of the same dwords (tools/physics.py)
+
+static func _single(value: float) -> float:
+	# the original keeps its numbers in 32 bits, and a height that is just reached or not depends on it
+	return Vector2(value, 0.0).x
+
 
 func _cf(offset: int) -> float:
 	# a float of the character's block (the block at *(player + 0x8C))
@@ -739,12 +753,7 @@ func _start_grind(hit: Dictionary) -> void:
 	_launch = 0
 	_floor_moves(hit)
 	_drop_drift()
-	if _slide != Vector3.ZERO:
-		# FUN_004D5A90: on a rail the slide goes into the speed
-		var way := tilt * Vector3(sin(heading), 0.0, cos(heading))
-		var both := way * (speed / TICK) + _slide
-		speed = clampf(both.length() * (1.0 if both.dot(way) >= 0.0 else -1.0), -_cf(0x68), _cf(0x68)) * TICK
-		_slide = Vector3.ZERO
+	_take_slide()
 	peak = (hit["position"] as Vector3).y
 	_set_ground(hit["normal"], _hit_type(hit))
 	_surface = _hit_type(hit)
@@ -927,6 +936,7 @@ func reset_motion() -> void:
 	slope = 0
 	_surface = -1
 	wall_ahead = false
+	_limit = -1.0
 	_braking = false
 	_brake_hold = false
 	_revert_latch = false
@@ -1156,14 +1166,26 @@ func _off_narrow(at: Vector3, way: Basis, up: Vector3, down: Vector3) -> Vector3
 	return ways[0]
 
 
+func _take_slide() -> void:
+	# FUN_004D5A90: on a rail or at a wall the slide goes into the speed
+	if _slide != Vector3.ZERO:
+		var way := tilt * Vector3(sin(heading), 0.0, cos(heading))
+		var both := way * (speed / TICK) + _slide
+		speed = clampf(both.length() * (1.0 if both.dot(way) >= 0.0 else -1.0), -_cf(0x68), _cf(0x68)) * TICK
+		_slide = Vector3.ZERO
+
+
 func _wall_reaction(met: Array, moved: Vector3) -> void:
 	# FUN_004D8390: what a wall does to the skater. Touching one nearly side on turns the skater along it; only a
 	# fast skater (over 2.3148 a tick) bounces off or goes down
 	wall_ahead = false
+	_limit = -1.0
 	var touch := WorldProbe.first_of(met, GROUND_WALLS, LOW_WALLS)
 	if touch.is_empty():
 		blocker = ""
 		return
+	_limit = _sf(0xA4)
+	_take_slide()
 	_wall_met = int(touch["type"])
 	var n: Vector3 = touch["normal"]
 	blocker = "wall %s" % str(n.snapped(Vector3.ONE * 0.01))
@@ -1174,7 +1196,7 @@ func _wall_reaction(met: Array, moved: Vector3) -> void:
 	if (absi(side) < _si(0xA8) and (count == 1 or not wall_ahead)) or STAIR_TYPES.has(_surface):
 		heading = along
 	elif pace <= _sf(0xA4):
-		pass
+		_limit = _sf(0xB8)
 	elif absi(side) < _si(0xAC):
 		heading = along
 		_bump((97 if side > 0 else 96) if speed >= 0.0 else (96 if side < 1 else 97))
@@ -1847,6 +1869,8 @@ func _move_tick(grounded: bool) -> void:
 				_idle_count = 0
 			else:
 				_brake_tick()
+	if _limit > 0.0:
+		speed = clampf(speed, -_limit * TICK, _limit * TICK)
 	if STAIR_TYPES.has(_surface):
 		# the end of FUN_004EDFF0: on stairs the speed is held to 0.926 a tick (the shared block +0x68, +0x6C)
 		speed = clampf(speed, -_sf(0x6C) * TICK, _sf(0x68) * TICK)
