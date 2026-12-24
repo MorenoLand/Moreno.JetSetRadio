@@ -4,7 +4,7 @@ extends RefCounted
 # tables in assets/gestures.json): the skater is put on the first standing point of the spot, faces the wall, and has to
 # perform the gestures of the step with the stick; a step done moves him to the next point; after a missed gesture he tries
 # the same point again, with the first gestures of the chain. A small spot is sprayed in passing. The stick angle is the game's: 0 up, 65536 a turn, growing towards the left, kept in
-# the top byte; the length is a byte over 255. Not ported: the camera of the tagging.
+# the top byte; the length is a byte over 255.
 const SMALL_SCORE := 500
 const BACK_SCORE := 300
 const FAST_SCORE := 50                 # the first gesture of a point thrown from a stick at rest (+0x37C)
@@ -253,9 +253,16 @@ func _gesture_done(count: int) -> void:
 
 
 ## The skater turns away from the spot (FUN_004E3D30).
-func leave() -> void:
+func leave(counts := true) -> void:
+	var sp: Dictionary = _spots.list[tag["spot"]] if counts and not tag.is_empty() else {}
 	tag = {}
 	view.leave()
+	if not sp.is_empty() and int(sp["next"]) >= (sp["data"]["points"] as Array).size():
+		_spots.finish(sp)
+		Graffiti.used(sp["size"])
+		finished.emit()
+		if _skater.goals:
+			_skater.goals.done(Goals.TAG, _skater.global_position)
 
 
 func tick() -> void:
@@ -263,6 +270,16 @@ func tick() -> void:
 	_skater.velocity = Vector3.ZERO
 	_skater.flat = Vector3.ZERO
 	_skater.speed = 0.0
+	_skater._held_tick()
+	# a hit or somebody holding on ends it
+	var hit := _skater.feels()
+	if hit or _skater.holders > 0:
+		leave()
+	if not _skater._struck() and hit:
+		_skater.motion_goal = 1            # FUN_004ED990
+		_skater._skid_latch = false
+	if tag.is_empty():
+		return
 	if _skater.pad.spray_pressed():
 		leave()
 		return
@@ -316,11 +333,6 @@ func tick() -> void:
 func _next_step(sp: Dictionary) -> void:
 	# FUN_004E4440 case 0: the spot is done, there is no can for the next point, or the skater goes to it
 	if int(sp["next"]) >= (sp["data"]["points"] as Array).size():
-		_spots.finish(sp)
-		Graffiti.used(sp["size"])
-		finished.emit()
-		if _skater.goals:
-			_skater.goals.done(Goals.TAG, _skater.global_position)
 		leave()
 	elif cans < 1:
 		heard.emit(Sound.TAG_EMPTY)

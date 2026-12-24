@@ -276,8 +276,6 @@ func tick(view: float) -> void:
 	moved_on = _move_on
 	if mode != MODE_GROUND:
 		_ground_ticks = 0
-	if _tired > 0:
-		_tired -= 1
 	_held_tick()
 	_angle_hist.push_front(stick_target)
 	_mag_hist.push_front(_stick_mag)
@@ -2104,6 +2102,20 @@ func _shake_tick(press: bool) -> void:
 		_idle_count = 0
 
 
+## Whether something that has touched the skater since the last tick counts (FUN_004D6280).
+func feels() -> bool:
+	return safe <= 0 and ending == 0 and (shot or gassed or shocked or not struck.is_empty() and (int(struck.get("code", 0)) != 10 or _bumped <= 0))
+
+
+## Another skater has run into one that plays a recording (FUN_004DC240, FUN_004DC2F0): a motion is laid over the others, by the part.
+func pushed(part: int) -> void:
+	if safe > 0 or ending != 0 or waiting or not mode in [MODE_GROUND, MODE_AIR]:
+		return
+	safe = _si(0x0)
+	var motion := (92 if _flies() else 95) + part - 1
+	anim.overlay(int(anim.definition(motion)["anim"]), anim.frames_of(motion))
+
+
 func _struck() -> bool:
 	# FUN_004D6280 and the table of the state it finds the skater in: whether that is the end of the tick
 	var got := struck
@@ -2259,6 +2271,7 @@ func _hit_motion(part: int, way: int, fast: bool, hard: bool, light := false) ->
 
 func _held_tick() -> void:
 	# FUN_004CE390: whoever is held loses health every so often, and is safe for a time after every loss
+	_tired = maxi(_tired - 1, 0)
 	_bumped = maxi(_bumped - 1, 0)
 	if safe > 0:
 		safe -= 1

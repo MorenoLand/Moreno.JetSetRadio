@@ -20,8 +20,11 @@ var skater := Skater.new()
 var _trails: SkateEffects
 var tagger: Tagger
 var result := 0
+var balls: Array = []                  # the spheres it is touched with, as those of the player (Police)
+var touched := 0                       # the part another skater has run into since the last tick
 var race: bool
 var _camera: ChaseCamera
+var _hull: Array
 var _parts: Array
 var _part := 0
 var _goes := false
@@ -36,6 +39,7 @@ func setup(parts: Array, type: int, slot: int, spots: Spots, player: Skater, sig
 	race = type in RACES
 	var id := int(parts[0][0]["scene"])
 	var figure: Dictionary = Assets.json("skaters")["skaters"][id]
+	_hull = figure["hull"]
 	skater.silent = true
 	add_child(skater)
 	skater.setup(id, Assets.model(str(figure["file"])), player.probe.typed)
@@ -90,6 +94,9 @@ func tick(player: Vector3, go := false) -> void:
 		skater.motion_goal = MOTION_TAGGED
 		skater.speed = 0.0
 		skater.flat = Vector3.ZERO
+	if touched > 0 and tagger.tag.is_empty():
+		skater.pushed(touched)
+	touched = 0
 	if tagger.tag.is_empty():
 		skater.tick(_camera.yaw)
 		if race:
@@ -124,6 +131,11 @@ func _steer(player: Vector3, go: bool) -> void:
 			result = GONE
 		else:
 			_enter(0 if flags & LOOPS else _part + 1)
+
+
+## The spheres go where the bones are.
+func follow() -> void:
+	Police.follow(balls, skater.anim.balls(_hull), _hull)
 
 
 ## Whether the player stands behind it, close enough for its back (FUN_004A6B50 on the volume that goes with the figure).

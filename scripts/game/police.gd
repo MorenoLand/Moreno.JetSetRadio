@@ -4,6 +4,7 @@ extends Node3D
 const LOOKS := 4                       # the boxes of where the player is are looked up every fourth tick (FUN_00435260)
 const PLACES := 3
 const OBJECTS := 19                    # the number of a part of the player is this less its object
+const SCAN := [8, 9, 10, 11, 18, 19, 3, 7, 14, 17, 0, 4, 1, 5, 2, 6, 12, 15, 13, 16]      # 0x8FFBF0: the parts of another skater, first come first
 const PART_KINDS := [2, 2, 2, 1, 3, 3, 3, 1, 1, 1, 1, 1, 2, 2, 1, 3, 3, 1, 1, 1]     # 0x8FFC78: body 1, arms and legs 2 and 3
 const EDGE := 1.1                      # how much wider than the picture what may be seen is (FUN_00509390)
 const CLOSE := 100.0
@@ -40,6 +41,7 @@ var officers: Array = []               # everybody who can touch the player: Off
 var zones: Zones
 var box := -1                          # the one the player is in (0x90A304)
 var balls: Array = []                  # {object, radius, now, was}
+var rivals: Array = []                 # the other skaters
 var _player: Skater
 var _camera: Camera3D
 var _lights: Array[TailLight] = []
@@ -178,7 +180,7 @@ func tick(district: int) -> void:
 				zones = graph
 				break
 	box = zones.box_of(here) if zones else -1
-	if squads.is_empty() and posts.is_empty() and cars.is_empty() and air.is_empty() and charges.is_empty() and _missiles.is_empty() and _waves.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty() and _pieces.is_empty() and _rounds.is_empty() \
+	if rivals.is_empty() and squads.is_empty() and posts.is_empty() and cars.is_empty() and air.is_empty() and charges.is_empty() and _missiles.is_empty() and _waves.is_empty() and _shells.is_empty() and _blasts.is_empty() and _sparks.is_empty() and _pieces.is_empty() and _rounds.is_empty() \
 			and not driving.any(func(v: Vehicle) -> bool: return v.near(here)):
 		voices.tick()
 		return
@@ -187,12 +189,7 @@ func tick(district: int) -> void:
 		trail.fill(_chest())
 	_trail_at = (_trail_at + 1) % TRAIL
 	trail[_trail_at] = _chest()
-	var now := _player.anim.balls(_hull)
-	for i in now.size():
-		if balls.size() <= i:
-			balls.append({"object": int(_hull[i][0]), "radius": float(now[i][1]), "now": now[i][0]})
-		balls[i]["was"] = balls[i]["now"]
-		balls[i]["now"] = now[i][0]
+	follow(balls, _player.anim.balls(_hull), _hull)
 	for squad in squads.duplicate():
 		squad.balls = balls
 		squad.tick()
@@ -265,12 +262,56 @@ func tick(district: int) -> void:
 			spark.queue_free()
 	_crash()
 	_strike()
+	_meet_rivals()
 	_forced = _forced.filter(func(s: Variant) -> bool: return is_instance_valid(s) and not s.gone)
 	for event in _groups:
 		# FUN_00508410: nobody of it is left
 		if not _groups[event].is_empty() and _groups[event].all(func(s: Variant) -> bool: return not is_instance_valid(s) or s.gone):
 			_signs[event] |= DONE
 	voices.tick()
+
+
+static func follow(kept: Array, now: Array, hull: Array) -> void:
+	for i in now.size():
+		if kept.size() <= i:
+			kept.append({"object": int(hull[i][0]), "radius": float(now[i][1]), "now": now[i][0]})
+		kept[i]["was"] = kept[i]["now"]
+		kept[i]["now"] = now[i][0]
+
+
+func _meet_rivals() -> void:
+	# FUN_004D6280: a skater that plays a recording is only pushed, the player is hit as by an enemy, and that goes before all the others
+	for rival: Rival in rivals:
+		rival.follow()
+	for rival: Rival in rivals:
+		var others := balls.duplicate()
+		for other: Rival in rivals:
+			others.append_array(other.balls if other != rival else [])
+		rival.touched = int(_contact(rival.balls, others).get("part", 0))
+	var theirs := []
+	for rival: Rival in rivals:
+		theirs.append_array(rival.balls)
+	var hit := _contact(balls, theirs)
+	_player.struck = hit if not hit.is_empty() else _player.struck
+
+
+static func _contact(mine: Array, others: Array) -> Dictionary:
+	for part: int in SCAN:
+		var hit := {}
+		var parts := []
+		for other: Dictionary in others.filter(func(ball: Dictionary) -> bool: return OBJECTS - int(ball["object"]) == part):
+			for ball: Dictionary in mine:
+				if (other["now"] as Vector3).distance_to(ball["now"]) >= float(other["radius"]) + float(ball["radius"]):
+					continue
+				var moved: Vector3 = other["now"] - other["was"]
+				parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
+				if hit.is_empty():
+					hit = {"own": ball["now"], "own_was": ball["was"], "was": other["was"], "moved": moved}
+				hit["pace"] = maxf(moved.length(), float(hit.get("pace", 0.0)))
+		if not hit.is_empty():
+			hit["part"] = parts[0] if parts.count(parts[0]) == parts.size() else 1
+			return hit
+	return {}
 
 
 func _crash() -> void:

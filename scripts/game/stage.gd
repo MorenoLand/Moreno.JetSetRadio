@@ -794,6 +794,7 @@ func _bring_rival(slot: int, recording: int) -> void:
 	rival.won.connect(_mission.finish.bind(false))
 	_rivals[slot] = rival
 	_tagger.rivals = _rivals.values()
+	_police.rivals = _tagger.rivals
 
 
 func _update_rivals() -> void:
@@ -808,6 +809,7 @@ func _update_rivals() -> void:
 		if rival.result == Rival.GONE:
 			_rivals.erase(slot)
 			_tagger.rivals = _rivals.values()
+			_police.rivals = _tagger.rivals
 			rival.queue_free()
 
 
@@ -904,7 +906,7 @@ func _mission_ended(won: bool) -> void:
 func _begin_end() -> void:
 	# FUN_004D36A0: a won mission ends in the pose of the skater at a place of the district; FUN_004E3790: a lost one where the
 	# skater stands. Each has the camera motion of the character
-	_tagger.leave()
+	_tagger.leave(false)
 	if _skater.ending > 0:
 		var places: Array = _mission.rules["ends"]
 		var place: Array = places[clampi(_props.district(), 0, places.size() - 1)]
