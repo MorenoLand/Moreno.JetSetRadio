@@ -95,6 +95,7 @@ HUD_SHEET = {"board_0": (0x110, 0x114), "board_1": (0x120, 0x11C), "board_2": (0
              "board_5": (0x138, 0x13C), "band": (0x158, 0x15C), "volume": (0x164, 0x168), **{"map_%02x" % slot: (slot,) for slot in range(0x08, 0x48, 4)},
              "me": (0x00,), "other": (0x04,), "rival_0": (0x194, 0x198), "rival_1": (0x19C, 0x1A0), "rival_2": (0x1A4, 0x1A8), "enemy": (0x188, 0x18C),
              "captain": (0x180, 0x184), "helicopter": (0x1AC, 0x1B0), "spot": (0x190,)}
+LESSON_BASE, LESSON_SHEET, LESSON_PART = 0x8C9F0000, {"lesson": (0x08, 0x18)}, 0x8FF728      # the sheet of the lessons: only the third part is drawn (FUN_004CAE10)
 SHEETS, SHEET_PARTS = 0x8FE51C, {3: "board", 4: "band", 2: "volume"}       # by stage: the parts of the sheet, those of other kinds are not drawn (FUN_004CA020)
 MAPS, MAP_COUNTS = 0x8FF054, (5, 5, 6, 1, 1, 1)                            # by stage: the maps of its districts and of all of it
 
@@ -302,18 +303,21 @@ def map_sheets(exe):
                 pieces.append("map_%02x" % (image.i32(piece)[0] & 0xFFF))
                 piece += 4
             maps[-1].append(list(image.f32(at, 4)) + [pieces])
-    return {"boards": boards, "maps": maps}
+    return {"boards": boards, "maps": maps, "lesson": [["lesson"] + list(image.f32(LESSON_PART, 4))]}
 
 
 def export_hud(game, exe, bindings, pictures, out_dir):
     sc = scene.Scene(game, bindings, pictures, "E_GAME.AFS", 0, HUD_BASE, scene.LANGUAGE)
     header = [h for h, s in bindings.slots.items() if any(c[0] == "GAME.AFS" for cs in s.values() for c in cs)]
     sheets = sheet_files(sc, header[0], "game", out_dir) if header else {}
-    def solids(table, file):
+    own = header[0] if header else ""
+    other = scene.Scene(game, bindings, pictures, "E_TUTORIAL.AFS", 0, LESSON_BASE, scene.LANGUAGE)
+    lessons = [h for h, s in bindings.slots.items() if any(c[0] == "TUTORIAL.AFS" for cs in s.values() for c in cs)]
+    def solids(table, file, sc=sc, header=own):
         together, frames = glb.Builder(), {}
         for name, (tree, *motions) in table.items():
             builder = together if file else glb.Builder()
-            order = sc.add_tree(builder, sc.head(tree), sc.bindings.choose(header[0], ""), name)
+            order = sc.add_tree(builder, sc.head(tree), sc.bindings.choose(header, ""), name)
             found = [motion.read_keyed(sc.blob, sc.head(m), len(order)) or motion.read(sc.blob, sc.head(m), len(order)) for m in motions]
             for n, mot in enumerate(found):
                 sc.animate(builder, "%s_%d" % (name, n), order, mot)
@@ -324,7 +328,7 @@ def export_hud(game, exe, bindings, pictures, out_dir):
             together.save(os.path.join(out_dir, "models", file))
         return frames
     os.makedirs(os.path.join(out_dir, "models", "sheet"), exist_ok=True)
-    titles, sheet = solids(HUD_TITLES, "titles.glb"), solids(HUD_SHEET, "")
+    titles, sheet = solids(HUD_TITLES, "titles.glb"), {**solids(HUD_SHEET, ""), **solids(LESSON_SHEET, "", other, lessons[0] if lessons else "")}
     texts = sc.head(HUD_TEXTS) - HUD_BASE
     texts = [bytes(sc.data[p - HUD_BASE:p - HUD_BASE + 80]).split(b"\0")[0].decode("latin1") for p in struct.unpack_from(">13I", sc.data, texts)]
     return {"sprites": [sprite_json(s, sheets) for s in sc.sprites()], "sheets": sheets, "texts": texts, "titles": titles, "sheet": sheet, **map_sheets(exe),

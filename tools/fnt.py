@@ -9,14 +9,15 @@ A font file is little endian:
     f32 f32  two more metrics (2.0 in every font seen)
     f32      baseline
     u32 u32  size of the picture in pixels
-    u32      number of table entries plus one
-    u16[]    character code (UTF-16) -> glyph number + 1, 0 = no glyph
-    glyph[]  12 bytes each: i16 x offset, u16 advance, u16 left, top, right, bottom (rectangle in the picture)
+    u16      highest character code
+    u16[]    character code (UTF-16) -> glyph number, 0 = the glyph for what the font does not have
+    u16      number of glyphs
+    glyph[]  12 bytes each: u16 left, top, right, bottom (rectangle in the picture), i16 x offset, i16 advance
     u16[]    the picture, two bytes a pixel: luminance, alpha (white letters with a black edge)
 
 Output: <out>/fonts/<name>.png (white letters with the alpha of the picture, tint it to colour the letters, the
 dark edge stays) and <out>/fonts/<name>.json with the line height and `glyphs`, a map of character code to
-[x offset, advance, left, top, right, bottom].
+[x offset, advance, left, top, right, bottom]; the next letter begins the offset and the advance further (FUN_0058E050).
 """
 import json
 import os
@@ -45,19 +46,18 @@ def read(data):
     if data[:4] != b"FNT1":
         return None
     line, _, _, base = struct.unpack_from("<4f", data, 4)
-    w, h, entries = struct.unpack_from("<3I", data, 20)
-    count = entries - 1
-    table = struct.unpack_from("<%dH" % count, data, 32)
-    glyphs_at = 32 + 2 * count
+    w, h, highest = struct.unpack_from("<2IH", data, 20)
+    table = struct.unpack_from("<%dH" % (highest + 1), data, 30)
+    n = struct.unpack_from("<H", data, 32 + 2 * highest)[0]
+    glyphs_at = 34 + 2 * highest
     picture_at = len(data) - w * h * 2
     if picture_at < glyphs_at or w * h > 4096 * 4096:
         return None
-    n = (picture_at - glyphs_at) // 12
     glyphs = {}
     for code, v in enumerate(table):
-        if v == 0 or v - 1 >= n:
+        if v == 0 or v >= n:
             continue
-        xo, adv, x0, y0, x1, y1 = struct.unpack_from("<hHHHHH", data, glyphs_at + 12 * (v - 1))
+        x0, y0, x1, y1, xo, adv = struct.unpack_from("<4H2h", data, glyphs_at + 12 * v)
         if x1 > w or y1 > h or x1 <= x0 and y1 <= y0:
             continue
         glyphs[code] = [xo, adv, x0, y0, x1, y1]

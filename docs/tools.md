@@ -143,6 +143,16 @@ every motion, the parts it moves, the numbers a squad goes by, its formations fo
 python tools/enemies.py [--game DIR] [--exe DIR] [--out DIR]
 ```
 
+## events.py
+
+Writes the scenes the missions play inside the stages (`EVENT.AFS`, 25 of them): `assets/events.json` has the commands of each in three
+lists (loading, scene, end) with the ways its figures and models take, the camera motions and the motions of the skater, and
+`assets/models/events/` the figures and models with the motions a scene gives them. Needs `assets/missions.json`.
+
+```
+python tools/events.py [--game DIR] [--exe DIR] [--out DIR]
+```
+
 ## pits.py
 
 Writes `assets/pits.json`: the boxes in which a falling skater is lost, by stage and district, and the place where it comes back. The
@@ -216,7 +226,7 @@ python tools/items.py
 ## sosb.py
 
 Decodes the one-shot sound banks of `E_SND_SE.AFS` (`SND_SE.AFS` with `--archive`). `--export` writes the common bank and the banks of
-the characters as WAV files to `assets/audio/sfx/` and lists them in `assets/audio/sfx.json`; without it a bank is listed on the
+the characters, the stages and the enemies as WAV files to `assets/audio/sfx/` and lists them in `assets/audio/sfx.json`; without it a bank is listed on the
 console and written with `--out`.
 
 ```

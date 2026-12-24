@@ -111,6 +111,7 @@ func _register_input() -> void:
 	var keys := {
 		"confirm": [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE],
 		"back": [KEY_ESCAPE, KEY_BACKSPACE],
+		"pause": [KEY_ESCAPE, KEY_P],
 		"left": [KEY_LEFT, KEY_A],
 		"right": [KEY_RIGHT, KEY_D],
 		"up": [KEY_UP, KEY_W],
@@ -127,6 +128,7 @@ func _register_input() -> void:
 	var buttons := {
 		"confirm": [JOY_BUTTON_A, JOY_BUTTON_START],
 		"back": [JOY_BUTTON_B],
+		"pause": [JOY_BUTTON_START],
 		"left": [JOY_BUTTON_DPAD_LEFT],
 		"right": [JOY_BUTTON_DPAD_RIGHT],
 		"up": [JOY_BUTTON_DPAD_UP],

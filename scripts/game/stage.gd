@@ -55,6 +55,15 @@ var _can_label: Label
 var _hud_view: Hud
 var _sign := WaySign.new()
 var _closing: Closing                  # the picture of a way out he went through; everything else waits
+var _scene: EventScene                 # a scene of the mission, for which everything else waits too, and the one that is due
+var _scene_due := -1
+const UNPAUSED := 6                    # the type of the missions that do not stop
+const PAUSE_AGAIN := 15
+const BRIEFED := [1, 2, 5, 8]          # and of those that begin with the sheet
+const CLEARS := 0.04                   # of the black at the start in a tick
+var _curtain := ColorRect.new()
+var _pause: Pause
+var _pause_from := PAUSE_AGAIN        # the tick from which the game can be paused again
 var _put_away: Array = []              # and is not drawn (FUN_00493AB0, FUN_004BC5C0)
 var _car_templates := {}           # vehicle type -> the mesh instance of the stage file that is copied per parked car
 var _traffic_templates := {}       # vehicle type -> the mesh instance of the stage file that is copied per car
@@ -169,11 +178,16 @@ func _ready() -> void:
 	_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_black)
 	layer.add_child(_hud_view)
+	_curtain.color = Color.BLACK
+	_curtain.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_curtain)
 	if _background:
 		layer.visible = false
 		set_process_unhandled_input(false)
 	_load_demo()
 	_load_mission()
+	_curtain.visible = _mission != null and _demo.is_empty()
 	_load_cars()
 	_load_cans()
 	_load_points()
@@ -192,6 +206,8 @@ func _ready() -> void:
 		_mission.begin(_skater.global_position)
 		if _demo.is_empty() and int(_mission.rules["intro"]) >= 0 and _argument("--spawn=") == "" and _close_up == 0.0:
 			_follow_path(CAMERA_BEGINS + int(_mission.rules["intro"]))
+		if _demo.is_empty() and data.get("brief", false) and int(_mission.rules["type"]) in BRIEFED:
+			_lay_down(true)
 
 
 func _add_bank_sounds() -> void:
@@ -636,6 +652,8 @@ func _mission_event(kind: int, values: Array, number: int) -> void:
 		_crowd.drop(int(values[0]))
 	elif kind == Mission.CLOSING:
 		_close(int(values[0]))
+	elif kind == Mission.SCENE:
+		_scene_due = int(values[0]) if Assets.json("events").has(str(int(values[0]))) else -1
 	elif kind == Mission.NO_TRAFFIC:
 		for car in _traffic:
 			(car["node"] as Node3D).queue_free()
@@ -684,13 +702,67 @@ func _close(number: int) -> void:
 	_closing = Closing.new()
 	add_child(_closing)
 	_closing.setup(Assets.json("enemies")[str(way.kind)], shots[number][way.exit], way.count)
+	_clear_away(_closing.bars)
+
+
+func _begin_scene() -> void:
+	# FUN_004252A0
+	_scene = EventScene.new()
+	_scene.character = int(data.get("character", 0))
+	_scene.stage = str(data.get("stage_id", "1"))
+	add_child(_scene)
+	_scene.setup(Assets.json("events")[str(_scene_due)], _camera)
+	_scene_due = -1
+	_clear_away(_scene.bars)
+
+
+func _clear_away(bars: Array[ColorRect]) -> void:
 	_put_away = ([_hud_view, _sign, _skater, _police, _crowd, _spots] + _cans.map(func(can: Dictionary) -> Node: return can["node"]) \
 			+ _traffic.map(func(car: Dictionary) -> Node: return car["node"])).filter(func(n: Variant) -> bool: return is_instance_valid(n) and n.visible)
 	for n in _put_away:
 		n.visible = false
-	for bar in _closing.bars:
+	for bar in bars:
 		_hud_view.get_parent().add_child(bar)
 		_hud_view.get_parent().move_child(bar, 0)
+
+
+func _halt() -> void:
+	# state 3 of FUN_004C18F0
+	if _background or _pause or _closing or _scene or not _started or _ticks < _pause_from or _skater.ending != 0 or int(_mission.rules["type"]) == UNPAUSED or not _path.is_empty():
+		return
+	Sound.sfx(Sound.CONFIRM)
+	_lay_down(false)
+
+
+func _lay_down(first: bool) -> void:
+	# FUN_004CC140
+	var marks: Array = [["me", _skater.global_position, Skater.angle_bams(_skater.heading) + 32768, true]]
+	for rival: Rival in _rivals.values():
+		if rival.result != Rival.TAGGED:
+			marks.append([Pause.RIVALS.get(rival.skater.character, "other"), rival.skater.global_position, Skater.angle_bams(rival.skater.heading) + 32768, true])
+	marks.append_array(_police.on_map().map(func(who: Array) -> Array: return who + [0, false]))
+	var due := _spots.list.filter(func(sp: Dictionary) -> bool: return sp["counts"] and not sp["tagged"])
+	marks.append_array(due.map(func(sp: Dictionary) -> Array: return ["spot", Vector3(sp["data"]["pos"][0], sp["data"]["pos"][1], sp["data"]["pos"][2]), 0, false, int(sp["data"]["district"])]))
+	_pause = Pause.new()
+	_pause.setup(_mission.rules, _props.district(), due.size(), marks, first)
+	_pause.resumed.connect(_go_ahead)
+	_pause.left.connect(_quit_mission)
+	_hud_view.visible = false
+	layer.add_child(_pause)
+	get_tree().paused = true
+
+
+func _go_ahead() -> void:
+	get_tree().paused = false
+	_pause.queue_free()
+	_pause = null
+	_pause_from = _ticks + PAUSE_AGAIN
+	_hud_view.visible = true
+
+
+func _quit_mission() -> void:
+	get_tree().paused = false
+	finished.emit("garage" if int(_mission.rules["chapter"]) != 0 else "title", {"character": data.get("character", 0)})
 
 
 func _mission_ended(won: bool) -> void:
@@ -1155,6 +1227,7 @@ func _physics_process(delta: float) -> void:
 	if not _started:
 		return
 	_ticks += 1
+	_curtain.color.a = maxf(_curtain.color.a - CLEARS, 0.0)
 	for entry in _scripted:
 		if entry["tick"] == _ticks:
 			Input.action_press(entry["action"])
@@ -1166,10 +1239,19 @@ func _physics_process(delta: float) -> void:
 			sky.global_position = _camera.global_position
 		if _closing.done:
 			_closing.finish()
-			for n in _put_away:
-				if is_instance_valid(n):
-					n.visible = true
+			_bring_back()
 			_closing = null
+		return
+	if _scene_due >= 0 and _curtain.color.a <= 0.0 and _black.color.a <= 0.0:
+		_begin_scene()
+	if _scene:
+		_scene.tick()
+		for sky in _sky:
+			sky.global_position = _camera.global_position
+		if _scene.done:
+			_scene.finish()
+			_bring_back()
+			_scene = null
 		return
 	if not _demo.is_empty():
 		_demo_step()
@@ -1230,6 +1312,12 @@ func _physics_process(delta: float) -> void:
 		_hud.text = "%s   speed %.2f   motion %d   cans %d   at %s\n blocked by: %s\n sound test (, . /): %s\n arrows/WASD move   Shift boost   Space jump   Q E R F camera   Esc back   [ ] step through motions" % [
 				str(data.get("name", "")), _skater.speed / Skater.TICK, _skater.anim.motion, _can_count, str(_skater.global_position.snapped(Vector3.ONE)), _skater.blocker,
 				_effect_labels[_effect_index] if _effect_index >= 0 else "-"]
+
+
+func _bring_back() -> void:
+	for n in _put_away:
+		if is_instance_valid(n):
+			n.visible = true
 
 
 func _reset_camera() -> void:
@@ -1332,7 +1420,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _demo.is_empty() and (event.is_action_pressed("back") or event.is_action_pressed("confirm")
 			or (event is InputEventKey and event.pressed and not event.echo and event.keycode != KEY_F1)):
 		_leave_demo()
-	elif event.is_action_pressed("back"):
+	elif _scene:
+		if event.is_action_pressed("confirm") and int(_mission.rules["chapter"]) == 0:
+			_scene.skip()
+	elif _mission and event.is_action_pressed("pause"):
+		_halt()
+	elif _mission == null and event.is_action_pressed("back"):
 		finished.emit("garage", {"character": data.get("character", 0)})
 	elif event is InputEventKey and event.pressed and not event.echo and Screen.debug:
 		if event.keycode == KEY_BRACKETRIGHT:

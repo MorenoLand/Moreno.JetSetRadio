@@ -3,6 +3,8 @@ extends Control
 # Text in one of the game's bitmap fonts (assets/fonts/NAME.png and NAME.json, written by tools/fnt.py). The letters
 # are white with a dark edge, so `tint` colours the letters and leaves the edge.
 
+const EDGE := 4.0             # what a line is higher than its letters (FUN_0058E450)
+
 var font := "mainmenu":
 	set(value):
 		font = value
@@ -23,6 +25,10 @@ var text_scale := 1.0:
 var centered := false:
 	set(value):
 		centered = value
+		queue_redraw()
+var middle := false:         # the position is the middle of the line, not its top
+	set(value):
+		middle = value
 		queue_redraw()
 var spacing := 0.0
 var pitch := 0.0             # more than 0: every letter takes this much (a fixed width font), letters centred
@@ -64,9 +70,7 @@ func _advance(c: String) -> float:
 	var g: Array = _glyphs.get(str(c.unicode_at(0)), [])
 	if g.is_empty():
 		return _line * 0.35
-	# the letters are drawn about as wide as their rectangle (the dark edge overlaps the next one a little); the
-	# stored advance is the least a narrow letter or a space moves on
-	return maxf(float(g[4] - g[2]), float(g[1]))
+	return float(g[0]) + float(g[1])
 
 
 func _draw() -> void:
@@ -74,7 +78,7 @@ func _draw() -> void:
 		_load()
 	if _picture == null:
 		return
-	var y := 0.0
+	var y := -(_line + EDGE) * 0.5 * text_scale if middle else 0.0
 	for line in text.split("\n"):
 		var x := -width_of(line) * 0.5 if centered else 0.0
 		for c in line:

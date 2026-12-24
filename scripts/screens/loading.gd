@@ -88,6 +88,7 @@ func _process(delta: float) -> void:
 		_result["figure"] = _figure
 		_result["stage_id"] = data.get("stage", "1")
 		_result["demo"] = data.get("demo", -1)
+		_result["brief"] = true
 		# the arguments of the game (motion, closeup, clip, still) go on to the stage with it: "stage" itself is
 		# the model the thread has just read
 		for key in data:

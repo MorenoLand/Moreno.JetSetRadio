@@ -19,6 +19,7 @@ const ROUND_LASTS := 60
 const TRAIL := 30                      # where the player was in so many ticks (0xDD7A40)
 const SPARK_LASTS := 300
 const CARRIERS := [CAPTAIN, Squad.SHOCKERS, Squad.SPRAYERS[1]]     # the squads with a spot on the back of the first
+const ON_MAP := [23, 24, 25]
 const BLOWN := 7                       # the kinds of a hit: a blast, and a heavy blow
 const SMASHED := 9
 const BUMPED := 10                     # somebody who only runs into him
@@ -332,6 +333,15 @@ func camera_up() -> Vector3:
 
 
 ## The spot somebody at a place stands before, done or not (FUN_004A6B50).
+## Those the map of the pause shows (FUN_00507080): the captain, three kinds of squads and the helicopters that still fly.
+func on_map() -> Array:
+	var out := []
+	for squad in squads + posts:
+		if squad.kind == CAPTAIN or squad.kind in ON_MAP:
+			out.append_array(squad.bodies().filter(func(who: Node3D) -> bool: return who.visible).map(func(who: Node3D) -> Array: return ["captain" if squad.kind == CAPTAIN else "enemy", who.at]))
+	return out + air.filter(func(flier: Helicopter) -> bool: return flier.visible and not flier._burst).map(func(flier: Helicopter) -> Array: return ["helicopter", flier.at])
+
+
 func spot_at(at: Vector3) -> Dictionary:
 	var found := {}
 	for spot: Dictionary in spots.list if spots else []:

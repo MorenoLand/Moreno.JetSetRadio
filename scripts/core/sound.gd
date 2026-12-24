@@ -7,6 +7,14 @@ extends Node
 const MUSIC := "audio/music/"
 const EFFECTS := "audio/sounds/"
 const VOICES := 6
+const SHARED := "sounds/e_se_seq_e_se%03d.ogg"
+# how far a sound is heard, the parts of that at which it is quiet and still loud, and the levels between (0x81A798, FUN_00596C80)
+const HEARD := 1000.0
+const QUIET_FROM := 0.5
+const LOUD_TO := 0.05
+const FULL := 127.0
+const LOW := -60.0
+const QUIET := 0.125
 
 # the effects of the system bank by the numbers the menus start them with (FUN_00418200, first argument 1)
 const MOVE := "sys_se_e_s000.ogg"
@@ -42,6 +50,7 @@ var _again := -1
 
 func _init() -> void:
 	main = self
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_music = AudioStreamPlayer.new()
 	add_child(_music)
 	_music.finished.connect(_on_music_finished)
@@ -155,18 +164,35 @@ func say(index: int) -> void:
 		_talk.play()
 
 
-func _play_stream(stream: AudioStream) -> void:
+func _play_stream(stream: AudioStream, gain := 1.0) -> AudioStreamPlayer:
 	if stream == null:
-		return
+		return null
 	var player: AudioStreamPlayer = _voices[_next]
 	_next = (_next + 1) % VOICES
 	player.stream = stream
+	player.volume_db = linear_to_db(maxf(gain, 0.0001))
 	player.play()
+	return player
 
 
 static func sfx(name: String) -> void:
 	if main:
 		main.effect(name)
+
+
+## A sound of the enemies (FUN_0050AA50): below 0 one of those they share, or else the kind times 0x10000 and the number in its bank.
+static func foe(id: int, gain := 1.0) -> AudioStreamPlayer:
+	var made: Dictionary = Assets.json("audio/sfx").get("enemies", {})
+	var file := SHARED % (id & 0xFFFF) if id < 0 else of_bank(int(made.get(str(id >> 16), -1)), id & 0xFFFF)
+	return main._play_stream(main._stream("audio/" + file), gain) if main and file != "" else null
+
+
+## How loud something is so far away while a scene is on (FUN_00417620).
+static func loudness(far: float) -> float:
+	if far >= HEARD * (1.0 - QUIET_FROM):
+		return QUIET
+	var level := FULL if far <= HEARD * LOUD_TO else (FULL - LOW) * (HEARD * (1.0 - QUIET_FROM) - far) / (HEARD * (1.0 - QUIET_FROM - LOUD_TO)) + LOW
+	return (level + 127.0) / 255.0
 
 
 static func call_voice(index: int) -> void:

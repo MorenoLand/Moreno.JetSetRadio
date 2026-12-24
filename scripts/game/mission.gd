@@ -27,6 +27,7 @@ const CROWD := 6                      # a crowd comes to a block, or none is the
 const NO_CROWD := 7
 const TRAFFIC := 9
 const RIVAL := 0xC                     # slot, recording
+const SCENE := 0xE                     # a scene plays in the stage (0x1C has it loaded before)
 const RIVALS_GO := 0x2C                # those that wait for the player do not any more
 const MESSAGE := 0x10                  # voice, text, language
 const ENGLISH := 1

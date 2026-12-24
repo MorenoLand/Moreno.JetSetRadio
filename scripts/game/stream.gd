@@ -15,8 +15,11 @@ static var _forms: Array = []          # {mesh, material} of every shape
 
 var state := STARTS
 var stops := false                     # flag 4
-var police: Police
+var police: Police                     # none in a scene, where nothing is in the way and nobody is touched
+var camera: Camera3D
 var _grows: float
+var _least := 0.0
+var _most := MOST
 var _lasts: int
 var _ticks := 0
 var _looked := 0
@@ -50,8 +53,21 @@ func setup(owner_police: Police, made: Dictionary, ticks: int) -> void:
 		_forms.append({"mesh": mesh.mesh, "material": mesh.get_active_material(0)})
 		model.free()
 	_pictures = made["pictures"].map(func(file: String) -> Texture2D: return Assets.texture(file))
+	camera = police._camera if police else null
+	_make_room(MOST)
+
+
+## The stream of a scene goes farther and starts bigger (FUN_0041CC20).
+func in_scene(seen_by: Camera3D, most: int, least: float) -> void:
+	camera = seen_by
+	_least = least
+	_make_room(most)
+
+
+func _make_room(most: int) -> void:
+	_most = most
 	for list in [_at, _way, _size, _shape]:
-		list.resize(MOST + 1)
+		list.resize(most + 1)
 
 
 ## `from` is the nozzle and `through` a point ahead of it, which give the way.
@@ -67,7 +83,7 @@ func tick(from: Vector3, through: Vector3, balls: Array) -> void:
 			if stops:
 				state = ENDS
 			_shorten(from)
-			if not _blocked and not _walled and _last < MOST:
+			if not _blocked and not _walled and _last < _most:
 				_last += 1
 			_advance(from, through)
 			_ticks += 1
@@ -95,7 +111,7 @@ func _advance(from: Vector3, through: Vector3) -> void:
 		_way[i] = _way[i - 1]
 		_size[i] = _size[i - 1]
 		_shape[i] = _shape[i - 1]
-		_at[i] = _at[i - 1] + _way[i] * _size[i] * float(i + 1) * _grows
+		_at[i] = _at[i - 1] + _way[i] * _size[i] * (_least + float(i + 1) * _grows)
 	var to := through - from
 	_pitch = Skater.rotate_bams(_pitch, Skater.angle_bams(-atan2(to.y, Vector2(to.x, to.z).length())), TURN)
 	_turn = Skater.rotate_bams(_turn, Officer.bearing(to), TURN)
@@ -109,6 +125,8 @@ func _advance(from: Vector3, through: Vector3) -> void:
 
 func _feel(from: Vector3, balls: Array) -> void:
 	# FUN_0050FBB0
+	if police == null:
+		return
 	_touched = -1
 	for i in range(_first, _last + 1):
 		if balls.any(func(ball: Dictionary) -> bool: return ball["now"].distance_to(_at[i]) < _radius + float(ball["radius"])):
@@ -122,6 +140,8 @@ func _feel(from: Vector3, balls: Array) -> void:
 
 func _shorten(from: Vector3) -> void:
 	# FUN_0050FD30
+	if police == null:
+		return
 	_rested += 1
 	_blocked = _touched >= 0 and _touched < _last
 	if _blocked:
@@ -141,7 +161,6 @@ func _shorten(from: Vector3) -> void:
 
 func _draw_puffs() -> void:
 	# FUN_0050F540: they lie along the way, those farther out bigger, and the one at the end shows whether something is in the way
-	var camera := police._camera
 	var facing := camera.global_basis.orthonormalized() * Basis(Vector3.UP, PI)
 	var side := 0 if Skater.wrap_bams(Officer.bearing(_way[maxi(_last - 1, 0)]) - Officer.bearing(-camera.global_basis.z)) < 0 else 1
 	var tip := maxi(_last - 1, 0)
@@ -156,7 +175,7 @@ func _draw_puffs() -> void:
 		if not _puffs[i].visible:
 			continue
 		var form: Dictionary = _forms[(4 if _blocked or _walled else 6) + side if ends else _shape[i] + side]
-		var big := float(i + 1) * _grows * (1.0 if ends else _size[i])
+		var big := (_least + float(i + 1) * _grows) * (1.0 if ends else _size[i])
 		_radius = _radius if ends else big * MIDDLE
 		if _puffs[i].mesh != form["mesh"]:
 			_puffs[i].mesh = form["mesh"]

@@ -81,7 +81,7 @@ FORMS = {6: ((0x90B758, 0x90B760), 0x90B7E4, (0x90B7E8, 0x90B7EC, 0x90B7F0), (1,
 PIECES = {5: (0x90B6DC, 0x90B74C)}              # what is left of one that blows up: tree and motion (FUN_005049B0)
 # the effects all kinds share, a pair of members of their own: tree, motion and pictures (FUN_0050D5A0, FUN_0050C740)
 SHARED, SHARED_LOADED, SHARED_BASE = 45, 0x20FF0000, 0x8CFF0000
-EFFECTS = {"blast": (0x90C064, 0x90C068, (0,)), "blast_ring": (0x90C070, 0x90C074, (10,)), "spark0": (0x90C094, None, (1,)), "spark1": (0x90C098, None, (1,)),
+EFFECTS = {"blast": (0x90C064, 0x90C068, (0,)), "blast_ring": (0x90C070, 0x90C074, (10,)), "burst": (0x90C07C, 0x90C080, (0,)), "burst_ring": (0x90C088, 0x90C08C, (10,)), "spark0": (0x90C094, None, (1,)), "spark1": (0x90C098, None, (1,)),
            "startled": (0x90C050, 0x90C054, ()), "muzzle": (0x90C048, 0x90C04C, (9,)), "flash_heavy": (0x90C038, 0x90C03C, (9,)),
            "flash": (0x90C030, 0x90C034, (9,)), "flash_long": (0x90C030, 0x90C03C, (9,)), "flash_shell": (0x90C040, 0x90C044, (9,))}
 # what a sprayer blows: four puffs, the end of it when something is in the way and when not, each for either side, and the pictures they go
@@ -107,8 +107,9 @@ FIELDS = [("after", "i"), ("called", "i"), ("follow", "i"), ("pace", "f"), ("cha
 MOST = 5
 
 
-def export(image, archive, kind, out_dir):
-    name, member, tree, table = KINDS[kind]
+def figure(image, archive, kind):
+    """A new file with the model of a kind: (builder, blob, nodes, index of the nodes)."""
+    name, member, tree, _ = KINDS[kind]
     blob = ninja.Blob(archive.read(member), BASE)
     objects = ninja.find_objects(blob)
     root = image.i32(tree)[0] - LOADED + BASE
@@ -118,6 +119,12 @@ def export(image, archive, kind, out_dir):
     pictures = [pictures[n] for n in PICTURES[kind]] if kind in PICTURES else pictures
     builder = glb.Builder()
     order = rig.add_skinned_tree(builder, blob, objects, root, lambda n: pictures[n] if n is not None and 0 <= n < len(pictures) else None, name)
+    return builder, blob, nodes, {o.addr: node for o, node in order}
+
+
+def export(image, archive, kind, out_dir):
+    name, _, _, table = KINDS[kind]
+    builder, blob, nodes, index = figure(image, archive, kind)
     motions, gaps = [], []
     while len(motions) < LISTED.get(kind, 1000):
         at = image.i32(table + 4 * SAME.get(kind, {}).get(len(motions), len(motions)))[0]
@@ -128,7 +135,7 @@ def export(image, archive, kind, out_dir):
             gaps.append(len(motions))
             found = motions[0]
         motions.append(found)
-    rig.add_motions(builder, nodes, motions, {o.addr: node for o, node in order})
+    rig.add_motions(builder, nodes, motions, index)
     path = os.path.join(out_dir, "models", "enemies", "%s.glb" % name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)

@@ -41,6 +41,7 @@ python tools/graffiti.py                      # the pictures that can be sprayed
 python tools/missions.py                      # the rules and placements of the missions
 python tools/crowds.py                        # the people of the missions
 python tools/enemies.py                       # the enemies and what they go by
+python tools/events.py                        # the scenes the missions play inside the stages
 python tools/pits.py                          # where a falling skater is lost
 python tools/gestures.py "path/to/PC release"   # the spraying gestures (optional)
 python tools/physics.py "path/to/PC release"    # the movement parameters of the skaters
@@ -65,6 +66,7 @@ These write into `build/` and `assets/`, which are ignored by git. Then open thi
 | Shift, or X | boost |
 | C or Z, or the right shoulder button | spray (near a graffiti spot) |
 | Escape / Backspace, or B | back |
+| Escape / P, or Start | pause a mission: the map of the district, back to the garage |
 | Q / E, R / F, right stick, right mouse button | turn the camera in a stage |
 | arrow keys in the garage | travel between its stops; STREET leads over the map to the skater and into the mission (with F1 on the map offers everything) |
 | F1 | debug: text strip, zone volumes, what the skater ran into |
