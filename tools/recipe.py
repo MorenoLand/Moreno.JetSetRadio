@@ -7,7 +7,8 @@ it is listed in assets/models.json when it is saved:
     ["shadow", number of the body, [archive, member, base], address, name]
     ["clip", number of the body, [archive, member, base], address or [address], name]    (only what the motion moves)
     ["names", {material: name}]
-    ["shot", name, frames, [[number of the body, [archive, member, base], [address], whether it starts again], ...]]    one animation of them all
+    ["shot", name, frames, [[number of the body, [archive, member, base], [shot, object], whether it starts again], ...]]    one animation of them all
+    The bodies of a scene of the story have [shot, object] for an address as well: the block itself says where these are.
     ["items", [archive, member, base], [archive, member, place], [[name, address, address of the motion or 0], ...]]    the whole file of the cans
     ["letters", [[[archive, member, base], [address, ...]], ...]]    the whole file of the letters: the trees of the shapes of each
     ["moves", number of the body, [archive, member, base], [address, or [address] with keys on single frames, ...]]

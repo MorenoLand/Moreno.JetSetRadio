@@ -18,7 +18,9 @@ func made(steps: Array) -> PackedByteArray:
 			"body":
 				var source := _source(step[1])
 				rigs = Rig.new(source, rigs.writer if rigs else GlbWriter.new())
-				var parts := source.tree(int(step[2]))
+				var parts := source.tree(_address(source, step[2], 0))
+				if parts.is_empty():
+					return PackedByteArray()
 				bodies[number] = [parts, rigs.body(parts, _picture_of.bind(step[4]), step[3], step[5] if step.size() > 5 else [], step[6] if step.size() > 6 else "")]
 			"shadow":
 				var source := _source(step[2])
@@ -34,7 +36,10 @@ func made(steps: Array) -> PackedByteArray:
 				var rows := []
 				for row: Array in step[3]:
 					var body: Array = bodies[int(row[0])]
-					rows.append([body[0], body[1], _motion(row[2], _source(row[1]), body[0].size()), row[3] != 0.0])
+					var move := _source(row[1]).keyed(_address(_source(row[1]), row[2], 4), body[0].size())
+					if move.is_empty():
+						return PackedByteArray()
+					rows.append([body[0], body[1], move, row[3] != 0.0])
 				rigs.shot(step[1], int(step[2]), rows)
 			"letters":
 				return _letters(step[1])
@@ -45,6 +50,14 @@ func made(steps: Array) -> PackedByteArray:
 				var body: Array = bodies[int(step[1])]
 				rigs.clip(body[0], body[1], _motion(step[3], _source(step[2]), body[0].size()), step[4])
 	return rigs.writer.bytes() if rigs else PackedByteArray()
+
+
+# An object of a shot of the story is found by the two numbers (tools/story.py): its tree comes first, then its motion.
+static func _address(source: Ninja, at: Variant, field: int) -> int:
+	if at is not Array:
+		return int(at)
+	var shot := source.u32(source.u32(source.base + 4) + 4 * int(at[0]))
+	return source.u32(source.u32(source.u32(shot + 8) + 4 * int(at[1])) + field)
 
 
 static func _motion(at: Variant, source: Ninja, parts: int) -> Dictionary:

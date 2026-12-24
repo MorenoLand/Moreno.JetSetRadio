@@ -8,7 +8,7 @@ const FOLDER := "user://models"
 const CHARACTERS := "models/skaters/"
 const KINDS := ["", "far", "face"]
 const STAGES := ["1", "2", "3", "5", "6"]
-const VERSION := 1                     # another one when what is made changes
+const VERSION := 2                     # another one when what is made changes
 
 static var _folder := ""
 static var _making := Mutex.new()      # a stage takes long: who asks for one that is being made waits for it

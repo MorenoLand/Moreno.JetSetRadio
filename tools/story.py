@@ -179,6 +179,13 @@ def export_scene(exe, game, out_dir, number):
         else:
             raise ValueError("%s: command %d is not known" % (name, kind))
         at += 28
+    # the releases have some of these blocks at different addresses: what a shot is made of goes by its number and that of the object
+    spots = {n: [int(v) for v in step[3][4:].split("_")] for n, step in enumerate(builder.steps) if step[0] == "body"}
+    for n, step in enumerate(builder.steps):
+        if step[0] == "body":
+            step[2] = spots[n]
+        elif step[0] == "shot":
+            step[3] = [[body, place, spots[body], loops] for body, place, _, loops in step[3]]
     model = os.path.join(out_dir, "models", "story_%02d.glb" % (number + 1))
     builder.save(model)
     folder = os.path.join(out_dir, "story")
