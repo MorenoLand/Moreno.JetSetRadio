@@ -144,6 +144,9 @@ var _head := Vector3.ZERO           # +0x40C: where the top of the ray of the ai
 var _launch := 0                    # +0x208: the slope left, which the first part of the flight follows
 var holders := 0                    # how many hang on to the skater
 var safe := 0                       # +0x880: ticks no health is lost
+var mended := 0                     # +0x890: ticks since a health item
+var _clock := 0                     # +0x98
+var pulse: Pulse
 var low := false                    # little health is left: other motions and another face (FUN_004EC7D0)
 var _bumped := 0                    # +0x884: ticks nobody he runs into counts
 var _drain := 0                     # +0x888: ticks until the next loss while held
@@ -241,6 +244,7 @@ func setup(number: int, figure: Node3D, on_types: bool) -> void:
 		_mag_hist.resize(HISTORY)
 		anim.setup(model)
 		anim.wear(number)
+		pulse = Pulse.new(model)
 
 
 func place(at: Vector3, yaw: float) -> void:
@@ -2198,6 +2202,10 @@ func _held_tick() -> void:
 		_drain -= 1
 		if _drain == 0:
 			_lose(0x24)
+	mended = maxi(mended - 1, 0)
+	_clock += 1
+	if pulse:
+		pulse.show(safe, mended, _clock)
 
 
 func _lose(offset: int, cries := true) -> void:

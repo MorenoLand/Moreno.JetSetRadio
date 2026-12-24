@@ -54,7 +54,8 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
         reflects = style is not None and p.mirror >= 0 and label.startswith("glass")
         picture = p.mirror if reflects else p.texture
         found = texture_for(picture) if picture >= 0 else None
-        key = (found[0] if found else None, p.double_sided, label, seen < 255)
+        own = style is None and p.ignore_light          # drawn in its own colour whatever the light
+        key = (found[0] if found else None, p.double_sided, label, seen < 255, own)
         g = groups.setdefault(key, {"positions": [], "uvs": [], "colors": [], "indices": [], "joints": [],
                                     "normals": [], "found": found})
         base = len(g["positions"])
@@ -66,12 +67,12 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
             g["joints"].append(owner)
         g["indices"] += [base + i for i in p.indices]
     out = []
-    for (key, double, label, clear), g in groups.items():
+    for (key, double, label, clear, own), g in groups.items():
         image, mask = None, False
         if g["found"]:
             _, png, mask = g["found"]
             image = builder.image(key, png)
-        lit = all(n is not None for n in g["normals"])
+        lit = not own and all(n is not None for n in g["normals"])
         out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"], "indices": g["indices"],
                     "joints": g["joints"], "normals": g["normals"] if lit else None,
                     "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, clear or style is None and label == "add", unlit=not lit, name=label)})

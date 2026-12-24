@@ -12,6 +12,23 @@ func _init() -> void:
 	_run.call_deferred()
 
 
+func _pulses() -> void:
+	# red while safe, blue after a health item, its own colour again when both are over; the black lines around the figure as well
+	var pulse: Pulse = _stage._skater.pulse
+	var paint := func(lines: bool) -> Variant:
+		var part: Dictionary = pulse._parts.filter(func(p: Dictionary) -> bool: return (p["from"].albedo_texture == null) == lines).front()
+		var worn: Material = part["mesh"].get_active_material(part["at"])
+		return worn.get_shader_parameter("added") if worn is ShaderMaterial else worn.albedo_color
+	var by := absf(sin(TAU * 4.0 / 15.0)) * 0.5
+	pulse.show(10, 0, 4)
+	_expect("red when safe", paint.call(false).is_equal_approx(Color(1.0, 1.0 - by, 1.0 - by)), true)
+	_expect("the lines too", paint.call(true).is_equal_approx(Vector3(by, -by, -by)), true)
+	pulse.show(0, 10, 8)
+	_expect("blue after a health item", paint.call(true).is_equal_approx(Vector3(-by, -by, by)), true)
+	pulse.show(0, 0, 9)
+	_expect("and as before", pulse._parts.all(func(p: Dictionary) -> bool: return p["mesh"].get_surface_override_material(p["at"]) == null), true)
+
+
 func _run() -> void:
 	var skater: Dictionary = Assets.json("skaters")["skaters"][0]
 	var game: Node = load("res://scripts/game/game.gd").new()
@@ -48,6 +65,7 @@ func _run() -> void:
 		_expect("and comes back", can["node"].visible, kind < 2 and not can.has("thrown"))
 	_souls(step)
 	_flight(step)
+	_pulses()
 	for kind: int in 4:
 		var at := Vector3(100.0 * kind, 8000.0, 0.0)
 		_stage._drop_item(at, kind)

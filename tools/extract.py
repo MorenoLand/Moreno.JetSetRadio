@@ -127,7 +127,7 @@ def _node_transform(o):
 def _prims(builder, pictures, used, groups):
     """Material-bound primitives of the vertex groups of a mesh."""
     out = []
-    for (bound, double, blend), g in sorted(groups.items(), key=lambda kv: (kv[0][0] or ("", 0, 0), kv[0][1:])):
+    for (bound, double, blend, *lit), g in sorted(groups.items(), key=lambda kv: (kv[0][0] or ("", 0, 0), kv[0][1:])):
         image = None
         mask = False
         if bound:
@@ -136,8 +136,8 @@ def _prims(builder, pictures, used, groups):
             mask = has_alpha
             used.add(bound)
         # cut-out cards (bicycles, leaves, grilles) are seen from both sides; the game does not cull them
-        mat = builder.material(image, (1.0, 1.0, 1.0, 1.0), double or mask, mask, blend)
-        out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"],
+        mat = builder.material(image, (1.0, 1.0, 1.0, 1.0), double or mask, mask, blend, unlit=not any(lit))
+        out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"], "normals": g["normals"] if any(lit) else None,
                     "indices": g["indices"], "joints": g.get("joints"), "material": mat})
     return out
 
@@ -167,10 +167,12 @@ def _add_figure(builder, prims_for, blob, objs, root, slots, name):
         if pr.volume or not pr.indices:
             continue
         bound = slots.get(pr.texture) if pr.texture >= 0 else None
-        g = groups.setdefault((bound[:3] if bound else None, pr.double_sided, pr.alpha and (pr.diffuse >> 24) < 255),
-                              {"positions": [], "uvs": [], "colors": [], "indices": [], "joints": []})
+        lit = not pr.ignore_light and all(n is not None for n in pr.normals)
+        g = groups.setdefault((bound[:3] if bound else None, pr.double_sided, pr.alpha and (pr.diffuse >> 24) < 255, lit),
+                              {"positions": [], "uvs": [], "colors": [], "normals": [], "indices": [], "joints": []})
         base = len(g["positions"])
         g["positions"] += [ninja.transform_point(worlds[owner], pos) for pos, owner in zip(pr.positions, pr.owners)]
+        g["normals"] += [ninja.transform_normal(worlds[owner], n) if lit else None for n, owner in zip(pr.normals, pr.owners)]
         g["uvs"] += pr.uvs
         g["colors"] += [_color(c, pr.diffuse, bound is not None, pr.alpha) for c in pr.colors]
         g["joints"] += pr.owners

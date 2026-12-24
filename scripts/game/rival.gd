@@ -36,6 +36,7 @@ func setup(parts: Array, type: int, slot: int, spots: Spots, player: Skater, sig
 	skater.silent = true
 	add_child(skater)
 	skater.setup(id, Assets.model(str(figure["file"])), player.probe.typed)
+	skater.pulse = null                 # only the player shows it
 	skater.anim.look(id, slot)
 	skater.doorways = player.doorways
 	skater.bounds = player.bounds

@@ -171,7 +171,8 @@ func _ready() -> void:
 	_camera.fov = 70.0
 	add_child(_camera)
 	_camera.current = true
-	light_scene(env, _camera)
+	_suns = light_scene(env, _camera)
+	_environment = env
 
 	_hud = Label.new()
 	_hud.position = Vector2(12, 48)
@@ -1289,6 +1290,8 @@ const BAMS := TAU / 65536.0
 
 
 var _light: StageLight
+var _suns: Array[DirectionalLight3D]
+var _environment: Environment
 
 
 func _load_props() -> void:
@@ -1303,6 +1306,9 @@ func _load_props() -> void:
 	var shadows := Shadows.new()
 	add_child(shadows)
 	shadows.setup(_camera, _light, str(data.get("stage_id", "1")))
+	for sun in _suns:
+		sun.top_level = true
+	_shine()
 	_props.ground = _skater.probe.touching
 	_pits = Pits.new(str(data.get("stage_id", "1")))
 	_skater.sank.connect(func(back: Dictionary) -> void: _place(Vector3(back["place"][0], back["place"][1], back["place"][2]), Skater.facing(int(back["turn"]))))
@@ -1313,6 +1319,12 @@ func _load_props() -> void:
 	_hull = skaters[id].get("hull", []) if id >= 0 and id < skaters.size() else []
 
 
+func _shine() -> void:
+	color_lights(_environment, _suns, _light.color, _light.shade)
+	for sun in _suns:
+		sun.global_basis = Basis.looking_at(_light.way, Vector3.UP)
+
+
 func _update_props() -> void:
 	if _skater.model:
 		var known := _props.hits
@@ -1321,6 +1333,7 @@ func _update_props() -> void:
 		if _props.block != block:
 			_light.enter(_props.block)
 		_light.tick()
+		_shine()
 		# FUN_0043F890
 		for n in _at_times:
 			n.visible = _props._in_cell(Assets.json("stages")[str(data.get("stage_id", "1"))]["inside"], _skater.global_position) if n.name == "inside" else n.name == "far_%d" % _props.district()
@@ -1369,6 +1382,7 @@ func _update_cans(delta: float) -> void:
 				# FUN_004D6280
 				_healed += int(not can.has("thrown"))
 				_health = mini(_health + _hud_view.health_full * HEALS[can["kind"] - 2] / 100, _hud_view.health_full)
+				_skater.mended = int(Pulse.MENDED_TICKS)
 				if not _background:
 					_flying.send(_item_model(can["kind"]), _skater.global_position, _camera)
 			else:

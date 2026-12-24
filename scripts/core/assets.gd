@@ -44,11 +44,19 @@ static func model(relative: String) -> Node3D:
 	return node
 
 
+const TWO_COLOURS := ["models/skaters/", "models/enemies/", "models/events/"]
+
+
 static func _brighten(node: Node, relative: String) -> void:
 	# tools/rig.py calls the materials "add" that are added to what is behind them
 	var mesh: Mesh = node.mesh if node is MeshInstance3D else null
 	for i in mesh.get_surface_count() if mesh else 0:
 		var material := mesh.surface_get_material(i) as BaseMaterial3D
+		if material and material.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED and (TWO_COLOURS.any(relative.begins_with) or str(node.name).begins_with("people_")):
+			# the light only decides on which side of a hard edge a point is (FUN_005A7610)
+			material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+			material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+			material.roughness = 0.0
 		if material and material.resource_name == "add":
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
