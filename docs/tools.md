@@ -253,6 +253,17 @@ python tools/arc.py build/xbla/CUSTOM/MUSIC.ARC            # list
 python tools/audio.py                                      # assets/audio/music, assets/audio/sounds
 ```
 
+## arena.py
+
+Writes the last stage, which has no blocks and placements: a turning record, four towers and the figure in the middle, each a tree of
+objects with motions, and solids that are trees with motions as well.
+
+```
+python tools/arena.py                # assets/models/arena/<name>.glb and assets/arena.json
+```
+
+`arena.json` has the file and the frames of the motions of every model, the shapes of every node of the solids and the five spots.
+
 ## spots.py / graffiti.py
 
 `spots.py` finds the graffiti spots of the stages (their layout is in the header of the tool); `extract.py` writes them to

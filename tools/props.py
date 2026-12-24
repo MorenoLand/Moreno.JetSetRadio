@@ -180,23 +180,32 @@ class Shapes:
         self._shapes(address, layout.matrix((0.0, 0.0, 0.0), (0, 0, 0)), out)
         return out
 
+    def own(self, address):
+        """The shapes of one node in its own space."""
+        out = []
+        self._shape(address, layout.matrix((0.0, 0.0, 0.0), (0, 0, 0)), out)
+        return out
+
+    def _shape(self, address, m, out):
+        shape, _, data, _ = self.words(address, "HHII")
+        if shape == 4:
+            corners = self.words(data, "24f")
+            out.append(["box", [round(v, 3) for k in range(0, 24, 3) for v in ninja.transform_point(m, corners[k:k + 3])]])
+        elif shape == 2:
+            ball = self.words(data, "4f")
+            out.append(["ball", [round(v, 3) for v in ninja.transform_point(m, ball[:3])], round(ball[3], 3)])
+        elif shape == 6:
+            points, records, _, count = self.words(data, "IIHH")
+            for k in range(count):
+                strip, flags, triangles, mask, surface = self.words(records + 0x24 * k + 0x18, "I4H")
+                corners = [ninja.transform_point(m, self.words(points + 12 * i, "3f")) for tri in
+                           collision.strip_triangles(self.words(strip, "%dh" % (triangles + 2)), flags) for i in tri]
+                out.append(["mesh", mask, surface, [round(v, 3) for c in corners for v in c]])
+
     def _shapes(self, address, matrix, out):
         while address and self.blob.has(self.at(address), 4):
-            shape, _, data, _ = self.words(address, "HHII")
             m = ninja._mat_mul(matrix, layout.matrix(self.words(address + 12, "3f"), self.words(address + 24, "3i"), self.words(address + 36, "3f")))
-            if shape == 4:
-                corners = self.words(data, "24f")
-                out.append(["box", [round(v, 3) for k in range(0, 24, 3) for v in ninja.transform_point(m, corners[k:k + 3])]])
-            elif shape == 2:
-                ball = self.words(data, "4f")
-                out.append(["ball", [round(v, 3) for v in ninja.transform_point(m, ball[:3])], round(ball[3], 3)])
-            elif shape == 6:
-                points, records, _, count = self.words(data, "IIHH")
-                for k in range(count):
-                    strip, flags, triangles, mask, surface = self.words(records + 0x24 * k + 0x18, "I4H")
-                    corners = [ninja.transform_point(m, self.words(points + 12 * i, "3f")) for tri in
-                               collision.strip_triangles(self.words(strip, "%dh" % (triangles + 2)), flags) for i in tri]
-                    out.append(["mesh", mask, surface, [round(v, 3) for c in corners for v in c]])
+            self._shape(address, m, out)
             child, sibling = self.words(address + 0x3C, "2I")
             self._shapes(child, m, out)
             address = sibling

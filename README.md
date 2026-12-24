@@ -38,6 +38,7 @@ python tools/interface.py
 python tools/skaters.py
 python tools/items.py
 python tools/graffiti.py                      # the pictures that can be sprayed
+python tools/arena.py                         # the last stage
 python tools/missions.py                      # the rules and placements of the missions
 python tools/crowds.py                        # the people of the missions
 python tools/enemies.py                       # the enemies and what they go by
