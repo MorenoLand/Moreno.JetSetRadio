@@ -97,13 +97,13 @@ func _orbit(mode: int) -> int:
 			wanted = p + _skater.tilt * (-Vector3(sin(around), 0.0, cos(around)) * back + Vector3.UP * up)
 	var here := Vector2(eye.x - focus.x, eye.z - focus.z)
 	var there := Vector2(wanted.x - focus.x, wanted.z - focus.z)
-	var angle := Skater.rotate_bams(Skater.angle_bams(atan2(here.x, here.y)), Skater.angle_bams(atan2(there.x, there.y)), 60)
+	var angle := Skater.rotate_bams(Skater.aim_bams(here.x, here.y), Skater.aim_bams(there.x, there.y), 60)
 	var distance := move_toward(radius, there.length(), 0.462963)
 	look = focus
 	eye.x = focus.x + sin(Skater.bams_rad(angle)) * distance
 	eye.z = focus.z + cos(Skater.bams_rad(angle)) * distance
 	eye.y = move_toward(eye.y, wanted.y, 1.85185)
-	yaw = atan2(-(eye.x - focus.x), -(eye.z - focus.z))
+	yaw = Skater.way_of(focus.x - eye.x, focus.z - eye.z)
 	return roll_to
 
 
@@ -156,7 +156,7 @@ func tick(stick := Vector2.ZERO) -> void:
 		look.x = p.x + dir.x * (dist - FAR)
 		look.z = p.z + dir.y * (dist - FAR)
 		look.y = base + maxf(LOOK, p.y - _skater.ground_y) * lean
-		yaw = atan2(-dir.x, -dir.y)
+		yaw = Skater.way_of(-dir.x, -dir.y)
 		if stick != Vector2.ZERO:
 			eye = _turned(was, stick) + (eye - was) * Vector3(1.0, HELD, 1.0)
 	else:

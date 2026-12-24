@@ -121,6 +121,8 @@ var lean := 0.0
 var cam_angle := 0                      # +0x254 of the player: the way the camera of a launch looks from
 var ground_y := 0.0                     # +0xFC: the height of the ground the skater last stood on
 var mode := MODE_GROUND
+static var exact := false              # DAT_00976080: whether angles are true ones and not looked for in the table
+static var _sines := PackedFloat32Array()
 var launch_camera := 0                # the camera the last launch asked for (5 or 6); 0 when it has landed
 var wall_side := false                # +0x128: which side of a wall the skater rides on
 var probe := WorldProbe.new()       # the tests of the stage the movement asks for
@@ -513,7 +515,7 @@ func _way_along(touch: Dictionary, moved: Vector3) -> float:
 	# FUN_004D5920: the heading of the part of the last step that runs along the wall
 	var n: Vector3 = touch["normal"]
 	var part := moved - n * moved.dot(n)
-	return atan2(part.x, part.z) if part.x != 0.0 or part.z != 0.0 else heading
+	return way_of(part.x, part.z) if part.x != 0.0 or part.z != 0.0 else heading
 
 
 func _air_walls(met: Array, moved: Vector3) -> int:
@@ -537,7 +539,7 @@ func _air_walls(met: Array, moved: Vector3) -> int:
 	var count := _press_out(met, AIR_WALLS, AIR_WALLS)
 	if ride:
 		heading = along
-		var off := wrap_bams(angle_bams(atan2(n.x, n.z)) - angle_bams(heading) - 0x8000)
+		var off := wrap_bams(angle_bams(way_of(n.x, n.z)) - angle_bams(heading) - 0x8000)
 		wall_side = off > 0 if speed >= 0.0 else off < 1
 		_ride_normal = n
 		return 18
@@ -551,7 +553,7 @@ func _air_walls(met: Array, moved: Vector3) -> int:
 	if absi(side) < _si(0xC4):
 		heading = along
 		return (2 if side < 1 else 3) if speed < 0.0 else (3 if side > 0 else 2)
-	var away := atan2(n.x, n.z)
+	var away := way_of(n.x, n.z)
 	if absi(wrap_bams(angle_bams(heading) - angle_bams(away))) < 0x4000:
 		heading = away
 		return 6 if pace < _sf(0xD0) else 7
@@ -789,7 +791,7 @@ func _align_to_rail(hit: Dictionary) -> void:
 	var axis := line[1]
 	global_position = line[0]
 	if absf(axis.x) + absf(axis.z) > 0.001:
-		heading = atan2(axis.x, axis.z) if speed >= 0.0 else atan2(-axis.x, -axis.z)
+		heading = way_of(axis.x, axis.z) if speed >= 0.0 else way_of(-axis.x, -axis.z)
 	if absf(_step_rise) > 0.2:
 		_rail_climbs = 1 if _step_rise > 0.0 else -1
 	if stairs_rail and _hit_type(hit) == 15:
@@ -979,6 +981,8 @@ func _ground_tick(press: bool) -> void:
 	if mode != MODE_GROUND or _struck():
 		return
 	if _bumped_wall:
+		_hold_at = global_position
+		_hold_heading = heading
 		_boost_count(true, _stick_mag, pad.boost_held())
 		return
 	_ground_ticks += 1
@@ -1021,7 +1025,7 @@ func _hold() -> bool:
 		_let_go = false
 	elif not _let_go:
 		var way: Vector3 = held["velocity"]
-		var to := atan2(way.x, way.z) if way.x != 0.0 or way.z != 0.0 else heading
+		var to := way_of(way.x, way.z) if way.x != 0.0 or way.z != 0.0 else heading
 		var gap: Vector3 = held["anchor"] + held["moved"] - global_position
 		if absi(wrap_bams(angle_bams(to) - angle_bams(_hold_heading))) < _si(0xE4):
 			if gap.length() >= 20.0:
@@ -1062,7 +1066,7 @@ func _set_ground(n: Vector3, type: int) -> void:
 	# FUN_004D9960: the surface under the feet. The skater is turned to lie on it (+0x16C about the side axis, +0x170
 	# about the front one) and the slope along the way it faces (+0x174, positive going uphill) is kept
 	normal = n
-	_downhill = atan2(n.x, n.z) if n.x != 0.0 or n.z != 0.0 else heading
+	_downhill = way_of(n.x, n.z) if n.x != 0.0 or n.z != 0.0 else heading
 	if STAIR_TYPES.has(type):
 		# on stairs the skater stands upright and feels no slope
 		tilt = Basis.IDENTITY
@@ -1071,15 +1075,13 @@ func _set_ground(n: Vector3, type: int) -> void:
 		slope = 0
 		_steep = 0
 		return
-	_steep = angle_bams(atan2(sqrt(n.x * n.x + n.z * n.z), n.y))
-	var a := atan2(n.z, n.y)
-	var b := atan2(-n.x, sqrt(n.y * n.y + n.z * n.z))
-	tilt = Basis(Vector3.RIGHT, a) * Basis(Vector3.BACK, b)
-	_tilt_pitch = angle_bams(a)
-	_tilt_roll = angle_bams(b)
+	_steep = aim_bams(sqrt(n.x * n.x + n.z * n.z), n.y)
+	_tilt_pitch = -aim_bams(-n.z, n.y)
+	_tilt_roll = aim_bams(-n.x, sqrt(n.y * n.y + n.z * n.z))
+	tilt = Basis(Vector3.RIGHT, bams_rad(_tilt_pitch)) * Basis(Vector3.BACK, bams_rad(_tilt_roll))
 	var ahead := Vector3(sin(heading), 0.0, cos(heading))
 	var rise := -(n.x * ahead.x + n.z * ahead.z) / maxf(n.y, 0.01)
-	slope = angle_bams(atan(rise))
+	slope = aim_bams(rise, 1.0)
 
 
 func _meet(block: int, at: Vector3, frame: Basis, radii: Array, mask: int) -> Array:
@@ -1225,7 +1227,7 @@ func _crash(wall: Vector3, pace: float) -> void:
 	# FUN_004D8390 into FUN_004DB0E0 and its kin: a fast skater meeting a wall face on turns to face it and is thrown
 	# back, the speed reversed and brought to nothing in eighteen ticks (the shared block +0xD8); one already moving
 	# away goes on and slows
-	var away := atan2(wall.x, wall.z)
+	var away := way_of(wall.x, wall.z)
 	var old := speed
 	var difference := absi(wrap_bams(angle_bams(heading) - angle_bams(away)))
 	_combo_over(false)
@@ -1440,9 +1442,9 @@ func _pipe_launch() -> void:
 	launch_camera = 5
 	_launch = 0
 	var across := Vector3(normal.x, 0.0, normal.z)
-	var velocity_heading := atan2(along.x, along.z)
+	var velocity_heading := way_of(along.x, along.z)
 	if across.length() > 0.001:
-		var side := atan2(across.x, across.z) + PI * 0.5
+		var side := way_of(across.x, across.z) + PI * 0.5
 		var other := side + PI
 		var chosen := side if absf(angle_difference(velocity_heading, side)) < PI * 0.5 else other
 		cam_angle = angle_bams(chosen)
@@ -1474,6 +1476,7 @@ func ledge_fall(at: Vector3) -> void:
 	_special_air = false
 	_hopped = false
 	_jump_held = false
+	launch_camera = 0
 	_phase = 1
 	_phase_ticks = 18
 	var total := _ci(0xC4)
@@ -1643,7 +1646,7 @@ func _air_step() -> Dictionary:
 		if not strip.is_empty():
 			var line := _rail_line(strip, Vector3(sin(_step_way), 0.0, cos(_step_way)))
 			global_position = Vector3(line[0].x, to.y, line[0].z)
-			cam_angle = angle_bams(atan2(line[1].x, line[1].z))
+			cam_angle = angle_bams(way_of(line[1].x, line[1].z))
 	return hit
 
 
@@ -1785,6 +1788,48 @@ func _combo_over(kept: bool) -> void:
 			tricks.finish()
 		else:
 			tricks.drop()
+
+
+static func _sine(a: int) -> float:
+	# FUN_005B0590 for the first quarter: a table of 1024 steps with six places, and a straight line between them
+	if _sines.is_empty():
+		for i in 1025:
+			_sines.append(roundf(sin(i * PI / 2048.0) * 1000000.0) / 1000000.0)
+	var part := a & 15
+	var at := _sines[a >> 4]
+	return at if part == 0 else at + part * (_sines[(a >> 4) + 1] - at) * 0.0625
+
+
+static func aim_bams(x: float, z: float) -> int:
+	# FUN_00496420: the angle whose sine and cosine go as x and z, looked for in the table by halves, which is up to a few units off the
+	# true one. FUN_00496570 takes the true one in the missions that ask for it
+	if exact:
+		return 0x4000 if x == 0.0 and z == 0.0 else int(atan2(x, z) / TAU * 65536.0)
+	if z == 0.0:
+		return 0x4000 if x >= 0.0 else -0x4000
+	if x == 0.0:
+		return 0 if z >= 0.0 else 0x8000
+	var wanted := _single(absf(x) / _single(sqrt(_single(_single(x * x) + _single(z * z)))))
+	var low := 0
+	var high := 0x4000
+	var middle := 0
+	while high - low != 1:
+		middle = ((high - low) >> 1) + low
+		var found := _sine(middle)
+		if wanted == found:
+			break
+		if _single(found) <= wanted:
+			low = middle
+		else:
+			high = middle
+	if z < 0.0:
+		middle = 0x7FFF - middle
+	return -middle if x < 0.0 else middle
+
+
+static func way_of(x: float, z: float) -> float:
+	# the heading of a way. The game counts headings from the other side, and its angles are not the same all round
+	return bams_rad(wrap_bams(aim_bams(-x, -z) + 0x8000))
 
 
 static func angle_bams(a: float) -> int:
@@ -2181,7 +2226,7 @@ func _struck() -> bool:
 	shocked = false
 	if hit and got.is_empty() and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
 		felt.emit("star")
-		heading = atan2(shot_from.x - global_position.x, shot_from.z - global_position.z)
+		heading = way_of(shot_from.x - global_position.x, shot_from.z - global_position.z)
 		return _thrown(0, 1)
 	if got.is_empty() and shock and safe <= 0 and ending == 0 and mode in [MODE_GROUND, MODE_AIR, MODE_CRASH]:
 		# FUN_004DD390: so does the current, with a shaking of its own
@@ -2206,7 +2251,7 @@ func _struck() -> bool:
 	var along := Vector3(sin(heading), 0.0, cos(heading)).dot(moved)
 	var way := (3 if along >= 0.0 else 9) if against else (6 if along > 0.0 else 0)
 	var towards := Vector3(got["was"]) - Vector3(got["own_was"])
-	var facing := atan2(towards.x, towards.z) if way in [0, 3] else atan2(-towards.x, -towards.z)
+	var facing := way_of(towards.x, towards.z) if way in [0, 3] else way_of(-towards.x, -towards.z)
 	if int(got.get("code", 0)) != 10 or _bumped <= 0:
 		_feel({5: "heavy", 7: "blast", 9: "heavy"}.get(int(got.get("code", 0)), "star"))
 	if int(got.get("code", 0)) == 5:
