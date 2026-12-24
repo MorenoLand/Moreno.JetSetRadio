@@ -34,6 +34,7 @@ var _blink := 0.0
 var _mix := 0.0               # 0 = logo as in the intro, 1 = logo as in the menu
 
 
+const LOADING_TUNE := 0xB0
 const MENU_TUNE := 3
 
 
@@ -272,7 +273,8 @@ func _choose() -> void:
 		1:
 			finished.emit("slots", {"mode": "load"})
 		2:
-			# FUN_004BDC80: the practice, always with the first character
+			# FUN_004BDC80: the practice, always with the first character; its tune is that of the loading (FUN_004F60C0)
+			Sound.tune(LOADING_TUNE)
 			finished.emit("loading", {"character": 0, "stage": Progress.STAGES[0], "mission": Progress.member_of(0, 4)})
 		3:
 			finished.emit("pages", {"page": "achievements"})

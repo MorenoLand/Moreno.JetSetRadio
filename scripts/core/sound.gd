@@ -59,6 +59,7 @@ var _playing := ""
 var _playlist: Array = []
 var _queue_index := 0
 var _again := -1
+var _number := -1
 var _decoded := {}                     # the sounds of the banks by their files, filled by a thread from the start on
 var _lock := Mutex.new()
 var _task := -1
@@ -161,6 +162,7 @@ func play_tune(number: int) -> void:
 	var entry: Dictionary = lists[number] if lists is Array and number < lists.size() else {"tracks": [], "again": -1}
 	_playlist = entry["tracks"].duplicate()
 	_again = int(entry["again"])
+	_number = number
 	_queue_index = 0
 	if _playlist.is_empty():
 		return
@@ -354,6 +356,11 @@ static func tune(number: int) -> void:
 
 static func plays() -> bool:
 	return main != null and main._playing != ""
+
+
+## The number of the tune that plays, -1 without one.
+static func number() -> int:
+	return main._number if plays() else -1
 
 
 static func silence() -> void:

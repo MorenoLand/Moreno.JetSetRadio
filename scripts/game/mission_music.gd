@@ -19,10 +19,10 @@ static func area_of(mission: int) -> Vector2i:
 	return Vector2i(area, mission - STARTS[area])
 
 
-## The tune of a mission. `turn` is which of its two tunes is due (0 or 1), `roll` a number from 0 to 29.
+## The tune of a mission, -1 to let the one that plays go on. `turn` is which of its two tunes is due (0 or 1), `roll` a number from 0 to 29.
 static func of(mission: int, scene: int, turn: int, roll: int) -> int:
-	if SCENES.has(scene):
-		return SCENES[scene]
+	if scene > 0:
+		return SCENES.get(scene, -1)
 	var at := area_of(mission)
 	if at.x < 3 and at.y < 4:
 		return FIRST + at.x * 8 + at.y * 2 + turn

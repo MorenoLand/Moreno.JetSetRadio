@@ -16,7 +16,6 @@ var _bubble := false
 
 
 func _ready() -> void:
-	Sound.silence()
 	_bubble = str(data.get("style", "figure")) == "bubble"
 	if _bubble:
 		var ground := ColorRect.new()

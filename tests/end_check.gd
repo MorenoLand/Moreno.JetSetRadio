@@ -41,7 +41,7 @@ func _ranks() -> void:
 func _tunes() -> void:
 	#   mission, scene, turn, roll, tune, the tune of a won end
 	for row in [[0, 0, 0, 0, 5, 76], [3, 0, 1, 9, 12, 75], [4, 0, 0, 15, 191, 91], [7, 0, 0, 20, 169, 175], [13, 0, 1, 0, 16, 75], [28, 0, 1, 0, 30, 75],
-			[36, 0, 0, 0, 31, -1], [40, 0, 1, 0, 121, 199], [47, 0, 0, 24, 35, 80], [0, 1, 0, 0, 50, 95], [6, 19, 0, 0, 47, 92]]:
+			[36, 0, 0, 0, 31, -1], [40, 0, 1, 0, 121, 199], [47, 0, 0, 24, 35, 80], [0, 1, 0, 0, 50, 95], [6, 19, 0, 0, 47, 92], [10, 17, 0, 0, -1, 108]]:
 		var tune := MissionMusic.of(row[0], row[1], row[2], row[3])
 		_expect("tune of mission %d" % row[0], tune, row[4])
 		_expect("tune after mission %d" % row[0], MissionMusic.won(tune, row[1]), row[5])

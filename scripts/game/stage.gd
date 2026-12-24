@@ -703,12 +703,15 @@ func _start_music() -> void:
 		var roll := randi() % 30
 		_tune_due = int(data.get("turn", 0))
 		_tune_due = _tune_due if _tune_due > 0 else roll % 2 + 1
-		_tune = MissionMusic.of(int(data["mission"]), int(_mission.rules["scene"]), 1 if _tune_due in [2, 3] else 0, roll)
+		# FUN_00415310: a lesson goes on with what plays
+		_tune = MissionMusic.of(int(data["mission"]), int(_mission.rules["scene"]), 1 if _tune_due in [2, 3] else 0, roll) if int(_mission.rules["type"]) != Mission.LESSON else -1
 	else:
 		var pair: Array = MUSIC.get(str(data.get("stage_id", "1")), [])
 		_tune = pair[randi() % 2] if not pair.is_empty() else -1
 	if _tune >= 0:
 		Sound.tune(_tune)
+	else:
+		_tune = Sound.number()
 
 
 func _mission_event(kind: int, values: Array, number: int) -> void:
