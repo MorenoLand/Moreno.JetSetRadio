@@ -22,7 +22,7 @@ var tag: Dictionary = {}               # the spot being sprayed
 var sprayed := {}                      # the small spot whose motion is playing: its place and the way it faces
 var camera := SprayCamera.new()
 var rivals: Array = []                 # the skaters with a piece on the back
-var view: GestureView                  # shows what is asked for
+var view: GestureView                  # shows what is asked for, to the player alone
 var _skater: Skater
 var _spots: Spots
 
@@ -102,7 +102,8 @@ func _spray_back(rival: Rival) -> void:
 		return
 	cans -= 1
 	score += BACK_SCORE
-	view.fly(BACK_SCORE)
+	if view:
+		view.fly(BACK_SCORE)
 	_skater.cry(0)
 	heard.emit(Sound.TAG_SMALL)
 	_skater.anim.spray(_skater.spray_motion(rival.back()))
@@ -121,7 +122,8 @@ func start(index: int) -> void:
 		# a small spot is sprayed in passing: one can, and it is done Spots.SMALL_TICKS later (FUN_004E3920)
 		cans -= 1
 		score += SMALL_SCORE
-		view.fly(SMALL_SCORE)
+		if view:
+			view.fly(SMALL_SCORE)
 		_skater.cry(0)
 		heard.emit(Sound.TAG_SMALL)
 		sp["count"] = Spots.SMALL_TICKS
@@ -162,7 +164,8 @@ func _place_at_point() -> void:
 	var table: Dictionary = Assets.json("gestures")
 	var seq: Dictionary = table["sequences"][tag["size"]][tag["chain"]]
 	var asked: Array = (seq["list"] as Array).slice(0, int(seq["count"]))
-	view.ask(asked, asked.map(func(g: float) -> int: return int(table["gestures"][int(g)][5])))
+	if view:
+		view.ask(asked, asked.map(func(g: float) -> int: return int(table["gestures"][int(g)][5])))
 
 
 func _gesture_motion(g: int) -> int:
@@ -259,7 +262,8 @@ func _gesture_done(count: int) -> void:
 func leave(counts := true) -> void:
 	var sp: Dictionary = _spots.list[tag["spot"]] if counts and not tag.is_empty() else {}
 	tag = {}
-	view.leave()
+	if view:
+		view.leave()
 	if not sp.is_empty() and int(sp["next"]) >= (sp["data"]["points"] as Array).size():
 		_spots.finish(sp)
 		Graffiti.used(sp["size"])
@@ -317,13 +321,15 @@ func tick() -> void:
 		sp["next"] = int(tag["step"]) + 1
 		(sp["decal"] as Paint).cover(int(sp["next"]), 0.0, Graffiti.picture(sp["size"]))
 		heard.emit(Sound.TAG_DONE if int(sp["next"]) >= (sp["data"]["points"] as Array).size() else Sound.TAG_STEPS[mini(int(tag["chain"]), Sound.TAG_STEPS.size() - 1)])
-		view.done(int(tag["fast"]))
+		if view:
+			view.done(int(tag["fast"]))
 		tag["pause"] = DONE_TICKS
 		tag["chain"] = int(tag["chain"]) + 1
 		tag["step"] = int(sp["next"])
 	elif result == 3:
 		heard.emit(Sound.TAG_MISSED)
-		view.missed()
+		if view:
+			view.missed()
 		tag["pause"] = MISSED_TICKS
 		tag["chain"] = 0
 		_skater.motion_goal = 133
