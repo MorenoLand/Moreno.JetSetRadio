@@ -764,17 +764,13 @@ func _draw_close(marked: bool) -> void:
 func _draw_keys() -> void:
 	_part("01c")
 	_draw_view(VIEW_AT[TYPE], _wide, true)
-	if _kana:
-		# the PC release leaves out two of the parts
-		PictureParts.draw(self, _info["pictures"]["048"].slice(0, -1))
-		PictureParts.draw(self, _info["pictures"]["098"].slice(0, 2) + _info["pictures"]["098"].slice(3))
-	else:
-		_part("038")
-		_part("094")
+	# the PC release leaves out two of the parts; the signs of the keys lie on the mark
+	PictureParts.draw(self, _info["pictures"]["048"].slice(0, -1) if _kana else _info["pictures"]["038"])
 	var wide := _wide_as((KANA if _kana else LATIN)[choice])
 	_part(["03c", "040", "044"][wide - 1], KEY_AT + Vector2(choice % ROW, choice / ROW) * KEY_STEP, -1 if wide == 1 else GREEN)
 	if letters.is_empty() and choice != ON:
 		_part("040", KEY_AT + Vector2(ON % ROW, ON / ROW) * KEY_STEP, GRAY)
+	PictureParts.draw(self, _info["pictures"]["098"].slice(0, 1) + _info["pictures"]["098"].slice(2) if _kana else _info["pictures"]["094"])
 	_part("020")
 
 
@@ -824,8 +820,6 @@ func _draw_tools() -> void:
 	elif choice in [TO_SHAPE, DO_SAVE, RESET]:
 		_part("068", {TO_SHAPE: Vector2.ZERO, DO_SAVE: Vector2(67.0, 0.0), RESET: Vector2(67.0, 83.0)}[choice], GREEN)
 	_part(PANELS[mode][1])
-	if PANELS[mode][2] != "":
-		_part(PANELS[mode][2])
 	var place := Rect2(GarageGraffiti.MIDDLE - _wide * 0.5, _wide)
 	var under: Array = painted.call() if painted.is_valid() else []
 	if under.size() > 0:
@@ -835,6 +829,8 @@ func _draw_tools() -> void:
 		draw_texture_rect(under[1], place, false)
 	draw_rect(place, FRAME_COLOR, false, 1.0)
 	_part("02c")
+	if PANELS[mode][2] != "":
+		_part(PANELS[mode][2])
 	if mode == LENS:
 		_part("080")
 		if choice >= FIRST_THING:

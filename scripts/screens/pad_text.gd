@@ -30,6 +30,7 @@ static func width_of(text: String, grown := 1.0) -> float:
 static func _parts(text: String) -> Array:
 	var parts: Array = []
 	var at := 0
+	text = text if not Input.get_connected_joypads().is_empty() else text.replace("$b1 Pad", "$b1")
 	while at < text.length():
 		if text[at] == "$" and at + 1 < text.length() and text[at + 1] in "bc":
 			var colors := text[at + 1] == "c"

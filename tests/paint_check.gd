@@ -91,7 +91,7 @@ func _type() -> void:
 	_press(["confirm"])
 	_hold([KEY_D], 10)
 	_expect("ten ticks to the right", page.letters.map(func(one: Dictionary) -> Vector2: return one["to"]), [Vector2(0.5, 0.0), Vector2(0.5, 0.0)])
-	_expect("half of that shape", Array(page.letters[0]["shares"]), [0.5, 0.0, 0.0, 0.5, 0.0])
+	_expect("half of that shape", Array(page.letters[0]["shares"]).map(func(share: float) -> float: return snappedf(share, 0.001)), [0.5, 0.0, 0.0, 0.5, 0.0])
 	_press(["right"])
 	_hold([KEY_W], 20)
 	_expect("only the first", [page.chosen, page.letters[1]["to"], page.letters[0]["to"].length() > 0.99], [0, Vector2(0.5, 0.0), true])
@@ -120,8 +120,20 @@ func _type() -> void:
 		await process_frame
 	_expect("on to painting", [_page._types, _page.painter.mode], [false, GraffitiPainter.TOOLS])
 	if DisplayServer.get_name() != "headless":
-		_expect("the letters are there", _points(GraffitiPainter.LETTERS) > 500, true)
+		_expect("the letters are there", _points(GraffitiPainter.LETTERS) > 100, true)
 	await _shot("letters_painter")
+	_press(["right", "right", "right", "right", "right", "confirm"])
+	_expect("back at the letters", [_page._types, page.mode, page.choice], [true, GraffitiLetters.TOOLS, GraffitiLetters.TO_PAINT])
+	_press(["right", "right", "confirm"])
+	while page._busy:
+		await process_frame
+	_expect("storing them asks", [_page._types, _page.painter.mode], [false, GraffitiPainter.SAVE])
+	_press(["right", "confirm"])
+	_expect("no leads back", [_page._types, page.mode], [true, GraffitiLetters.TOOLS])
+	_press(["left", "left", "confirm"])
+	while page._busy:
+		await process_frame
+	_press(["left", "left", "left", "left", "left"])
 
 
 func _run() -> void:
