@@ -3,10 +3,12 @@
 While tools/rig.py adds trees, shadows and motions to a builder it notes where in the archives they are; a file that has nothing else in
 it is listed in assets/models.json when it is saved:
 
-    ["body", [archive, member, base], address, name, {texture: [number, archive, member, place, clear]}, [place, turn]]    (the last only when given)
+    ["body", [archive, member, base], address, name, {texture: [number, archive, member, place, clear]}, [place, turn], kind]    (the last two only when given)
     ["shadow", number of the body, [archive, member, base], address, name]
     ["clip", number of the body, [archive, member, base], address or [address], name]    (only what the motion moves)
     ["names", {material: name}]
+    ["shot", name, frames, [[number of the body, [archive, member, base], [address], whether it starts again], ...]]    one animation of them all
+    ["items", [archive, member, base], [archive, member, place], [[name, address, address of the motion or 0], ...]]    the whole file of the cans
     ["moves", number of the body, [archive, member, base], [address, or [address] with keys on single frames, ...]]
 
 The number of a texture tells the ones that are the same in the file. The addresses are those of the block the member is loaded at.
@@ -105,6 +107,17 @@ def clip(builder, nodes, m, name):
     """The step for one motion that is added under a name of its own."""
     number, at = body(builder, nodes), m.place and place(m.place[0])
     return ["clip", number, at, motion(m), name] if at and number is not None else None
+
+
+def shot(builder, name, length, moves):
+    """The step for the animation of a scene of the story; moves has (nodes, motion, whether it starts again)."""
+    rows = [[body(builder, nodes), m.place and place(m.place[0]), m.place and motion(m), int(bool(loops))] for nodes, m, loops in moves]
+    return ["shot", name, length, rows] if all(row[0] is not None and row[1] for row in rows) else None
+
+
+def whole(builder, steps):
+    """The steps of a file whose exporter knows them all."""
+    builder.steps, builder.noted, builder.named = steps, sizes(builder), names(builder)
 
 
 def saved(builder, path):

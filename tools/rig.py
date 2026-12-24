@@ -32,11 +32,12 @@ def _pictures(shown, keys):
     return out
 
 
-def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=None, rotation=None, style=None):
+def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=None, rotation=None, style=None, kind=None):
     """Add the tree at root to the builder.
 
     texture_for(texture id) returns (key, png bytes, has alpha) or None for an untextured polygon.
     style(primitive), when given, returns the name of its material or None to leave it out; it sees the volumes too.
+    kind is the name of that style for recipe.py.
     Without it a strip that is added to what is behind it gets a material called "add".
     translation and rotation, when given, replace the position and angles of the root object.
     Returns [(object, node index)] in tree order, the joints of the skin.
@@ -50,9 +51,9 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
     with recipe.Note(builder) as note:
         order = _add_skinned_tree(builder, blob, objs, root, asked, name, translation, rotation, style)
         pictures, place = _pictures(shown, builder.keys), recipe.place(blob)
-        if place and pictures is not None and (translation is None) == (rotation is None) and style is None:
+        if place and pictures is not None and (translation is None) == (rotation is None) and (style is None) == (kind is None):
             builder.bodies[len(builder.steps)] = [node for _, node in order]
-            note.step = ["body", place, root, name, pictures] + ([[list(translation), list(rotation)]] if translation is not None else [])
+            note.step = ["body", place, root, name, pictures] + ([[list(translation), list(rotation)]] if translation is not None else [[]] if kind else []) + ([kind] if kind else [])
     return order
 
 

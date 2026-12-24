@@ -39,6 +39,7 @@ import motion
 import ninja
 import program
 import pvr
+import recipe
 import rig
 import source
 
@@ -124,7 +125,7 @@ def export_scene(exe, game, out_dir, number):
         path = motion.read_camera(blob, blob.u32(camera + 4))
         entries = [words(blob, p, 4) for p in pointers(blob, objects)]
         length = max([path.frames] + [blob.u32(m + 4) for _, m, _, _ in entries if m])
-        channels, listing = [], []
+        channels, listing, moves = [], [], []
         for k, (tree, move, textures, flags) in enumerate(entries):
             slots = lists[textures] if textures else slots
             kind = next(v for bit, v in KINDS.items() if flags & bit)
@@ -148,15 +149,18 @@ def export_scene(exe, game, out_dir, number):
                 return ("glass mirror" if kind == "glass" and p.mirror >= 0 else kind) + (" own" if own else " dark" if kind == "glass" and p.ignore_ambient else "") + bare_corner + see
 
             label = "shot%d_%d" % (n, k)
-            order = rig.add_skinned_tree(builder, blob, objs, tree, texture_for, label, style=style)
+            order = rig.add_skinned_tree(builder, blob, objs, tree, texture_for, label, style=style, kind=kind)
             if move:
                 m = motion.read_keyed(blob, move, len(order))
                 channels += channels_of(m, order, flags & 0x10, length)
+                moves.append(([node for _, node in order], m, flags & 0x10))
             listing.append({"node": label, "kind": kind})
             if flags & 0x1C0:
                 listing[-1]["wall"] = 0 if flags & 0x40 else 1 if flags & 0x80 else 2
         if channels:
-            builder.add_animation("shot%d" % n, channels, FPS)
+            with recipe.Note(builder) as note:
+                builder.add_animation("shot%d" % n, channels, FPS)
+                note.step = recipe.shot(builder, "shot%d" % n, length, moves)
         pair = [light(blob, p) for p in words(blob, lights, 2)]
         result["shots"].append({
             "frames": length, "voice": voices[n], "light": pair[0], "toon": pair[1], "objects": listing,

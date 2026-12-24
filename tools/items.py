@@ -31,6 +31,7 @@ import interface
 import motion
 import ninja
 import pvr
+import recipe
 import rig
 import scene
 import source
@@ -102,6 +103,7 @@ def export(game, out_dir):
         counts.append((name, sum(len(g["indices"]) for g in groups.values()) // 3, m.frames))
     path = os.path.join(out_dir, "models", "items.glb")
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    recipe.whole(builder, [["items", recipe.place(blob), list(png.origin), [[name, address, spin or 0] for name, address, spin in CANS]]])
     builder.save(path)
     os.makedirs(os.path.join(out_dir, "models", "gestures"), exist_ok=True)
     arrows = [("gestures/%s%d" % (kind, n), blob.u32(trees + 4 * n), blob.u32(moves + 4 * n)) for kind, (trees, moves) in GESTURES.items() for n in range(1, GESTURE_COUNT)]
@@ -134,16 +136,17 @@ def skates(game, out_dir):
     textures = list(pvr.iter_textures(pack))
     word = lambda at: source.unpack_from("I", pack, at)[0]
     places = [place[0] for place in pvr.locate(pack)]
-    out = {"shocks": []}
+    out, first = {"shocks": []}, None
     os.makedirs(os.path.join(out_dir, "models", "skates"), exist_ok=True)
     os.makedirs(os.path.join(out_dir, "images", "skates"), exist_ok=True)
     for n, number in enumerate(SHOCKS):
         t = textures[places.index(word(word(word(12) + 4 * number) + 8))]
         out["shocks"].append("images/skates/shock%d.png" % n)
+        png = pvr.png_bytes(t[3], t[4], pvr.decode(t[1], t[2], t[3], t[4], t[5]))
+        first = first or png
         with open(os.path.join(out_dir, out["shocks"][-1]), "wb") as f:
-            f.write(pvr.png_bytes(t[3], t[4], pvr.decode(t[1], t[2], t[3], t[4], t[5])))
-    with open(os.path.join(out_dir, out["shocks"][0]), "rb") as f:
-        look = "picture", f.read(), True
+            f.write(png)
+    look = "picture", first, True
     for name, (address, move) in SKATES.items():
         builder = glb.Builder()
         order = rig.add_skinned_tree(builder, blob, objs, address, lambda n: look, name)

@@ -28,6 +28,7 @@ class Strip:
 	var both_sides := false
 	var clear := false
 	var own_light := false                 # drawn in its own colour whatever the light
+	var no_ambient := false
 	var mirror := NO_TEXTURE               # the texture an environment mapped strip reflects
 	var blend: Array = []                  # source and destination factor of a see-through strip
 	var wrap := 0                          # past the edge of the picture: 8 mirrored across, 4 down, 2 held across, 1 down (FUN_00598E70)
@@ -214,6 +215,7 @@ func _strips(at: int, kind: int, flags: int, texture: int, diffuse: int, blend: 
 		made.clear = flags & 0x08 != 0
 		made.own_light = flags & 0x01 != 0
 		made.mirror = mirror
+		made.no_ambient = flags & 0x04 != 0
 		made.blend = key[4]
 		made.wrap = key[5]
 		found[key] = made

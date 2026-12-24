@@ -16,7 +16,8 @@ func _init(source: Ninja, into := GlbWriter.new()) -> void:
 
 
 ## Adds a tree and gives the nodes of its parts. `picture_of` gives [key, image, whether it has holes] for the number of a texture, or an empty list.
-func body(parts: Array[Ninja.Part], picture_of: Callable, name: String, placed := []) -> Array:
+## A `kind` is how an object of the story is drawn (_label).
+func body(parts: Array[Ninja.Part], picture_of: Callable, name: String, placed := [], kind := "") -> Array:
 	var worlds := Ninja.worlds(parts)
 	var nodes := []
 	for n in parts.size():
@@ -28,33 +29,36 @@ func body(parts: Array[Ninja.Part], picture_of: Callable, name: String, placed :
 		nodes.append(writer.node(name if part.parent < 0 else "%s_part%02d" % [name, n], more, nodes[part.parent] if part.parent >= 0 else -1))
 	var groups := {}
 	for strip in _source.strips(parts):
-		if strip.volume or strip.corners.is_empty():
+		var label := _label(strip, kind) if kind else "add" if strip.blend == ADDED else ""
+		if strip.corners.is_empty() or (label.is_empty() if kind else strip.volume):
 			continue
-		var added := strip.blend == ADDED
+		var plays := kind.is_empty() and label.is_empty()
 		# how much of a polygon without colours of its own is seen is up to its diffuse; what is all clear is not drawn
 		var plain := strip.corners.all(func(corner: Array) -> bool: return corner[3] < 0)
-		var seen := strip.diffuse >> 24 if not added and strip.clear and plain else 255
+		var seen := strip.diffuse >> 24 if plays and strip.clear and plain else 255
 		if seen == 0:
 			continue
-		var fades := not added and strip.clear and strip.corners.any(func(corner: Array) -> bool: return corner[3] >= 0 and corner[3] >> 24 < 255)
-		var found: Array = picture_of.call(strip.texture) if strip.texture >= 0 else []
+		var fades := plays and strip.clear and strip.corners.any(func(corner: Array) -> bool: return corner[3] >= 0 and corner[3] >> 24 < 255)
+		var reflects := strip.mirror >= 0 and label.begins_with("glass")
+		var picture := strip.mirror if reflects else strip.texture
+		var found: Array = picture_of.call(picture) if picture >= 0 else []
 		var image: Image = null
 		var look: Variant = null
 		if found:
 			image = found[1]
-			var sheet := StripEdges.settle(strip, image.get_size())
+			var sheet := 0 if reflects else StripEdges.settle(strip, image.get_size())
 			look = [found[0], sheet]
 			if sheet & (StripEdges.ACROSS | StripEdges.DOWN) and not writer.pictures.has(look):
 				image = StripEdges.mirrored(image, sheet)
-		var key := [look, strip.both_sides, added, seen < 255 or fades, strip.own_light]
+		var key := [look, strip.both_sides, label, seen < 255 or fades, kind.is_empty() and strip.own_light]
 		if not groups.has(key):
 			groups[key] = {"places": [], "sheet": [], "normals": [], "colours": PackedInt32Array(), "joints": [], "image": image, "mask": found and found[2]}
 		var group: Dictionary = groups[key]
 		for corner: Array in strip.corners:
 			group["places"].append(Ninja.point(worlds[corner[4]], corner[0]))
 			group["normals"].append(Ninja.normal(worlds[corner[4]], corner[1]) if corner[1] != null else null)
-			group["sheet"].append(corner[2])
-			group["colours"].append(_colour(corner[3], strip.diffuse, not found.is_empty(), strip.clear))
+			group["sheet"].append([(corner[1][0] + 1.0) * 0.5, (corner[1][1] + 1.0) * 0.5] if reflects and corner[1] != null else corner[2])
+			group["colours"].append(_colour(corner[3], strip.diffuse, found and not kind, strip.clear))
 			group["joints"].append(corner[4])
 	for key: Array in groups:
 		var group: Dictionary = groups[key]
@@ -62,11 +66,22 @@ func body(parts: Array[Ninja.Part], picture_of: Callable, name: String, placed :
 		var lit: bool = not key[4] and not group["normals"].has(null)
 		if not lit:
 			group["normals"] = null
-		group["material"] = writer.material(number, key[1], group["mask"], key[3] or key[2], not lit, "add" if key[2] else "")
+		group["material"] = writer.material(number, key[1], group["mask"], key[3] or kind.is_empty() and key[2] == "add", not lit, key[2])
 	if groups:
 		var mesh := writer.mesh(name + "_body", groups.values())
 		writer.node(name + "_skin", {"mesh": mesh, "skin": writer.skin(nodes, worlds.map(Ninja.inverse))})
 	return nodes
+
+
+# How a strip of the story is drawn, the name of its material; empty for one that is left out.
+static func _label(strip: Ninja.Strip, kind: String) -> String:
+	if strip.volume or kind == "volume":
+		return "volume" if strip.volume and kind == "volume" else ""
+	var see := "" if strip.blend.is_empty() else " add" if strip.blend[1] == 1 else " mix"
+	var own := " own" if strip.own_light and kind != "lit" else " dark" if kind == "glass" and strip.no_ambient else ""
+	var painted := strip.corners.any(func(corner: Array) -> bool: return corner[3] >= 0)
+	var bare := " painted" if painted else " flat" if strip.corners.any(func(corner: Array) -> bool: return corner[1] == null) else ""
+	return ("glass mirror" if kind == "glass" and strip.mirror >= 0 else kind) + own + bare + see
 
 
 static func _rest(part: Ninja.Part) -> Array:
@@ -118,6 +133,25 @@ func motions(parts: Array[Ninja.Part], nodes: Array, list: Array) -> void:
 
 ## One motion as an animation with a name of its own, only of what it moves.
 func clip(parts: Array[Ninja.Part], nodes: Array, move: Dictionary, name: String) -> void:
+	var channels := _moved(parts, nodes, move)
+	if channels:
+		writer.animation(name, channels, FRAMES)
+
+
+## The motions of a shot of the story as one animation of so many frames: rows of [parts, nodes, motion, whether it starts again at its
+## end], one that does not stays as it ended.
+func shot(name: String, length: int, rows: Array) -> void:
+	var channels := []
+	for row: Array in rows:
+		var frames := int(row[2]["frames"])
+		for channel: Array in _moved(row[0], row[1], row[2]):
+			var values: Array = channel[2]
+			channels.append([channel[0], channel[1], range(length).map(func(f: int) -> Array: return values[f % frames if row[3] else mini(f, frames - 1)])])
+	if channels:
+		writer.animation(name, channels, FRAMES)
+
+
+static func _moved(parts: Array[Ninja.Part], nodes: Array, move: Dictionary) -> Array:
 	var channels := []
 	for n in parts.size():
 		var entry: Dictionary = move["entries"][n]
@@ -127,8 +161,7 @@ func clip(parts: Array[Ninja.Part], nodes: Array, move: Dictionary, name: String
 			channels.append([nodes[n], "rotation", _turns(entry["turn"], parts[n].flags)])
 		if entry.has("size"):
 			channels.append([nodes[n], "scale", entry["size"]])
-	if channels:
-		writer.animation(name, channels, FRAMES)
+	return channels
 
 
 static func _turns(angles: Array, flags: int) -> Array:
