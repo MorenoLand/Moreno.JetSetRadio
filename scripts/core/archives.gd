@@ -9,6 +9,8 @@ const MADE_OF := 0x7FFFFFFF
 const ENTRY := 0x48
 const NAME := 0x40
 const PICTURES := "CUSTOM/IMAGES.ARC"
+const NOTICE := "images/notice.png"        # cut out of a sheet of the English logos
+const NOTICE_AT := ["U_SEGALOGO.AFS", 3, 1, Rect2i(8, 8, 624, 448)]
 const TEXTS := ["instructions", "credits"]
 const LANGUAGES := ["en", "es", "jp", "it", "fr", "de", "jp2", "jp3"]
 const TALKS := {"voice": "E_SND_SE.AFS", "radio": "E_SND_MUSEN.AFS", "dj": "SND_DJTALK.AFS"}
@@ -45,9 +47,18 @@ static func of_pc() -> bool:
 
 
 static func picture(relative: String) -> Image:
+	if relative == NOTICE:
+		return _notice()
 	var bytes := member(PICTURES, relative.trim_prefix("images/").to_lower()) if of_pc() and relative.begins_with("images/") else PackedByteArray()
 	var image := Image.new()
 	return image if not bytes.is_empty() and image.load_png_from_buffer(bytes) == OK else null
+
+
+static func _notice() -> Image:
+	var pack := member(data(NOTICE_AT[0]), int(NOTICE_AT[1]))
+	var places := Pvr.places(pack)
+	var sheet: Image = Pvr.image(pack, places[NOTICE_AT[2]][0], places[NOTICE_AT[2]][1]) if places.size() > int(NOTICE_AT[2]) else null
+	return sheet.get_region(NOTICE_AT[3]) if sheet else null
 
 
 static func film(relative: String) -> String:

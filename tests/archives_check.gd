@@ -23,6 +23,8 @@ func _init() -> void:
 		_failed += files.size() - found
 		same += found
 		print("ok   " if found == files.size() else "FAIL ", kind, ": ", found, " of ", files.size())
+	var notice := Archives.picture(Archives.NOTICE)
+	_expect("notice", notice != null and notice.get_data() == Image.load_from_file(Assets.path(Archives.NOTICE)).get_data(), true)
 	if Archives.of_pc():
 		var pictures := Array(DirAccess.get_files_at(Assets.path("images"))).filter(func(file: String) -> bool: return file != "notice.png")
 		var alike := pictures.filter(func(file: String) -> bool:
