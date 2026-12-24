@@ -1293,7 +1293,6 @@ func start_jump(kind: int = JUMP_NORMAL) -> void:
 	elif kind == JUMP_WALL:
 		_air_motion = 74
 		motion_goal = (49 if hop else 48) if wall_side else (54 if hop else 53)
-		_shove = Vector3(-3.0 if wall_side else 3.0, 0.0, 0.0)
 	elif GRIND_MOTIONS.has(motion_goal):
 		_air_motion = motion_goal + (2 if hop else 1)
 		motion_goal = _air_motion
@@ -1325,6 +1324,7 @@ func start_jump(kind: int = JUMP_NORMAL) -> void:
 	elif kind == JUMP_RAIL:
 		_take_off_turn(0x50, 0x54, 0x58)
 	elif kind == JUMP_WALL:
+		_shove = Vector3(-3.0 if wall_side else 3.0, 0.0, 0.0)
 		_wall_jump_turn()
 	_make_ready()
 	if goals:
