@@ -14,6 +14,7 @@ const SHARED_GO_ON := [0, 1, 2, 3, 4, 5, 6, 12, 13, 14, 15, 18]     # those of t
 const OWN := 33                        # and the second bank of the skater who plays
 const STAGE := 34                      # the bank of the stage, which has the voices of its people,
 const STAGE_SEQ := 35                  # and the sounds of its sequences
+const VOICE := 64                      # the voices of the skaters, by their characters from here on
 const STREAM := 36                     # and the long ones that are streamed (kind 0x12)
 # all stages share one list of sequences (FUN_00547FC0): the names by their numbers, those that go on, and the one the second stage does without
 const SEQUENCES := ["shibuya_seq_s_shi", "shibuya_seq_s_shi", "shibuya_seq_s_shi", "shibuya_seq_s_shi", "shibuya_seq_s_shi", "shibuya_seq_s_shi", "kogane_seq_s_kog", "shibuya_seq_s_shi",
@@ -267,7 +268,7 @@ static func _foe_file(id: int) -> String:
 
 static func _foe_bank(kind: int) -> int:
 	var made: Dictionary = Assets.json("audio/sfx")
-	return int(made.get("common", -1) if kind == COMMON else made["characters"][character]["effects"] if kind == OWN else made["stages"].get(stage, -1) if kind == STAGE else made.get("enemies", {}).get(str(kind), -1))
+	return int(made["characters"][kind - VOICE]["voice"] if kind >= VOICE else made.get("common", -1) if kind == COMMON else made["characters"][character]["effects"] if kind == OWN else made["stages"].get(stage, -1) if kind == STAGE else made.get("enemies", {}).get(str(kind), -1))
 
 
 ## Whether a sound of the enemies goes on until it is ended.

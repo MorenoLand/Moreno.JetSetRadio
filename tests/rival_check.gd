@@ -46,7 +46,10 @@ func _mission(member: int) -> void:
 	var wanted: int = _stage._mission._events.filter(func(e: Array) -> bool: return int(e[0]) == Mission.RIVAL).size()
 	_expect("rivals of mission %d" % member, _stage._rivals.size(), wanted)
 	for slot: int in _stage._rivals:
-		await _follow(member, slot, _stage._rivals[slot])
+		var rival: Rival = _stage._rivals[slot]
+		await _follow(member, slot, rival)
+		if is_instance_valid(rival):
+			_expect("%d/%d is heard" % [member, slot], [rival.skater.heard_by == _stage._police.voices, rival.skater._said > 0], [true, true])
 	_stage.queue_free()
 	await process_frame
 

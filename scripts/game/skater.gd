@@ -101,6 +101,9 @@ const JUMP_PIPE := 3                          # 0x4808, off a curved ramp
 var character := 0
 var pad := Pad.new()
 var silent := false
+var heard_by: EnemyVoices = null       # a rival is heard from where he is
+var wet := false                       # he stands in water (+0x548)
+var _said := 0
 var goals: Goals                       # what a lesson asks for
 var move := 0                          # +0x894: what the practice looks for (Practice), of this tick
 var tricks: TrickView                  # who counts what the skater does; nobody for a rival
@@ -332,8 +335,17 @@ func _make_ready() -> void:
 ## The skater calls out: a line of the voice (the banks of +0xAC, by the character).
 func cry(number: int) -> void:
 	var characters: Array = Assets.json("audio/sfx").get("characters", [])
-	if not silent and character >= 0 and character < characters.size():
+	if heard_by:
+		_call(Sound.VOICE + character, number)
+	elif not silent and character >= 0 and character < characters.size():
 		Sound.sfx(Sound.of_bank(int(characters[character]["voice"]), number))
+
+
+func _call(bank: int, number: int) -> void:
+	# every one of them is heard to its end (FUN_004EEE70)
+	heard_by.brought[bank] = true
+	_said += 1
+	heard_by.say(self, bank << 16 | number, _said)
 
 
 ## The sound of an item he takes.
@@ -342,8 +354,11 @@ func take(number: int) -> void:
 
 
 func _noise(number: int) -> void:
-	# a sound of the skates and the body (+0xB0): the bank every stage has
-	if not silent:
+	# a sound of the skates and the body (+0xB0): the bank every stage has; FUN_004EF2E0: a rival has the first nine
+	if heard_by:
+		if number < 9:
+			_call(Sound.COMMON, number)
+	elif not silent:
 		Sound.sfx(Sound.of_bank(int(Assets.json("audio/sfx").get("common", 5)), number))
 
 
@@ -356,7 +371,13 @@ func _hits(plain: int) -> void:
 func _loop(at: int, number: int) -> void:
 	# the end of FUN_004EB830: what goes on while the motion grinds or sprays
 	var player := _loops[at]
-	if number < 0 or silent:
+	if heard_by:
+		if number < 0:
+			heard_by.hush(self, -1 - at)
+		else:
+			heard_by.brought[Sound.COMMON] = true
+			heard_by.say(self, Sound.COMMON << 16 | number, -1 - at)
+	elif number < 0 or silent:
 		player.stop()
 	elif not player.playing:
 		player.stream = Sound.foe_stream((Sound.COMMON << 16) + number)
@@ -366,6 +387,7 @@ func _loop(at: int, number: int) -> void:
 func _move_sounds() -> void:
 	# FUN_004F0020, FUN_004F01F0 and FUN_004F02C0
 	var step: int = STEPS[_surface] if _surface >= 0 and _surface < STEPS.size() else -1
+	step = 17 if _burst > 0 else 15 if wet else step
 	if anim.stepped and step >= 0:
 		_noise(step)
 	_loop(0, -1 if anim.marks & 1 == 0 else 1 if _surface in SOFT_RAILS else 2)

@@ -95,6 +95,7 @@ func tick() -> void:
 	var water := _skater.probe.ground(_skater.global_position + Vector3.UP * WATER_ABOVE, _skater.global_position + Vector3.DOWN * WATER_BELOW, 8) if _skater.probe.typed else {}
 	var wet := not water.is_empty() and WorldProbe.type_of(water) == WATER
 	var speed := _skater.speed / Skater.TICK
+	_skater.wet = wet
 	if wet and absf(speed) * RING > 0.5:
 		# FUN_004E2EE0
 		_leave("ring", water["position"], Basis(Vector3.UP, _skater.heading) * Basis.from_scale(Vector3(randf() + absf(speed) * RING, randf() + absf(speed) * RING, 1.0)))
