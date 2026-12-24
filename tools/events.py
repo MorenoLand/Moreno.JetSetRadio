@@ -33,6 +33,7 @@ import rig
 BASE, PICTURES_BASE = 0x8C900000, 0x8CDA0000
 PAIRS, PICTURES = 0x825C30, 0x825DF0
 STARTS, GETS_READY = 14, 28             # the events of a mission that name a scene
+LAST_STAGE = {0x5A, 0x67}               # the last stage starts these by itself (FUN_00450830)
 CAMERA, FIGURE, WAY, HOLDS, ROUND = 0x07, 0x21, 0x24, 0x26, 0x28
 MODEL, MODEL_WAY, MODEL_HOLDS, MODEL_ROUND, MODEL_GONE, BINDS = 0x2D, 0x2F, 0x31, 0x34, 0x38, 0x56
 SKATER_WAY, SKATER_MOTION, STREAM, END = 0x3B, 0x3D, 0x5D, 100
@@ -171,7 +172,7 @@ def main(argv):
     out_dir = option("--out", "assets")
     with open(os.path.join(out_dir, "missions.json")) as f:
         missions = json.load(f)["data"]
-    wanted = sorted({int(e[1]) for m in missions if m for e in m["events"] if int(e[0]) in (STARTS, GETS_READY)})
+    wanted = sorted({int(e[1]) for m in missions if m for e in m["events"] if int(e[0]) in (STARTS, GETS_READY)} | LAST_STAGE)
     exporter, listing = Exporter(option("--game", "build/xbla"), option("--exe", "build/exe"), out_dir), {}
     for number in wanted:
         listing[number] = exporter.scene(number)
