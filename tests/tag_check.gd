@@ -47,6 +47,7 @@ func _spray(index: int, level: int) -> void:
 	_stage._place(inside, 0.0)
 	_stage._skater.mode = Skater.MODE_GROUND
 	_expect("the spot found at class %d" % level, _stage._spots.near(_stage._skater.global_position), index)
+	_stage._skater.safe = 100000        # nobody may end it
 	_stage._tagger.start(index)
 	if level == 1:
 		wanted = Tagger.SMALL_SCORE
