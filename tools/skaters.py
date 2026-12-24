@@ -20,6 +20,7 @@ import ninja
 import play
 import pvr
 import rig
+import source
 import spots
 
 TURN = 2.0 * math.pi / 65536.0
@@ -55,13 +56,13 @@ def hull(data):
     """The spheres things are hit with: [object of the tree, x, y, z, radius], from the tree of spheres that the record of the
     character (table B of the container) points to at +0x6C. It has the objects of the first tree, in the same order."""
     def u32(at):
-        return struct.unpack_from(">I", data, at)[0]
+        return source.unpack_from("I", data, at)[0]
     out = []
 
     def visit(at):
         while at:
-            kind, _, shape = struct.unpack_from(">HHI", data, at)
-            out.append([len(out)] + [round(v, 4) for v in struct.unpack_from(">4f", data, shape)] if kind == 2 else None)
+            kind, _, shape = source.unpack_from("HHI", data, at)
+            out.append([len(out)] + [round(v, 4) for v in source.unpack_from("4f", data, shape)] if kind == 2 else None)
             visit(u32(at + 0x3C))
             at = u32(at + 0x40)
 
@@ -72,7 +73,7 @@ def hull(data):
 def points(data):
     """The named points of the figure, from the lists at +8 of the objects of the same tree: by number [object, x, y, z]."""
     def u32(at):
-        return struct.unpack_from(">I", data, at)[0]
+        return source.unpack_from("I", data, at)[0]
     out, seen = {}, [0]
 
     def visit(at):
@@ -80,7 +81,7 @@ def points(data):
             held, number = u32(at + 8), seen[0]
             seen[0] += 1
             for i in range(u32(held + 4) if held else 0):
-                *place, name = struct.unpack_from(">3fI", data, u32(held) + 16 * i)
+                *place, name = source.unpack_from("3fI", data, u32(held) + 16 * i)
                 out[name] = [number] + [round(v, 4) for v in place]
             visit(u32(at + 0x3C))
             at = u32(at + 0x40)
@@ -95,7 +96,7 @@ def back(character):
     the character points at it at +0x74; it is laid out like the spots of the stages (spots.py)."""
     blob = character.blob
     at = blob.u32(blob.u32(blob.base + 8) + 0x74)
-    f = lambda o, n: [round(v, 4) for v in struct.unpack_from(">%df" % n, blob.data, o - blob.base)]
+    f = lambda o, n: [round(v, 4) for v in source.unpack_from("%df" % n, blob.data, o - blob.base)]
     nodes, prims = ninja.read_tree(blob, character.objects, blob.u32(at + 0xFC))
     worlds = ninja.world_matrices(nodes)
     quad = spots.corners(prims, worlds, spots.paint(blob, nodes, blob.u32(at + 0xFC), blob.u32(at + 0x100)))
@@ -246,7 +247,7 @@ def main(argv):
     out_dir = argv[argv.index("--out") + 1] if "--out" in argv else "assets"
     only = int(argv[argv.index("--only") + 1]) if "--only" in argv else None
     exe = argv[argv.index("--exe") + 1] if "--exe" in argv else "build/exe"
-    arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "PLAYER.AFS"))
+    arc = afs.Archive(os.path.join(source.folder(game), "PLAYER.AFS"))
     listing = []
     for n, member in enumerate(members(exe)):
         if only is not None and n != only:

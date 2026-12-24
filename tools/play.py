@@ -37,6 +37,7 @@ import afs
 import motion
 import ninja
 import pvr
+import source
 
 
 MOTIONS = 176      # entries of the motion array of the first tree
@@ -48,11 +49,11 @@ class Character:
         self.ptex = ptex
         self.blob = ninja.Blob(play, 0)
         self.objects = ninja.find_objects(self.blob)
-        a = struct.unpack_from(">I", play, 4)[0]
+        a = source.unpack_from("I", play, 4)[0]
         self.table = []
         o = a
         while o + 8 <= len(play):
-            kind, off = struct.unpack_from(">II", play, o)
+            kind, off = source.unpack_from("II", play, o)
             if kind == 0:
                 break
             self.table.append((kind, off))
@@ -64,22 +65,22 @@ class Character:
 
     def _lists(self):
         data = self.ptex
-        a = struct.unpack_from(">I", data, 4)[0]
+        a = source.unpack_from("I", data, 4)[0]
         out = []
         o = a
         # table A holds pairs (record offset, address array offset); read each record
         seen = []
         while o + 4 <= len(data):
-            rec = struct.unpack_from(">I", data, o)[0]
+            rec = source.unpack_from("I", data, o)[0]
             if rec == 0 or rec + 8 > len(data) or rec in seen:
                 break
             seen.append(rec)
             o += 8
         for rec in seen:
-            header, count = struct.unpack_from(">II", data, rec)
+            header, count = source.unpack_from("II", data, rec)
             if count > 16:
                 continue
-            addresses = list(struct.unpack_from(">%dI" % count, data, rec + 8))
+            addresses = list(source.unpack_from("%dI" % count, data, rec + 8))
             out.append(addresses)
         return out
 
@@ -92,7 +93,7 @@ class Character:
             return out
         o = start
         while o + 4 <= len(data) and len(out) < MOTIONS:
-            ptr = struct.unpack_from(">I", data, o)[0]
+            ptr = source.unpack_from("I", data, o)[0]
             o += 4
             m = motion.read(self.blob, ptr, objects) if ptr else None
             if m is None:
@@ -125,7 +126,7 @@ class Character:
 
 
 def load(game, member):
-    arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "PLAYER.AFS"))
+    arc = afs.Archive(os.path.join(source.folder(game), "PLAYER.AFS"))
     return Character(arc.read(member), arc.read(member + 1))
 
 
@@ -135,7 +136,7 @@ def main(argv):
         return 0
     game = argv[argv.index("--game") + 1] if "--game" in argv else "build/xbla"
     only = int(argv[argv.index("--member") + 1]) if "--member" in argv else None
-    arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "PLAYER.AFS"))
+    arc = afs.Archive(os.path.join(source.folder(game), "PLAYER.AFS"))
     for m in range(len(arc.members)):
         d = arc.read(m)
         if d[:4] != b"YALP" or (only is not None and m != only):

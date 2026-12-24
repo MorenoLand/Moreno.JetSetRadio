@@ -33,6 +33,7 @@ as bank 1) and the second one (15 sounds, bank 2) follow. Sounds 0 to 9 and 14 a
 import os
 import struct
 import sys
+import source
 import wave
 
 DIFF = (1, 3, 5, 7, 9, 11, 13, 15, -1, -3, -5, -7, -9, -11, -13, -15)
@@ -131,7 +132,7 @@ def export(game, exe, out_dir, archive="E_SND_SE.AFS"):
     import program
     img = manifest.Image(os.path.join(exe, "image.bin"))
     by_address = dict(manifest.read_load_lists(img))
-    arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", archive))
+    arc = afs.Archive(os.path.join(source.folder(game), archive))
     # the sound list numbers: 0 is the common bank; the first banks of the characters (flag 1) and the second
     # ones (flag 2) follow in the order of the characters; the other lists (members above 35) are for areas
     first, second = [], []
@@ -199,7 +200,7 @@ def main(argv):
     only = int(argv[argv.index("--member") + 1]) if "--member" in argv else None
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import afs
-    arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", name))
+    arc = afs.Archive(os.path.join(source.folder(game), name))
     for member in range(len(arc)):
         if only is not None and member != only:
             continue

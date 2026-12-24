@@ -36,6 +36,7 @@ Camera motions of the scenes are a different, plainer layout (`read_camera`):
 with 16-byte keys {frame, x, y, z} for position and target and 8-byte keys {frame, angle} for roll and view.
 """
 import bisect
+import source
 import math
 import struct
 
@@ -53,19 +54,19 @@ def read(blob, ptr, objects):
     """The object motion at ptr for a tree of `objects` objects, or None if it does not look like one."""
     if not blob.has(ptr, 4) or ptr - blob.base + 8 > blob.size:
         return None
-    flags, frames, table = struct.unpack_from(">HHI", blob.data, ptr - blob.base)
+    flags, frames, table = source.unpack_from("HHI", blob.data, ptr - blob.base)
     if flags not in (0x11, 0x15) or frames == 0 or not blob.has(table, 4):
         return None
     if table - blob.base + objects * 16 > blob.size:
         return None
     entries = []
     for i in range(objects):
-        mask, pos, ang, scl = struct.unpack_from(">4I", blob.data, table - blob.base + i * 16)
+        mask, pos, ang, scl = source.unpack_from("4I", blob.data, table - blob.base + i * 16)
         entry = {}
         if mask & 0x01 and blob.has(pos, 4) and pos - blob.base + frames * 12 <= blob.size:
             entry["pos"] = [blob.f32s(pos + f * 12, 3) for f in range(frames)]
         if mask & 0x10 and blob.has(ang, 2) and ang - blob.base + frames * 6 <= blob.size:
-            entry["ang"] = [struct.unpack_from(">3h", blob.data, ang - blob.base + f * 6) for f in range(frames)]
+            entry["ang"] = [source.unpack_from("3h", blob.data, ang - blob.base + f * 6) for f in range(frames)]
         if mask & 0x04 and blob.has(scl, 4) and scl - blob.base + frames * 12 <= blob.size:
             entry["scl"] = [blob.f32s(scl + f * 12, 3) for f in range(frames)]
         entries.append(entry)
@@ -76,7 +77,7 @@ def read_keyed(blob, ptr, objects):
     """The motion with keys on single frames at ptr, one key per frame filled in, or None."""
     if not blob.has(ptr, 4) or ptr - blob.base + 12 > blob.size:
         return None
-    table, frames, kind, channels = struct.unpack_from(">IIHH", blob.data, ptr - blob.base)
+    table, frames, kind, channels = source.unpack_from("IIHH", blob.data, ptr - blob.base)
     if kind not in (3, 7) or channels not in (2, 3) or not 0 < frames < 4000 or not blob.has(table, 4):
         return None
     entries = []
@@ -85,11 +86,11 @@ def read_keyed(blob, ptr, objects):
         entry = {}
         # the table ends where the header begins: objects after the last entry are not moved
         if at + 8 * channels <= ptr:
-            words = struct.unpack_from(">%dI" % (2 * channels), blob.data, at - blob.base)
+            words = source.unpack_from("%dI" % (2 * channels), blob.data, at - blob.base)
             for channel, address, count in zip(("pos", "ang", "scl"), words, words[channels:]):
                 if address and count:
-                    form = ">I3i" if channel == "ang" else ">I3f"
-                    keys = [struct.unpack_from(form, blob.data, address - blob.base + 16 * k) for k in range(count)]
+                    form = "I3i" if channel == "ang" else "I3f"
+                    keys = [source.unpack_from(form, blob.data, address - blob.base + 16 * k) for k in range(count)]
                     entry[channel] = [_between(keys, f, channel == "ang") for f in range(frames)]
         entries.append(entry)
     return Motion(frames, kind, entries)
@@ -133,25 +134,25 @@ def read_camera(blob, ptr):
     """The camera motion record at ptr, or None."""
     if not blob.has(ptr, 4) or ptr - blob.base + 12 > blob.size:
         return None
-    data, frames, kind, interp = struct.unpack_from(">IIHH", blob.data, ptr - blob.base)
+    data, frames, kind, interp = source.unpack_from("IIHH", blob.data, ptr - blob.base)
     if kind != 0x01C1 or not blob.has(data, 4) or data - blob.base + 32 > blob.size:
         return None
-    pointers = struct.unpack_from(">4I", blob.data, data - blob.base)
-    counts = struct.unpack_from(">4I", blob.data, data - blob.base + 16)
+    pointers = source.unpack_from("4I", blob.data, data - blob.base)
+    counts = source.unpack_from("4I", blob.data, data - blob.base + 16)
     if frames > 4000:
         return None
 
     def vec(p, n):
         if n > 4000 or not blob.has(p, 4) or p - blob.base + 16 * n > blob.size:
             return None
-        return [(struct.unpack_from(">I", blob.data, p - blob.base + 16 * i)[0], blob.f32s(p + 16 * i + 4, 3))
+        return [(source.unpack_from("I", blob.data, p - blob.base + 16 * i)[0], blob.f32s(p + 16 * i + 4, 3))
                 for i in range(n)]
 
     def ang(p):
         # the count word of these two channels is not reliable; the keys run to the last frame
         out = []
         while blob.has(p, 4) and p - blob.base + 8 * (len(out) + 1) <= blob.size and len(out) < 4000:
-            key = struct.unpack_from(">Ii", blob.data, p - blob.base + 8 * len(out))
+            key = source.unpack_from("Ii", blob.data, p - blob.base + 8 * len(out))
             if out and key[0] <= out[-1][0]:
                 break
             out.append(key)

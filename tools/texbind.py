@@ -22,6 +22,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import pvr
+import source
 
 BASE = 0x82000000
 IMAGE_END = 0x83400000
@@ -31,7 +32,7 @@ MEMORY = (0x8C000000, 0x8E000000)
 class Bindings:
     def __init__(self, exe_dir, game_dir):
         self.image = open(os.path.join(exe_dir, "image.bin"), "rb").read()
-        self.root = os.path.join(game_dir, "DATA_BE", "JETRADIO")
+        self.root = source.folder(game_dir)
         self.names = {}
         with open(os.path.join(exe_dir, "partitions.tsv")) as f:
             for row in csv.DictReader(f, delimiter="\t"):

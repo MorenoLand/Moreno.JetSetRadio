@@ -42,6 +42,7 @@ import collision
 import layout
 import motion
 import ninja
+import source
 import traffic
 
 HULLS = {"1": 0x82D7EA28, "2": 0x82D816B0, "3": 0x82CCFCD0, "5": 0x82C9E7F8, "6": 0x82C93838}
@@ -177,7 +178,7 @@ class Shapes:
         return 0x8C000000 | (address & 0x01FFFFFF)
 
     def words(self, address, form):
-        return struct.unpack_from(">" + form, self.data, self.at(address) - self.base)
+        return source.unpack_from("" + form, self.data, self.at(address) - self.base)
 
     def shapes(self, address):
         out = []
@@ -221,7 +222,7 @@ class Stage(Shapes):
     def __init__(self, stage, game, exe):
         self.stage, self.game = stage, game
         name, member = layout.STAGE_ARCHIVES[stage]
-        super().__init__(afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", name)).read(member), layout.BLOB_BASE)
+        super().__init__(afs.Archive(os.path.join(source.folder(game), name)).read(member), layout.BLOB_BASE)
         self.image = open(os.path.join(exe, "image.bin"), "rb").read()
         self.program = open(os.path.join(exe, "jetsetradio.exe"), "rb").read()
         self.objects = ninja.find_objects(self.blob)

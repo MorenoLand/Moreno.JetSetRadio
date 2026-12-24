@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import ninja
 import play
+import source
 
 T1 = 0x9019E8          # 16-byte entries: slot, slot without energy, always, root flags
 T2 = 0x902488          # 0x40-byte records, two 0x20 halves
@@ -90,7 +91,7 @@ def member_of(exe_dir, index):
 
 def slots_of(game_dir, exe_dir):
     """Frame count and net root yaw of every animation slot, from the first character."""
-    arc = afs.Archive(os.path.join(game_dir, "DATA_BE", "JETRADIO", "PLAYER.AFS"))
+    arc = afs.Archive(os.path.join(source.folder(game_dir), "PLAYER.AFS"))
     c = play.Character(arc.read(member_of(exe_dir, 0)), arc.read(member_of(exe_dir, 0) + 1))
     motions = c.motions(len(ninja.tree_nodes(c.objects, c.trees[0])))
     out = []

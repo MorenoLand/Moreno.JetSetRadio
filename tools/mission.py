@@ -20,6 +20,8 @@ import os
 import struct
 import sys
 
+import source
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 DATA_BASE = 0x8CDE0000
@@ -157,7 +159,7 @@ def people_records(data):
         return []
 
     def u(o):
-        return struct.unpack_from(">I", data, o)[0]
+        return source.unpack_from("I", data, o)[0]
 
     def off(p):
         o = p - SET_BASE
@@ -179,10 +181,10 @@ def people_records(data):
             p = off(u(a + 4))
             waypoints = []
             if p is not None and b3 <= 64 and p + 12 * b3 <= n:
-                waypoints = tuple(struct.unpack_from(">3f", data, p + 12 * k) for k in range(b3))
+                waypoints = tuple(source.unpack_from("3f", data, p + 12 * k) for k in range(b3))
             if variant < 0x19 and waypoints:
                 out.append(Person(type, variant, b2, b3, waypoints,
-                                  *struct.unpack_from(">3I", data, a + 8), mission))
+                                  *source.unpack_from("3I", data, a + 8), mission))
             a += 20
         mission += 1
     return out
@@ -206,7 +208,7 @@ def spawns(data, mission):
         return []
 
     def u(o):
-        return struct.unpack_from(">I", data, o)[0]
+        return source.unpack_from("I", data, o)[0]
 
     def off(p):
         o = p - SET_BASE
@@ -234,9 +236,9 @@ def spawns(data, mission):
                     eo = off(e)
                     if eo is None or eo + 40 > n:
                         break
-                    kind, = struct.unpack_from(">i", data, eo)
-                    pos = struct.unpack_from(">3f", data, eo + 4)
-                    rot = struct.unpack_from(">3i", data, eo + 16)
+                    kind, = source.unpack_from("i", data, eo)
+                    pos = source.unpack_from("3f", data, eo + 4)
+                    rot = source.unpack_from("3i", data, eo + 16)
                     out.append(Spawn(kind, pos, rot, sector, mission))
                     a += 4
                     count += 1
@@ -281,7 +283,7 @@ def missions(game):
     if key in _cache:
         return _cache[key]
     import afs
-    data = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONDATA.AFS"))
+    data = afs.Archive(os.path.join(source.folder(game), "MISSIONDATA.AFS"))
     out = []
     for member in range(len(data.members)):
         blob = data.read(member)
@@ -289,23 +291,23 @@ def missions(game):
         seen = set()
         while off is not None and 0 <= off < len(blob) - 0x100 and off not in seen and blob[off:off + 4] == b"JMDc":
             seen.add(off)
-            if struct.unpack_from(">I", blob, off + 4)[0] != 2:
+            if source.unpack_from("I", blob, off + 4)[0] != 2:
                 break
-            place = struct.unpack_from(">I", blob, off + 0x5C)[0]
+            place = source.unpack_from("I", blob, off + 0x5C)[0]
             place = place - DATA_BASE if place else None
             commands = []
             while place is not None and 0 <= place <= len(blob) - 32:
-                words = struct.unpack_from(">8I", blob, place)
+                words = source.unpack_from("8I", blob, place)
                 if words[0] == 0:
                     break
                 commands.append(words)
                 place += 32
-            set_id = struct.unpack_from(">I", blob, off + 0x10)[0]
-            out.append(Mission(SLOTS.get(struct.unpack_from(">I", blob, off + 8)[0]), set_id if set_id < 0x100 else None,
-                               struct.unpack_from(">3f", blob, off + 0x70),
-                               struct.unpack_from(">3f", blob, off + 0xA4),
-                               struct.unpack_from(">I", blob, off + 0xD4)[0], tuple(commands)))
-            nxt = struct.unpack_from(">I", blob, off + 0xEC)[0]
+            set_id = source.unpack_from("I", blob, off + 0x10)[0]
+            out.append(Mission(SLOTS.get(source.unpack_from("I", blob, off + 8)[0]), set_id if set_id < 0x100 else None,
+                               source.unpack_from("3f", blob, off + 0x70),
+                               source.unpack_from("3f", blob, off + 0xA4),
+                               source.unpack_from("I", blob, off + 0xD4)[0], tuple(commands)))
+            nxt = source.unpack_from("I", blob, off + 0xEC)[0]
             off = nxt - DATA_BASE if nxt else None
     _cache[key] = out
     return out
@@ -326,7 +328,7 @@ def stage_sets(game):
 def stage_spawns(stage, game):
     """Distinct vehicle spawn records over the sets the missions of a stage run in."""
     import afs
-    data = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONSET.AFS"))
+    data = afs.Archive(os.path.join(source.folder(game), "MISSIONSET.AFS"))
     seen = {}
     for member in stage_sets(game).get(stage, []):
         for sp in spawns(data.read(member), member):
@@ -371,7 +373,7 @@ def stage_people(image, stage, game):
     if key in _cache:
         return _cache[key]
     import afs
-    data = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONSET.AFS"))
+    data = afs.Archive(os.path.join(source.folder(game), "MISSIONSET.AFS"))
     named = {}
     for m in missions(game):
         if m.stage == stage and m.set is not None:
@@ -410,7 +412,7 @@ def cans(game, field=0x38, size=16):
     good. Every mission set of a stage has its own cans; the positions of all of them are joined here.
     """
     import afs
-    arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONSET.AFS"))
+    arc = afs.Archive(os.path.join(source.folder(game), "MISSIONSET.AFS"))
     out = {}
     for stage, members in stage_sets(game).items():
         found = {}
@@ -421,7 +423,7 @@ def cans(game, field=0x38, size=16):
                 continue
 
             def u(o):
-                return struct.unpack_from(">I", data, o)[0]
+                return source.unpack_from("I", data, o)[0]
 
             def off(p):
                 o = p - SET_BASE
@@ -447,7 +449,7 @@ def cans(game, field=0x38, size=16):
                         eo = off(e)
                         if eo is None or eo + size > n:
                             break
-                        x, y, z = struct.unpack_from(">3f", data, eo)
+                        x, y, z = source.unpack_from("3f", data, eo)
                         kind = u(eo + 12)
                         if max(abs(x), abs(y), abs(z)) < 1e5 and kind < 8:
                             found.setdefault((round(x, 1), round(y, 1), round(z, 1)), kind)
@@ -527,7 +529,7 @@ def lane_points(game):
     A point list is read as the floats of the table that follow each other within `LANE_LINK` units.
     """
     import afs
-    arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONSET.AFS"))
+    arc = afs.Archive(os.path.join(source.folder(game), "MISSIONSET.AFS"))
     out = {}
     for stage, members in stage_sets(game).items():
         chains = {}
@@ -540,15 +542,15 @@ def lane_points(game):
             seen = set()
             while o is not None and o not in seen and len(seen) < 32:
                 seen.add(o)
-                fields = [struct.unpack_from(">I", data, o + k)[0] - SET_BASE for k in (0x10, 0x14, 0x18, 0x1C, 0x24, 0x28, 0x2C, 0x30)]
-                start = struct.unpack_from(">I", data, o + 0x1C)[0] - SET_BASE
+                fields = [source.unpack_from("I", data, o + k)[0] - SET_BASE for k in (0x10, 0x14, 0x18, 0x1C, 0x24, 0x28, 0x2C, 0x30)]
+                start = source.unpack_from("I", data, o + 0x1C)[0] - SET_BASE
                 if 0 < start < n:
                     later = [v for v in fields if start < v < n]
                     end = min(later) if later else min(n, start + 0x8000)
                     chain = []
                     p = start
                     while p + 12 <= end:
-                        x, y, z = struct.unpack_from(">3f", data, p)
+                        x, y, z = source.unpack_from("3f", data, p)
                         ok = max(abs(x), abs(z)) < 4000 and -400 < y < 1500 and (abs(x) + abs(z)) > 1.0
                         if ok and (not chain or sum((a - b) ** 2 for a, b in zip((x, y, z), chain[-1])) < 200.0 ** 2):
                             chain.append((x, y, z))
@@ -560,7 +562,7 @@ def lane_points(game):
                         p += 4
                     if len(chain) >= 3:
                         chains[tuple(chain)] = chain
-                nx = struct.unpack_from(">I", data, o + 0x50)[0]
+                nx = source.unpack_from("I", data, o + 0x50)[0]
                 o = nx - SET_BASE if 0 <= nx - SET_BASE < n else None
         out[stage] = list(chains.values())
     return out

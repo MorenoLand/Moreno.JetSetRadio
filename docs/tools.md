@@ -186,7 +186,7 @@ python tools/extract.py                # stages 1 2 3 5 6
 python tools/extract.py --stage 3      # one stage (the last stage is made by arena.py)
 ```
 
-Options: `--game DIR` (unpacked package, default `build/xbla`), `--exe DIR` (default `build/exe`), `--out DIR` (default
+Options: `--game DIR` (unpacked package or the folder of the PC release, default `build/xbla`), `--exe DIR` (default `build/exe`), `--out DIR` (default
 `assets`), `--flip-z` to mirror the geometry.
 
 Besides `stage<N>.glb` it writes `stage<N>_zones.glb` for the stages that have volume chunks (types 56 to 58 in the objects of

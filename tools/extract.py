@@ -28,6 +28,7 @@ import props
 import program
 import pvr
 import shades
+import source
 import spots
 import traffic
 import texbind
@@ -286,7 +287,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
     archive_name = "STAGE%s.AFS" % stem.upper()
     prefix = "STAGE%s" % stem.upper()
     members = bindings.raw.get(archive_name) or [0]
-    root = os.path.join(game, "DATA_BE", "JETRADIO")
+    root = source.folder(game)
     data = afs.Archive(os.path.join(root, archive_name)).read(members[0])
     blob = ninja.Blob(data, STAGE_BASE)
     objs = ninja.find_objects(blob)
@@ -483,7 +484,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
     people = sorted({person.type for person in mission.stage_people(bindings.image, stem.upper(), game)})
     if people:
         cast = [c for c in mission.people(bindings.image, stem.upper()) if c[0] in people]
-        archive = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "ENEMY.AFS"))
+        archive = afs.Archive(os.path.join(source.folder(game), "ENEMY.AFS"))
         wanted = {0x8C000000 | (o & 0x01FFFFFF) for _, o, _ in cast}
         for member in range(1, len(archive.members), 2):
             data = archive.read(member)
@@ -596,7 +597,7 @@ def export_cast(bindings, pictures, game, out_dir, stem):
     """Vehicles and people of a stage as two lineups. Returns [(label suffix, file, triangles, count)]."""
     out = []
     stage = stem.upper()
-    root = os.path.join(game, "DATA_BE", "JETRADIO")
+    root = source.folder(game)
     if stage in mission.VEHICLE_TABLES or stage in mission.SINGLE_VEHICLE:
         data = afs.Archive(os.path.join(root, "STAGE%s.AFS" % stage)).read(
             (bindings.raw.get("STAGE%s.AFS" % stage) or [0])[0])
@@ -672,7 +673,7 @@ def main(argv):
     os.makedirs(out_dir, exist_ok=True)
     open(os.path.join(out_dir, ".gdignore"), "a").close()
     bindings = texbind.Bindings(exe, game)
-    pictures = Pictures(os.path.join(game, "DATA_BE", "JETRADIO"))
+    pictures = Pictures(source.folder(game))
     index_path = os.path.join(out_dir, "index.json")
     index = []
     if os.path.exists(index_path) and wanted:

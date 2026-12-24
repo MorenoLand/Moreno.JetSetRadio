@@ -24,6 +24,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
+import edges
 import extract
 import glb
 import interface
@@ -32,6 +33,7 @@ import ninja
 import pvr
 import rig
 import scene
+import source
 
 BASE = 0x8C8E1000
 TURN = 2.0 * math.pi / 65536.0
@@ -51,24 +53,28 @@ GESTURE_SHEET = ("GAME.AFS", 1, 0)          # the first of the sheets of the dis
 
 
 def export(game, out_dir):
-    arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "PLAYER.AFS"))
+    arc = afs.Archive(os.path.join(source.folder(game), "PLAYER.AFS"))
     blob = ninja.Blob(arc.read(16), BASE)
     objs = ninja.find_objects(blob)
-    pictures = extract.Pictures(os.path.join(game, "DATA_BE", "JETRADIO"))
+    pictures = extract.Pictures(source.folder(game))
     png, alpha = pictures.get("PLAYER.AFS", 17, 0)
     builder = glb.Builder()
     image = builder.image(("PLAYER.AFS", 17, 0), png)
     # a part without a picture has a colour of its own: the edge of the health items, a shell whose back is seen
-    materials = {True: builder.material(image, (1.0, 1.0, 1.0, 1.0), True, alpha), False: builder.material(None, (1.0, 1.0, 1.0, 1.0), False, False)}
+    materials = {0: builder.material(image, (1.0, 1.0, 1.0, 1.0), True, alpha), None: builder.material(None, (1.0, 1.0, 1.0, 1.0), False, False)}
     counts = []
     for n, (name, address, spin) in enumerate(CANS):
         nodes, prims = ninja.read_tree(blob, objs, address)
-        groups = {textured: {"positions": [], "uvs": [], "colors": [], "indices": [], "material": materials[textured]} for textured in (True, False)}
+        groups = {}
         worlds = ninja.world_matrices(nodes)
         for p in prims:
             if not p.indices or p.volume:
                 continue
-            g = groups[p.texture >= 0]
+            sheet = edges.settle(p, *edges.size(png)) if p.texture >= 0 else None
+            if sheet not in materials:
+                pixels = pvr.png_bytes(*edges.mirrored(*edges.pixels(png), sheet)) if sheet & (edges.ACROSS | edges.DOWN) else png
+                materials[sheet] = builder.material(builder.image(("PLAYER.AFS", 17, 0, sheet), pixels, sheet == edges.HELD), (1.0, 1.0, 1.0, 1.0), True, alpha)
+            g = groups.setdefault(sheet, {"positions": [], "uvs": [], "colors": [], "indices": [], "material": materials[sheet]})
             start = len(g["positions"])
             for pos, uv, col, owner in zip(p.positions, p.uvs, p.colors, p.owners):
                 g["positions"].append(ninja.transform_point(worlds[owner], pos))
@@ -116,17 +122,17 @@ def export(game, out_dir):
 # what the skater leaves in the air and on the ground (0x901008..0x9010F0): object, motion and what is drawn with a picture
 SKATES = {"heavy": (0x8C8E9A14, 0x8C8EB8E8), "star": (0x8C8E3878, 0x8C8EB990), "hiss": (0x8C8EA058, 0x8C8EC9F0), "ring": (0x8C8E44E4, 0x8C8EF8F4),
           "sparks": (0x8C8E6E14, 0x8C8EB500), "dust": (0x8C8E17D8, 0x8C8EAD08), "sign0": (0x8C8E66C4, None), "sign1": (0x8C8E649C, None), "sign2": (0x8C8E6274, None),
-          "shock0": (0x8C8E5A04, None), "shock1": (0x8C8E5ABC, None)}
+          "splash": (0x8C8E832C, 0x8C8F04F4), "shock0": (0x8C8E5A04, None), "shock1": (0x8C8E5ABC, None)}
 SPRAY_VIEWS = (0x8C8FA0C0, 17)                   # the camera motions of the spraying (0x901160), about the skater in the turn of the spot
 SHOCKS = range(0x14, 0x1C)                       # the lists of pictures the current goes through, one picture each
 
 
 def skates(game, out_dir):
-    arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "PLAYER.AFS"))
+    arc = afs.Archive(os.path.join(source.folder(game), "PLAYER.AFS"))
     blob, pack = ninja.Blob(arc.read(16), BASE), arc.read(17)
     objs = ninja.find_objects(blob)
     textures = list(pvr.iter_textures(pack))
-    word = lambda at: struct.unpack_from(">I", pack, at)[0]
+    word = lambda at: source.unpack_from("I", pack, at)[0]
     places = [place[0] for place in pvr.locate(pack)]
     out = {"shocks": []}
     os.makedirs(os.path.join(out_dir, "models", "skates"), exist_ok=True)

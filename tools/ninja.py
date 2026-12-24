@@ -6,6 +6,8 @@ addresses; `p - base` is the offset in the blob. Formats are described in docs/f
 import math
 import struct
 
+import source
+
 VERTEX_SIZES = {34: 12, 35: 16, 41: 24, 42: 28}
 STRIP_TYPES = (64, 65, 66)
 VOLUME_TYPES = (56, 57, 58)
@@ -21,22 +23,22 @@ class Blob:
         return self.base <= p < self.base + self.size and (p - self.base) % align == 0
 
     def u16(self, p):
-        return struct.unpack_from(">H", self.data, p - self.base)[0]
+        return source.unpack_from("H", self.data, p - self.base)[0]
 
     def s16(self, p):
-        return struct.unpack_from(">h", self.data, p - self.base)[0]
+        return source.unpack_from("h", self.data, p - self.base)[0]
 
     def u32(self, p):
-        return struct.unpack_from(">I", self.data, p - self.base)[0]
+        return source.unpack_from("I", self.data, p - self.base)[0]
 
     def s32(self, p):
-        return struct.unpack_from(">i", self.data, p - self.base)[0]
+        return source.unpack_from("i", self.data, p - self.base)[0]
 
     def f32(self, p):
-        return struct.unpack_from(">f", self.data, p - self.base)[0]
+        return source.unpack_from("f", self.data, p - self.base)[0]
 
     def f32s(self, p, n):
-        return struct.unpack_from(">%df" % n, self.data, p - self.base)
+        return source.unpack_from("%df" % n, self.data, p - self.base)
 
 
 class Obj:
@@ -51,8 +53,8 @@ def read_object(blob, p, named=False):
     """Return an Obj if the 0x34 bytes at p look like an object record, else None. One that another names may be an empty part."""
     if p - blob.base + 0x34 > blob.size:
         return None
-    flags, model = struct.unpack_from(">II", blob.data, p - blob.base)
-    child, sibling = struct.unpack_from(">II", blob.data, p - blob.base + 0x2C)
+    flags, model = source.unpack_from("II", blob.data, p - blob.base)
+    child, sibling = source.unpack_from("II", blob.data, p - blob.base + 0x2C)
     if flags & ~0x1FF:
         return None
     for ptr in (model, child, sibling):
@@ -71,7 +73,7 @@ def read_object(blob, p, named=False):
     o.flags = flags
     o.model = model
     o.pos = pos
-    o.rot = struct.unpack_from(">iii", blob.data, p - blob.base + 0x14)
+    o.rot = source.unpack_from("iii", blob.data, p - blob.base + 0x14)
     o.scale = scale
     o.child = child
     o.sibling = sibling
@@ -172,7 +174,7 @@ def _material_color(word):
     """0xAARRGGBB from a material colour of a polygon list.
 
     The list is made of 16-bit units, so a 32-bit colour (bytes B G R A in the original) arrives with its
-    halves exchanged inside each unit: the big-endian word reads 0xGGBBAARR.
+    halves exchanged inside each unit: its two units read 0xGGBB and 0xAARR.
     """
     g, b, a, r = (word >> 24) & 0xFF, (word >> 16) & 0xFF, (word >> 8) & 0xFF, word & 0xFF
     return (a << 24) | (r << 16) | (g << 8) | b
@@ -201,7 +203,7 @@ def parse_polygons(blob, p, verts, prims):
         elif t < 32 or 56 <= t <= 58 or 64 <= t <= 75:
             size = blob.u16(p + 2)
             if 16 <= t < 24 and (t - 16) & 1:
-                diffuse = _material_color(blob.u32(p + 4))
+                diffuse = _material_color(blob.u16(p + 4) << 16 | blob.u16(p + 6))
             if 16 <= t < 24:
                 blend = (flags >> 3 & 7, flags & 7)
             if t in STRIP_TYPES:

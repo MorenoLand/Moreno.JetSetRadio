@@ -16,6 +16,7 @@ import motion
 import ninja
 import props
 import rig
+import source
 import texbind
 
 # in the memory image: the models and the texture lists of the wrecks and of the flat cars, and how many kinds there are
@@ -94,7 +95,7 @@ def flames(bindings, pictures, stage, out_dir):
 def export(game, exe, out_dir):
     from extract import Pictures      # that one takes the wrecks from here
     bindings = texbind.Bindings(exe, game)
-    pictures = Pictures(os.path.join(game, "DATA_BE", "JETRADIO"))
+    pictures = Pictures(source.folder(game))
     for folder in ("models", "images"):
         os.makedirs(os.path.join(out_dir, folder, "cars"), exist_ok=True)
     out = {}

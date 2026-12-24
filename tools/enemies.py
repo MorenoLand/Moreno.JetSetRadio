@@ -20,6 +20,7 @@ import program
 import props
 import pvr
 import rig
+import source
 
 LOADED, BASE = 0x20A00000, 0x8CA00000
 # kind: name, member of the model blob, address of the tree in the executable, address of the motion list
@@ -587,7 +588,7 @@ def main(argv):
     option = lambda name, default: argv[argv.index(name) + 1] if name in argv else default
     out_dir = option("--out", "assets")
     image = program.Program(os.path.join(option("--exe", "build/exe"), "jetsetradio.exe"))
-    archive = afs.Archive(os.path.join(option("--game", "build/xbla"), "DATA_BE", "JETRADIO", "ENEMY.AFS"))
+    archive = afs.Archive(os.path.join(source.folder(option("--game", "build/xbla")), "ENEMY.AFS"))
     listing = {}
     for kind in KINDS:
         listing[kind] = dict(export(image, archive, kind, out_dir), **(driver(image, archive, kind, out_dir) if kind in DRIVERS else helicopter(image, archive, kind, out_dir) if kind in AIR else flyer(image, archive, kind, out_dir) if kind in FLYERS else alone(image, archive, kind, out_dir) if kind in ALONE else sniper(image, kind) if kind in SNIPERS else tank(image, archive, kind, out_dir) if kind in TANKS else caster(image, archive, kind, out_dir) if kind == 22 else post_numbers(image, kind) if kind in POSTS else numbers(image, kind)))

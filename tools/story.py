@@ -40,6 +40,7 @@ import ninja
 import program
 import pvr
 import rig
+import source
 
 BASE = 0x8C800000
 LANGUAGES = ["jp", "en", "de", "fr", "es"]
@@ -54,7 +55,7 @@ KINDS = {0x01: "lit", 0x02: "toon", 0x08: "volume", 0x20: "glass"}
 
 
 def words(blob, at, count):
-    return struct.unpack_from(">%dI" % count, blob.data, at - blob.base)
+    return source.unpack_from("%dI" % count, blob.data, at - blob.base)
 
 
 def pointers(blob, at):
@@ -78,7 +79,7 @@ def texture_lists(exe, blob, table, number, pictures):
 
 
 def light(blob, at):
-    x, y, z, strength, ambient = struct.unpack_from(">5f", blob.data, at - blob.base)
+    x, y, z, strength, ambient = source.unpack_from("5f", blob.data, at - blob.base)
     color, shade = words(blob, at + 0x14, 2)
     length = math.sqrt(x * x + y * y + z * z) or 1.0
     split = lambda c: [c >> 16 & 255, c >> 8 & 255, c & 255]
@@ -106,7 +107,7 @@ def channels_of(m, order, loops, length):
 
 
 def export_scene(exe, game, out_dir, number):
-    root = os.path.join(game, "DATA_BE", "JETRADIO")
+    root = source.folder(game)
     name = "DEMO%02d.AFS" % (number + 1)
     archive = afs.Archive(os.path.join(root, name))
     blob = ninja.Blob(archive.read(0), BASE)
@@ -196,7 +197,7 @@ def main(argv):
     voices = set()
     for number in chosen:
         voices |= export_scene(exe, game, out, number)
-    talks = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "SND_DJTALK.AFS"))
+    talks = afs.Archive(os.path.join(source.folder(game), "SND_DJTALK.AFS"))
     os.makedirs(os.path.join(out, "audio", "voices"), exist_ok=True)
     for voice in sorted(voices):
         with open(os.path.join(out, "audio", "voices", "dj_%03d.ogg" % voice), "wb") as f:

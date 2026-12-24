@@ -15,6 +15,7 @@ import json
 import os
 import struct
 import sys
+import source
 import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -152,7 +153,7 @@ def export_garage(game, exe, bindings, pictures, out_dir):
         if not p or not sc.blob.has(p, 4):
             return None
         pos = sc.blob.f32s(p + 8, 3)
-        rot = struct.unpack_from(">3i", sc.data, p + 0x14 - GARAGE_BASE)
+        rot = source.unpack_from("3i", sc.data, p + 0x14 - GARAGE_BASE)
         return list(pos), [a * scene.TURN for a in rot]
 
     slots_of = lambda patch: bindings.choose(sc.exe(patch), "GARAGE")
@@ -325,15 +326,15 @@ def export_loading(game, bindings, pictures, out_dir):
 
 def hud_picture(sc, slot, sheets):
     """The parts of a picture: 0x40 byte elements with a place, a size, a colour and a rectangle of a sheet."""
-    first, count = (struct.unpack_from(">2I", sc.data, sc.head(slot) - sc.base))
+    first, count = (source.unpack_from("2I", sc.data, sc.head(slot) - sc.base))
     parts = []
     for i in range(count):
         at = first - sc.base + 0x40 * i
-        sheet, attributes = struct.unpack_from(">2H", sc.data, at)
-        x, y, w, h = struct.unpack_from(">4f", sc.data, at + 4)
-        color = struct.unpack_from(">I", sc.data, at + 0x20)[0]
+        sheet, attributes = source.unpack_from("2H", sc.data, at)
+        x, y, w, h = source.unpack_from("4f", sc.data, at + 4)
+        color = source.unpack_from("I", sc.data, at + 0x20)[0]
         if abs(y) < 10000.0:
-            parts.append({"sheet": sheets[sheet], "place": [x, y, w, h], "uv": struct.unpack_from(">4f", sc.data, at + 0x30),
+            parts.append({"sheet": sheets[sheet], "place": [x, y, w, h], "uv": source.unpack_from("4f", sc.data, at + 0x30),
                           "color": color, "flip": [bool(attributes & 0x10), bool(attributes & 8)]})
     return parts
 
@@ -401,7 +402,7 @@ def export_hud(game, exe, bindings, pictures, out_dir):
     os.makedirs(os.path.join(out_dir, "models", "sheet"), exist_ok=True)
     titles, sheet = solids(HUD_TITLES, "titles.glb"), {**solids(HUD_SHEET, ""), **solids(LESSON_SHEET, "", other, lessons[0] if lessons else "")}
     texts = sc.head(HUD_TEXTS) - HUD_BASE
-    texts = [bytes(sc.data[p - HUD_BASE:p - HUD_BASE + 80]).split(b"\0")[0].decode("latin1") for p in struct.unpack_from(">13I", sc.data, texts)]
+    texts = [bytes(sc.data[p - HUD_BASE:p - HUD_BASE + 80]).split(b"\0")[0].decode("latin1") for p in source.unpack_from("13I", sc.data, texts)]
     return {"sprites": [sprite_json(s, sheets) for s in sc.sprites()], "sheets": sheets, "texts": texts, "titles": titles, "sheet": sheet, **map_sheets(exe),
             "pictures": {name: [hud_picture(sc, slot, sheets) for slot in slots] for name, slots in HUD_PICTURES.items()}}
 
@@ -414,7 +415,7 @@ def main(argv):
     exe = argv[argv.index("--exe") + 1] if "--exe" in argv else "build/exe"
     out_dir = argv[argv.index("--out") + 1] if "--out" in argv else "assets"
     bindings = texbind.Bindings(exe, game)
-    pictures = extract.Pictures(os.path.join(game, "DATA_BE", "JETRADIO"))
+    pictures = extract.Pictures(source.folder(game))
     os.makedirs(os.path.join(out_dir, "models"), exist_ok=True)
     screens = {}
     for name, fn in (("garage", lambda *rest: export_garage(game, exe, *rest[1:])), ("records", export_records), ("title", export_title), ("loading", export_loading), ("graffiti", export_graffiti),

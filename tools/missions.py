@@ -24,6 +24,7 @@ import glb
 import layout
 import ninja
 import rig
+import source
 import spots
 from program import Program
 
@@ -83,9 +84,9 @@ class Member:
             self.events[number][1] = self.event(target) if target is not None else -1
         elif kind == 0x10:
             text = self.at(rest[0] & 0xFFFFFFFF)
-            self.events[number][1] = self.text(text) if text is not None else rest[0]
+            self.events[number][1] = self.text(text, rest[2]) if text is not None else rest[0]
             text = self.at(rest[1] & 0xFFFFFFFF)
-            self.events[number][2] = self.text(text) if text is not None else rest[1]
+            self.events[number][2] = self.text(text, rest[2]) if text is not None else rest[1]
         elif kind == REPLAY:
             # one camera that looks at the skater: its place, roll and angle
             many, flags, camera = self.words(self.at(rest[0] & 0xFFFFFFFF), 3)
@@ -94,8 +95,8 @@ class Member:
             self.events[number][1] = self.floats(camera, 3) + list(self.ints(camera + 0x18, 2))
         return number
 
-    def text(self, at):
-        return self.raw[at:self.raw.index(b"\0", at)].decode("cp1252")
+    def text(self, at, language=ENGLISH):
+        return self.raw[at:self.raw.index(b"\0", at)].decode("cp1252" if language else "cp932")
 
     def run(self, pointer):
         """The event list at an address, as event numbers."""
@@ -181,7 +182,7 @@ def placements(member, at):
     block["zones"] = districts_of(member, at + 0x10)
     block["groups"] = [group(member, p) for p in member.pointers(member.words(at + 0x18)[0])]
     # the spots the enemies carry (event 3), one after the other
-    marks = [p for p in member.pointers(member.words(at + 0x1C)[0])] if member.order == ">" else []
+    marks = [p for p in member.pointers(member.words(at + 0x1C)[0])] if member.order == source.order else []
     if marks:
         blob = ninja.Blob(member.raw, member.base)
         objects = ninja.find_objects(blob)
@@ -244,7 +245,7 @@ def flare(root, out_dir):
     archive = afs.Archive(os.path.join(root, "MISSIONSET.AFS"))
     for index in range(len(archive)):
         member = Member(archive.read(index), SET, 1)
-        for at in member.chain(0x50) if member.raw[:4] in (b"JMDc", b"JMSc") and member.order == ">" else []:
+        for at in member.chain(0x50) if member.raw[:4] in (b"JMDc", b"JMSc") and member.order == source.order else []:
             for way in member.pointers(member.words(at + 0x24)[0]):
                 tree = member.words(way + 12)[0]
                 if member.at(tree) is None:
@@ -426,7 +427,7 @@ def main(argv):
         print(__doc__)
         return 0
     option = lambda name, default: argv[argv.index(name) + 1] if name in argv else default
-    root = os.path.join(option("--game", "build/xbla"), "DATA_BE", "JETRADIO")
+    root = source.folder(option("--game", "build/xbla"))
     data = read(os.path.join(root, "MISSIONDATA.AFS"), DATA, 2, 0xEC, rules)
     sets = read(os.path.join(root, "MISSIONSET.AFS"), SET, 1, 0x50, placements)
     corrected(sets, option("--exe", "build/exe"))

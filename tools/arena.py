@@ -23,6 +23,7 @@ import motion
 import ninja
 import props
 import rig
+import source
 import spots
 import texbind
 
@@ -44,7 +45,7 @@ SPOTS, BACK_SPOT = 0xA4, 0xF4
 class Arena:
     def __init__(self, game, exe):
         self.bindings = texbind.Bindings(exe, game)
-        root = os.path.join(game, "DATA_BE", "JETRADIO")
+        root = source.folder(game)
         self.shapes = props.Shapes(afs.Archive(os.path.join(root, "STAGELAST.AFS")).read(1), BASE)
         self.blob = self.shapes.blob
         self.objects = ninja.find_objects(self.blob)

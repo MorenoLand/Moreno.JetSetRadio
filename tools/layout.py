@@ -27,6 +27,8 @@ import os
 import struct
 import sys
 
+import source
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 BASE = 0x82000000
@@ -142,10 +144,10 @@ def read(stage, image, blob, base=BLOB_BASE, families=None, rootless=False):
 
     def entry(a, words):
         o = a - base
-        ident, = struct.unpack_from(">i", blob, o)
-        pos = struct.unpack_from(">3f", blob, o + 4)
-        rot = struct.unpack_from(">3i", blob, o + 16)
-        return ident, pos, rot, struct.unpack_from(">3f", blob, o + 28) if words == 13 else (1.0, 1.0, 1.0)
+        ident, = source.unpack_from("i", blob, o)
+        pos = source.unpack_from("3f", blob, o + 4)
+        rot = source.unpack_from("3i", blob, o + 16)
+        return ident, pos, rot, source.unpack_from("3f", blob, o + 28) if words == 13 else (1.0, 1.0, 1.0)
 
     out = []
     seen = {}
@@ -162,14 +164,14 @@ def read(stage, image, blob, base=BLOB_BASE, families=None, rootless=False):
             a = dc(w)
             if kind == "ptr":
                 while len(addresses) < MAX_ENTRIES and in_blob(a):
-                    e, = struct.unpack_from(">I", blob, a - base)
+                    e, = source.unpack_from("I", blob, a - base)
                     if e == 0 or not in_blob(e, 4 * 7):
                         break
                     addresses.append(dc(e))
                     a += 4
             else:
                 while len(addresses) < MAX_ENTRIES and in_blob(a, 4 * words):
-                    ident, = struct.unpack_from(">i", blob, a - base)
+                    ident, = source.unpack_from("i", blob, a - base)
                     if ident < -1:
                         break
                     addresses.append(a)
@@ -232,7 +234,7 @@ def main(argv):
     for stage, (name, member) in STAGE_ARCHIVES.items():
         if wanted and stage != wanted:
             continue
-        data = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", name)).read(member)
+        data = afs.Archive(os.path.join(source.folder(game), name)).read(member)
         found = read(stage, image, data)
         roots = {p.root for p in found}
         xs = [p.pos[0] for p in found]

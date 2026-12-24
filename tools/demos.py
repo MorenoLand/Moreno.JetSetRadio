@@ -14,14 +14,15 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
+import source
 
 
 def read_stream(data, offset):
-    scene, speed, x, y, z, pitch, heading, roll = struct.unpack_from(">If3f3i", data, offset)
+    scene, speed, x, y, z, pitch, heading, roll = source.unpack_from("If3f3i", data, offset)
     records = []
     q = offset + 0x20
     while q + 4 <= len(data):
-        strength, angle, buttons, wait = data[q:q + 4]
+        strength, angle, buttons, wait = source.unpack_from("I", data, q)[0].to_bytes(4, "big")
         records.append([wait & 0x7F, buttons, angle, strength])
         if wait & 0x80:
             break
@@ -36,11 +37,11 @@ def main(argv):
         return 0
     game = argv[argv.index("--game") + 1] if "--game" in argv else "build/xbla"
     out = argv[argv.index("--out") + 1] if "--out" in argv else "assets"
-    arc = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "PLAYDEMO.AFS"))
+    arc = afs.Archive(os.path.join(source.folder(game), "PLAYDEMO.AFS"))
     demos = []
     for i in range(len(arc)):
         data = arc.read(i)
-        first = struct.unpack_from(">I", data, 0)[0]
+        first = source.unpack_from("I", data, 0)[0]
         base = first & 0xFFFF0000
         offset = first - base
         if not first or offset + 0x30 > len(data) or base != 0x8CFE0000:

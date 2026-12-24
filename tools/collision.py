@@ -28,6 +28,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
+import source
 
 STAGE_BASE = 0x8CB00000
 HOST_BASE = 0x20B00000
@@ -55,7 +56,7 @@ def grid_pointer(exe_dir, stem):
 
 def read_stage(game, exe_dir, stem):
     """Triangles of the stage: a list of (mask, type, [(x, y, z) * 3])."""
-    archive = os.path.join(game, "DATA_BE", "JETRADIO", "STAGE%s.AFS" % stem.upper())
+    archive = os.path.join(source.folder(game), "STAGE%s.AFS" % stem.upper())
     data = afs.Archive(archive).read(0)
     n = len(data)
 
@@ -63,7 +64,7 @@ def read_stage(game, exe_dir, stem):
         return p - STAGE_BASE
 
     def u32(p):
-        return struct.unpack_from(">I", data, at(p))[0]
+        return source.unpack_from("I", data, at(p))[0]
 
     def inside(p):
         return STAGE_BASE <= p < STAGE_BASE + n
@@ -73,25 +74,25 @@ def read_stage(game, exe_dir, stem):
     seen = set()
     out = []
     for cell in range(1024):
-        ptr, count = struct.unpack_from(">II", data, at(grid) + 8 * cell)
+        ptr, count = source.unpack_from("II", data, at(grid) + 8 * cell)
         if not ptr or not inside(ptr):
             continue
         for e in range(count):
             q = at(ptr) + 0x10 * e
-            verts, rec = struct.unpack_from(">II", data, q)
+            verts, rec = source.unpack_from("II", data, q)
             if (verts, rec) in seen:
                 continue
             seen.add((verts, rec))
             if not (inside(verts) and inside(rec)):
                 continue
             strip = u32(rec + 0x18)
-            flags, triangles, mask, kind = struct.unpack_from(">HHHH", data, at(rec) + 0x1C)
+            flags, triangles, mask, kind = source.unpack_from("HHHH", data, at(rec) + 0x1C)
             if not inside(strip):
                 continue
-            idx = struct.unpack_from(">%dh" % (triangles + 2), data, at(strip))
+            idx = source.unpack_from("%dh" % (triangles + 2), data, at(strip))
 
             def vertex(i):
-                return struct.unpack_from(">fff", data, at(verts) + 12 * i)
+                return source.unpack_from("fff", data, at(verts) + 12 * i)
 
             out += [(mask, kind, [vertex(i) for i in tri]) for tri in strip_triangles(idx, flags)]
     return out
@@ -115,7 +116,7 @@ def read_extras(game, exe_dir, stem, grid=()):
     program = open(os.path.join(exe_dir, "jetsetradio.exe"), "rb").read()
     image = open(os.path.join(exe_dir, "image.bin"), "rb").read()
     archive, member = layout.STAGE_ARCHIVES[stem]
-    data = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", archive)).read(member)
+    data = afs.Archive(os.path.join(source.folder(game), archive)).read(member)
     trees = props.Shapes(data, STAGE_BASE)
     out = {"": []}
 

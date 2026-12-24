@@ -26,6 +26,7 @@ import afs
 import motion
 import ninja
 import rig
+import source
 import texbind
 
 FPS = 30.0
@@ -39,7 +40,7 @@ class Scene:
         self.bindings = bindings
         self.pictures = pictures
         self.prefix = prefix
-        root = os.path.join(game, "DATA_BE", "JETRADIO")
+        root = source.folder(game)
         self.data = afs.Archive(os.path.join(root, archive)).read(member)
         self.blob = ninja.Blob(self.data, base)
         self.base = base
@@ -64,17 +65,17 @@ class Scene:
         b = self.blob
         if not b.has(header, 4) or header - self.base + 0x40 > b.size:
             return None
-        element, count = struct.unpack_from(">II", self.data, header - self.base)
+        element, count = source.unpack_from("II", self.data, header - self.base)
         if not b.has(element, 4) or count != 1 or element - self.base + 0x40 > b.size:
             return None
-        ones = struct.unpack_from(">6f", self.data, header - self.base + 0x18)
+        ones = source.unpack_from("6f", self.data, header - self.base + 0x18)
         if not all(abs(v - 1.0) < 1e-6 for v in ones):
             return None
-        flags = struct.unpack_from(">I", self.data, element - self.base)[0]
-        x, y, w, h = struct.unpack_from(">4f", self.data, element - self.base + 4)
-        pivot = struct.unpack_from(">2f", self.data, element - self.base + 0x18)
-        colors = struct.unpack_from(">4I", self.data, element - self.base + 0x20)
-        uv = struct.unpack_from(">4f", self.data, element - self.base + 0x30)
+        flags = source.unpack_from("I", self.data, element - self.base)[0]
+        x, y, w, h = source.unpack_from("4f", self.data, element - self.base + 4)
+        pivot = source.unpack_from("2f", self.data, element - self.base + 0x18)
+        colors = source.unpack_from("4I", self.data, element - self.base + 0x20)
+        uv = source.unpack_from("4f", self.data, element - self.base + 0x30)
         if not all(-1.0 <= v <= 2.0 for v in uv):
             return None
         return {"header": header, "element": element, "texture": flags >> 16, "attributes": flags & 0xFFFF,
@@ -95,7 +96,7 @@ class Scene:
         """(png bytes, has alpha) of a bound texture (pack, member, index), taking the language variant."""
         pack, member, index = bound
         localized = self.prefix + pack
-        path = os.path.join(self.game, "DATA_BE", "JETRADIO", localized)
+        path = os.path.join(source.folder(self.game), localized)
         return self.pictures.get(localized if os.path.exists(path) else pack, member, index)
 
     def add_tree(self, builder, root, slots, name, translation=None, rotation=None):

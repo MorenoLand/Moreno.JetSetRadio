@@ -30,6 +30,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import layout
+import source
 
 BLOB_BASE = 0x8CB00000
 TABLES = {
@@ -56,7 +57,7 @@ def read(image, game, stage="1"):
     if stage not in TABLES:
         return None
     models, lists, count, routes = TABLES[stage]
-    root = os.path.join(game, "DATA_BE", "JETRADIO")
+    root = source.folder(game)
     name, member = layout.STAGE_ARCHIVES[stage]
     data = afs.Archive(os.path.join(root, name)).read(member)
 
@@ -64,10 +65,10 @@ def read(image, game, stage="1"):
         return struct.unpack_from(">I", image, va - 0x82000000)[0]
 
     def b(a):
-        return struct.unpack_from(">I", data, a - BLOB_BASE)[0]
+        return source.unpack_from("I", data, a - BLOB_BASE)[0]
 
     def f(a):
-        return struct.unpack_from(">f", data, a - BLOB_BASE)[0]
+        return source.unpack_from("f", data, a - BLOB_BASE)[0]
 
     paths = {}
     trains = TRAINS[stage][2] if stage in TRAINS else ()
@@ -76,7 +77,7 @@ def read(image, game, stage="1"):
         if not (BLOB_BASE <= p < BLOB_BASE + len(data) - 16):
             continue
         mdata, frames = b(p), b(p + 4)
-        mtype, flags = struct.unpack_from(">2H", data, p + 8 - BLOB_BASE)
+        mtype, flags = source.unpack_from("2H", data, p + 8 - BLOB_BASE)
         if not 1 <= flags <= 4:
             continue
         ch = mtype & 1
@@ -86,7 +87,7 @@ def read(image, game, stage="1"):
         if not (n_pos > 0 and BLOB_BASE <= pos_keys and pos_keys + 16 * n_pos <= inside):
             continue
         pos = [[b(pos_keys + 16 * i)] + [f(pos_keys + 16 * i + 4 + 4 * j) for j in range(3)] for i in range(n_pos)]
-        ang = [[b(ang_keys + 16 * i)] + [struct.unpack_from(">i", data, ang_keys + 16 * i + 4 + 4 * j - BLOB_BASE)[0]
+        ang = [[b(ang_keys + 16 * i)] + [source.unpack_from("i", data, ang_keys + 16 * i + 4 + 4 * j - BLOB_BASE)[0]
                                          for j in range(3)] for i in range(n_ang)]
         paths[str(k)] = {"frames": frames, "pos": pos, "ang": ang}
         if not isinstance(k, int):

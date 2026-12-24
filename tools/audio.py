@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import arc
+import source
 
 
 def seconds(data):
@@ -50,7 +51,7 @@ def export(path, out_dir, label):
 
 
 def export_voices(game, out_dir):
-    path = os.path.join(game, "DATA_BE", "JETRADIO", "E_SND_SE.AFS")
+    path = os.path.join(source.folder(game), "E_SND_SE.AFS")
     if not os.path.exists(path):
         return []
     archive = afs.Archive(path)
@@ -69,7 +70,7 @@ def export_voices(game, out_dir):
 
 def export_radio(game, out_dir):
     """The messages of the police radio, played by their number (E_SND_MUSEN.AFS, member = number)."""
-    path = os.path.join(game, "DATA_BE", "JETRADIO", "E_SND_MUSEN.AFS")
+    path = os.path.join(source.folder(game), "E_SND_MUSEN.AFS")
     if not os.path.exists(path):
         return []
     archive = afs.Archive(path)

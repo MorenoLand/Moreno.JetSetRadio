@@ -29,6 +29,7 @@ import play
 import program
 import pvr
 import rig
+import source
 
 BASE, PICTURES_BASE = 0x8C900000, 0x8CDA0000
 PAIRS, PICTURES = 0x825C30, 0x825DF0
@@ -48,7 +49,7 @@ FLOATS = (0x3A, 0x5B, 0x5C, 0x5E)       # their values may be numbers with a fra
 def commands(blob, at):
     out = []
     while not out or out[-1][0] != END:
-        out.append(list(struct.unpack_from(">5I", blob.data, at - blob.base)))
+        out.append(list(source.unpack_from("5I", blob.data, at - blob.base)))
         at += 20
     return out
 
@@ -59,17 +60,17 @@ def value(word, fractions):
 
 
 def way(blob, at):
-    head, frames = struct.unpack_from(">2I", blob.data, at - blob.base)
-    *lists, places, turns, scales = struct.unpack_from(">6I", blob.data, head - blob.base)
-    read = lambda p, n, form: [list(struct.unpack_from(form, blob.data, p - blob.base + 16 * i + 4)) for i in range(n)] if p else []
+    head, frames = source.unpack_from("2I", blob.data, at - blob.base)
+    *lists, places, turns, scales = source.unpack_from("6I", blob.data, head - blob.base)
+    read = lambda p, n, form: [list(source.unpack_from(form, blob.data, p - blob.base + 16 * i + 4)) for i in range(n)] if p else []
     rounded = lambda rows: [[round(v, 4) for v in row] for row in rows]
-    return {"frames": frames, "places": rounded(read(lists[0], places, ">3f")), "turns": read(lists[1], turns, ">3i"),
-            "scales": rounded(read(lists[2], scales, ">3f"))}
+    return {"frames": frames, "places": rounded(read(lists[0], places, "3f")), "turns": read(lists[1], turns, "3i"),
+            "scales": rounded(read(lists[2], scales, "3f"))}
 
 
 def camera(blob, state, moves):
     path = motion.read_camera(blob, moves)
-    eye, look, roll, wide = blob.f32s(state, 3), blob.f32s(state + 12, 3), *struct.unpack_from(">2i", blob.data, state - blob.base + 24)
+    eye, look, roll, wide = blob.f32s(state, 3), blob.f32s(state + 12, 3), *source.unpack_from("2i", blob.data, state - blob.base + 24)
     keys = lambda rows: [[round(v, 4) for v in row[1]] if isinstance(row[1], tuple) else row[1] for row in rows]
     return {"eye": [round(v, 4) for v in eye], "look": [round(v, 4) for v in look], "roll": roll, "wide": wide, "frames": path.frames,
             "eyes": keys(path.position), "targets": keys(path.target), "rolls": keys(path.roll), "wides": keys(path.fov)}
@@ -87,7 +88,7 @@ def bound(blob, at, pack):
 
 class Exporter:
     def __init__(self, game, exe, out_dir):
-        root = os.path.join(game, "DATA_BE", "JETRADIO")
+        root = source.folder(game)
         self.image = program.Program(os.path.join(exe, "jetsetradio.exe"))
         self.scenes, self.packs = afs.Archive(os.path.join(root, "EVENT.AFS")), afs.Archive(os.path.join(root, "ENEMY.AFS"))
         self.out_dir, self.game, self.exe = out_dir, game, exe
@@ -96,7 +97,7 @@ class Exporter:
 
     def poses(self, blob, at):
         """A motion of the skater as [part][frame] of its channels; every skater has the same parts."""
-        archive, member = afs.Archive(os.path.join(self.game, "DATA_BE", "JETRADIO", "PLAYER.AFS")), motions.member_of(self.exe, 0)
+        archive, member = afs.Archive(os.path.join(source.folder(self.game), "PLAYER.AFS")), motions.member_of(self.exe, 0)
         skater = play.Character(archive.read(member), archive.read(member + 1))
         nodes = ninja.tree_nodes(skater.objects, skater.trees[0])
         found = motion.read(blob, at, len(nodes))

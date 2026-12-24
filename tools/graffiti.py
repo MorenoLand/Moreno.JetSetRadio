@@ -14,12 +14,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import pvr
+import source
 
 SIZES = {131072: (512, 128), 65536: (256, 128), 32768: (128, 128)}
 
 
 def export(game, out, pack="E_GRF.AFS"):
-    a = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", pack))
+    a = afs.Archive(os.path.join(source.folder(game), pack))
     folder = os.path.join(out, "graffiti")
     os.makedirs(folder, exist_ok=True)
     index = {"512x128": [], "256x128": [], "128x128": []}

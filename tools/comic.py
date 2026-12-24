@@ -28,6 +28,7 @@ import extract
 import glb
 import motion
 import ninja
+import source
 
 BASE = 0x8C800000
 LANGUAGES = ["jp", "en", "de", "fr", "es"]
@@ -36,7 +37,7 @@ TURN = 2.0 * 3.141592653589793 / 65536.0
 
 
 def export(game, out_dir, number):
-    root = os.path.join(game, "DATA_BE", "JETRADIO")
+    root = source.folder(game)
     name = "DEMO%02d.AFS" % number
     data = afs.Archive(os.path.join(root, name)).read(0)
     blob = ninja.Blob(data, BASE)
@@ -47,7 +48,7 @@ def export(game, out_dir, number):
     # the cameras in file order are the pages in order
     cameras = []
     for off in range(0, len(data) - 12, 4):
-        _, frames, kind, _ = struct.unpack_from(">IIHH", data, off)
+        _, frames, kind, _ = source.unpack_from("IIHH", data, off)
         if kind == 0x01C1:
             c = motion.read_camera(blob, BASE + off)
             if c:
@@ -109,16 +110,16 @@ def export(game, out_dir, number):
 
     # subtitles
     lines = []
-    end = struct.unpack_from(">I", data, 0)[0] - BASE
-    table = struct.unpack_from(">I", data, 4)[0] - BASE
+    end = source.unpack_from("I", data, 0)[0] - BASE
+    table = source.unpack_from("I", data, 4)[0] - BASE
     o = table
     while o + 28 <= len(data):
-        z, k, pg, st, tx, ln, lg = struct.unpack_from(">7I", data, o)
+        z, k, pg, st, tx, ln, lg = source.unpack_from("7I", data, o)
         if z == 0 and k == 4 and pg < 4 and st < 6000 and BASE <= tx < BASE + len(data) and ln < 2000 and lg < 6:
             break
         o += 4
     while o + 28 <= len(data):
-        zero, kind, page, start, text, length, lang = struct.unpack_from(">7I", data, o)
+        zero, kind, page, start, text, length, lang = source.unpack_from("7I", data, o)
         o += 28
         if kind != 4:
             break

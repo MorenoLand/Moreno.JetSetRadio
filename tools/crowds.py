@@ -22,6 +22,7 @@ import missions
 import motion
 import ninja
 import program
+import source
 
 REACTS, KINDS = 0x90C09C, 9                    # the leaps of a bystander, a table of nine (FUN_00533340)
 PEOPLE, PARTS, WALKS, TYPES = 0x8CAD0000, 11, 0x19, 0x4C
@@ -45,7 +46,7 @@ def reacts(exe, game):
     here = lambda va: 0x8C000000 | (va & 0x01FFFFFF)
     wanted = [here(va) for va in image.i32(REACTS, KINDS)]
     walks = [here(va) for va in image.i32(FIRST, WALKS)]
-    archive = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "ENEMY.AFS"))
+    archive = afs.Archive(os.path.join(source.folder(game), "ENEMY.AFS"))
     for index in range(1, len(archive.members), 2):
         blob = ninja.Blob(archive.read(index), PEOPLE)
         found = [motion.read(blob, va, PARTS) for va in walks + wanted]
@@ -60,12 +61,12 @@ def main(argv):
         return 0
     option = lambda name, default: argv[argv.index(name) + 1] if name in argv else default
     game = option("--game", "build/xbla")
-    archive = afs.Archive(os.path.join(game, "DATA_BE", "JETRADIO", "MISSIONSET.AFS"))
+    archive = afs.Archive(os.path.join(source.folder(game), "MISSIONSET.AFS"))
     lists, places, sets = [], {}, []
     for index in range(len(archive)):
         member = missions.Member(archive.read(index), missions.SET, 1)
         sets.append([])
-        for at in member.pointers(member.words(0x30)[0]) if member.raw[:4] == b"JMSc" and member.order == ">" else []:
+        for at in member.pointers(member.words(0x30)[0]) if member.raw[:4] == b"JMSc" and member.order == source.order else []:
             found = crowd(member, at)
             key = json.dumps(found)
             if key not in places:
