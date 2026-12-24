@@ -169,6 +169,9 @@ at (192, 415), where the text of a message runs six pixels a tick after the sign
 the left part and the clock move 100 pixels outwards. The flags of a mission leave out the bar (2), the score (4), the clock (8) or the
 cans (`0x10`).
 
+A health item that is taken flies to the bar within a second, turning. A graffiti soul is there until the player has its picture; it is
+counted and announced when it is taken, and the player's once the mission is won.
+
 The vehicles that drive (`vehicle.gd`) throw a skater they touch. One sounds its horn when the skater comes within 102 and is ahead of it, and
 in stage 3 its two lamps grow for a moment with that. Event 0x29 sends the two trains of stage 5 by, once each; event 0xA takes a vehicle
 away again.

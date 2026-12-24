@@ -46,6 +46,8 @@ func _run() -> void:
 		for i in 40:
 			_stage._update_cans(step)
 		_expect("and comes back", can["node"].visible, kind < 2 and not can.has("thrown"))
+	_souls(step)
+	_flight(step)
 	for kind: int in 4:
 		var at := Vector3(100.0 * kind, 8000.0, 0.0)
 		_stage._drop_item(at, kind)
@@ -76,3 +78,43 @@ func _expect(what: String, got: Variant, wanted: Variant) -> void:
 	if str(got) != str(wanted):
 		_failed += 1
 		print("FAIL ", what, ": ", got, " instead of ", wanted)
+
+
+func _souls(step: float) -> void:
+	# a graffiti soul is counted when it is taken, the player's when the mission is won, and not placed in the next one
+	var there: Array = _stage._cans.filter(func(c: Dictionary) -> bool: return c["kind"] == 4)
+	_expect("souls", there.size(), 17)
+	var soul: Dictionary = there[0]
+	_stage._skater.global_position = soul["pos"] - Vector3.UP * 7.0
+	_stage._update_cans(step)
+	var picture := Progress.soul(soul["soul"])
+	_expect("taken", [_stage._souls, _stage._hud_view._sliding], [[picture], -30])
+	_expect("not the player's yet", Progress.game.graffiti[picture], false)
+	Progress.game.finish(MEMBER, _stage._mission.rules, _stage._souls)
+	_expect("the player's", Progress.game.graffiti[picture], true)
+	_expect("pictures of the sizes", [Progress.soul(10), Progress.soul(44), Progress.soul(78)], [10, 0x25 + 10, 0x4A + 10])
+	var before: int = _stage._cans.size()
+	_stage._load_cans()
+	_expect("one less", _stage._cans.slice(before).filter(func(c: Dictionary) -> bool: return c["kind"] == 4).size(), 16)
+	_stage._cans = _stage._cans.slice(0, before)
+
+
+func _flight(step: float) -> void:
+	# a health item flies to the corner and is gone within a second
+	var flying: FlyingItems = _stage._flying
+	while not flying._flights.is_empty():
+		flying.tick()
+	_stage._drop_item(Vector3(0.0, 8500.0, 0.0), 2)
+	_stage._skater.global_position = Vector3(0.0, 8493.0, 0.0)
+	_stage._update_cans(step)
+	_expect("it flies", flying._flights.size(), 1)
+	flying._flights[0]["at"] = Vector3(320.0, 240.0, FlyingItems.FAR)
+	var ticks := 0
+	var last := Vector3.ZERO
+	while not flying._flights.is_empty() and ticks < 60:
+		last = flying._flights[0]["at"]
+		flying.tick()
+		ticks += 1
+	print("   flew ", ticks, " ticks to ", last)
+	_expect("for about a second", ticks in range(26, 34), true)
+	_expect("to the corner", Vector2(last.x - flying._corner(), last.y).length() < 90.0, true)

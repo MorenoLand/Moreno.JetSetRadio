@@ -323,6 +323,11 @@ func cry(number: int) -> void:
 		Sound.sfx(Sound.of_bank(int(characters[character]["voice"]), number))
 
 
+## The sound of an item he takes.
+func take(number: int) -> void:
+	_noise(number)
+
+
 func _noise(number: int) -> void:
 	# a sound of the skates and the body (+0xB0): the bank every stage has
 	if not silent:

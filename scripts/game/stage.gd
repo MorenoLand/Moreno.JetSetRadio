@@ -20,6 +20,10 @@ const CAN_GROWS := 3.0                    # and how fast it grows then (0.1 an u
 const HEALS := [20, 50]                   # what the small and the large health item give, of a hundred
 const THROWN := [["can0", "spin0", 5.0], ["can1", "spin1", 7.5], ["item_b0", "spin2", 5.0], ["item_b1", "spin3", 7.5]]     # what can be thrown down (FUN_0043A580)
 const CAN_VIEW := 900.0
+const TAKEN := 0xB                     # the sounds of an item (FUN_004EFB40) and of a graffiti soul (FUN_004EF210)
+const SOUL_TAKEN := 0xF
+const MOVED_SOUL := 54                 # it is not where the data has it (FUN_00436E30)
+const MOVED_TO := Vector3(-285.21124, 167.96523, 209.5823)
 const BODY_HEIGHT := 10.0
 const BODY_RADIUS := 2.2
 const BODY_TALL := 14.0
@@ -60,6 +64,7 @@ var _item_count := 0
 var _can_label: Label
 var _hud_view: Hud
 var _gestures := GestureView.new()
+var _flying := FlyingItems.new()
 var _tricks := TrickView.new()
 var _leaving := false                  # through a way out of the stage
 var _replay_due: Array = []
@@ -101,7 +106,7 @@ var _hull: Array = []              # the spheres on the bones of the skater (ass
 var _clock_left := TIME_LIMIT
 var _mission: Mission
 var _health := 110
-var _souls := 0                         # pieces of graffiti taken in this mission
+var _souls: Array[int] = []             # pictures of the graffiti souls taken in this mission
 var _late := false
 var _end_view: MissionEnd
 var _path: Dictionary = {}              # the camera motion that plays: the beginning and the end of a mission have one
@@ -196,6 +201,7 @@ func _ready() -> void:
 	_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_black)
 	layer.add_child(_hud_view)
+	layer.add_child(_flying)
 	layer.add_child(_gestures)
 	layer.add_child(_tricks)
 	layer.add_child(_practice_view)
@@ -803,7 +809,7 @@ func _begin_scene() -> void:
 
 
 func _clear_away(bars: Array[ColorRect]) -> void:
-	_put_away = ([_hud_view, _gestures, _sign, _skater, _police, _crowd, _spots] + _cans.map(func(can: Dictionary) -> Node: return can["node"]) \
+	_put_away = ([_hud_view, _gestures, _flying, _sign, _skater, _police, _crowd, _spots] + _cans.map(func(can: Dictionary) -> Node: return can["node"]) \
 			+ _traffic.map(func(car: Dictionary) -> Node: return car["node"])).filter(func(n: Variant) -> bool: return is_instance_valid(n) and n.visible)
 	for n in _put_away:
 		n.visible = false
@@ -885,7 +891,7 @@ func _begin_end() -> void:
 	if _skater.ending > 0:
 		var skaters: Array = Assets.json("skaters").get("skaters", [])
 		var joined := Progress.joins(int(_mission.rules["chapter"]), int(_mission.rules["scene"]))
-		_end_view.win(_mission.rules, character, _tagger.score, _souls, str(skaters[joined]["label"]) if joined > 0 else "")
+		_end_view.win(_mission.rules, character, _tagger.score, _souls.size(), str(skaters[joined]["label"]) if joined > 0 else "")
 	else:
 		_end_view.lose(_mission.rules, _late, MissionEnd.SPOKEN_WON if _late and MissionMusic.area_of(int(data["mission"])).y == 8 else MissionEnd.SPOKEN_LOST)
 
@@ -918,7 +924,7 @@ func _won_part() -> void:
 	var game := Progress.game
 	var time := floori(_end_view.total / 30.0 * 100.0 + 0.5)
 	game.record(member, rules, time if int(rules["type"]) == RACE_TYPE else _end_view.total, _end_view.rank, int(data.get("character", 0)))
-	game.finish(member, rules)
+	game.finish(member, rules, _souls)
 	if _healing > 0 and _healed == 0:
 		Achievements.give(Achievements.NO_RECOVERY)
 	game.store()
@@ -1008,6 +1014,9 @@ func _load_cans() -> void:
 		var number := 2 if int(record[3]) == 0 else 3
 		groups.append([record] + THROWN[number] + [number])
 	for record in entry.get("items_c", []):
+		# FUN_00436C10: the ones the player has are not there
+		if _mission and Progress.game.graffiti[Progress.soul(int(record[4]))]:
+			continue
 		groups.append([record, "item_c", "spin4", 5.0, 4])
 	var scenes := {}
 	for g in groups:
@@ -1020,14 +1029,14 @@ func _load_cans() -> void:
 					child.free()
 			scenes[name] = scene
 		var node: Node3D = scenes[name].duplicate()
-		node.position = Vector3(g[0][0], g[0][1], g[0][2])
+		node.position = MOVED_TO if g[4] == 4 and _mission and int(g[0][4]) == MOVED_SOUL else Vector3(g[0][0], g[0][1], g[0][2])
 		add_child(node)
 		for child in node.get_children():
 			if child is MeshInstance3D:
 				child.visibility_range_end = CAN_VIEW
 		Assets.play_in(node, g[2])
 		_healing += int(int(g[4]) in [2, 3])
-		_cans.append({"node": node, "pos": node.position, "radius": g[3], "kind": g[4], "wait": 0.0, "grow": 1.0})
+		_cans.append({"node": node, "pos": node.position, "radius": g[3], "kind": g[4], "soul": int(g[0][4]) if g[4] == 4 and _mission else -1, "wait": 0.0, "grow": 1.0})
 	for scene in scenes.values():
 		scene.free()
 	template.free()
@@ -1317,28 +1326,40 @@ func _update_cans(delta: float) -> void:
 		if at.distance_to(can["pos"]) < float(can["radius"]) + BODY_RADIUS:
 			if can["kind"] == 4:
 				_item_count += 1
+				if can["soul"] >= 0:
+					# FUN_00436B40
+					_souls.append(Progress.soul(can["soul"]))
+					_hud_view.got(_souls[-1] + 1)
 			elif can["kind"] >= 2:
 				# FUN_004D6280
 				_healed += int(not can.has("thrown"))
 				_health = mini(_health + _hud_view.health_full * HEALS[can["kind"] - 2] / 100, _hud_view.health_full)
+				if not _background:
+					_flying.send(_item_model(can["kind"]), _skater.global_position, _camera)
 			else:
 				_can_count += 1
 				if _practice:
 					_practice.got(Practice.CANS)
 				_tagger.cans = mini(_tagger.cans + (1 if can["kind"] == 0 else 5), _tagger.max_cans())
+			_skater.take(SOUL_TAKEN if can["kind"] == 4 else TAKEN)
 			_can_label.text = "CANS %d   ITEMS %d" % [_can_count, _item_count]
 			_can_label.visible = Screen.debug
 			node.visible = false
 			can["wait"] = CAN_RESPAWN if can["kind"] < 2 and not can.has("thrown") else -1.0
 
 
-## Something somebody threw down: a can or a health item, which is taken once (FUN_0043A580).
-func _drop_item(at: Vector3, number: int) -> void:
+func _item_model(number: int) -> Node3D:
 	var node := Assets.model("models/items.glb")
 	for child in node.get_children():
 		if child is MeshInstance3D and child.name != THROWN[number][0]:
 			node.remove_child(child)
 			child.free()
+	return node
+
+
+## Something somebody threw down: a can or a health item, which is taken once (FUN_0043A580).
+func _drop_item(at: Vector3, number: int) -> void:
+	var node := _item_model(number)
 	node.position = at
 	node.scale = Vector3.ONE * (0.1 if number < 2 else 1.0)
 	add_child(node)
@@ -1425,6 +1446,7 @@ func _physics_process(delta: float) -> void:
 	_hud_view.hint = "%s: SPRAY" % Controls.name_of("spray") if _demo.is_empty() and _tagger.offers() else ""
 	_hud_view.tick()
 	_gestures.tick(int(_tagger.tag.get("k", 0)))
+	_flying.tick()
 	if _skater.ending != 0 and _skater.mode != Skater.MODE_END and ((_tagger.tag.is_empty() and _skater.mode == Skater.MODE_GROUND) or (_skater.ending < 0 and not _tagger.tag.is_empty())):
 		_begin_end()
 	_update_cans(delta)
@@ -1491,7 +1513,7 @@ func _replays() -> bool:
 			return false
 		_replay.begin(_replay_due, _camera, _hud_view.get_parent())
 		_replay_due = []
-		_put_away = [_hud_view, _gestures, _tricks, _practice_view, _sign].filter(func(n: Node) -> bool: return n.visible)
+		_put_away = [_hud_view, _gestures, _flying, _tricks, _practice_view, _sign].filter(func(n: Node) -> bool: return n.visible)
 		for n in _put_away:
 			n.visible = false
 	_replay.tick(_camera)

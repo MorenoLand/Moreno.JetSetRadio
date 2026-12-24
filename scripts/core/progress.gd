@@ -88,6 +88,11 @@ static func joins(chapter: int, scene: int) -> int:
 	return -1
 
 
+## The picture of a graffiti soul: the last three of a size have no number.
+static func soul(number: int) -> int:
+	return number + (0 if number <= 0x24 else 3 if number < 0x4A else 6)
+
+
 func _give(number: int) -> void:
 	# a picture is there in the three sizes; the numbers of the table are the ones of the smallest
 	for first in SIZES:
@@ -106,7 +111,10 @@ func _challenge(id: int) -> void:
 
 
 ## A won mission: what it changes.
-func finish(member: int, rules: Dictionary) -> void:
+func finish(member: int, rules: Dictionary, souls: Array = []) -> void:
+	# FUN_00436AA0
+	for picture: int in souls:
+		graffiti[picture] = true
 	var chapter := int(rules["chapter"])
 	var scene := int(rules["scene"])
 	if chapter < CHAPTERS:
