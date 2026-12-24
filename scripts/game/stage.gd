@@ -665,6 +665,7 @@ func _spawn() -> void:
 func _load_mission() -> void:
 	var part := Mission.asked(data if data.has("mission") else data.merged({"mission": FIRST_MISSION.get(str(data.get("stage_id", "1")), -1)}))
 	var member := part[0]
+	Skater.exact = false
 	if _background or not _demo.is_empty() or member < 0 or Assets.json("missions").is_empty():
 		_start_music()
 		return
@@ -672,6 +673,7 @@ func _load_mission() -> void:
 	data["block"] = part[1]
 	data["places"] = part[2]
 	_mission = Mission.new(member, int(data["block"]))
+	Skater.exact = int(_mission.rules["set"]) in [6, 7, 25]     # FUN_004BA0E0
 	Graffiti.rivals = int(_mission.rules["load"]) if int(_mission.rules["load"]) > 0 else Graffiti.rivals
 	_demo = Mission.shown(part)
 	if not _demo.is_empty():
