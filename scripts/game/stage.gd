@@ -148,6 +148,7 @@ func _ready() -> void:
 	add_child(world)
 
 	Sound.character = int(data.get("character", 0))
+	Sound.stage = str(data.get("stage_id", "1"))
 	_typed = _load_collision() or str(data.get("stage_id", "1")) == Arena.LAST
 	_world = data.get("stage") as Node3D
 	if _world:
@@ -1273,6 +1274,7 @@ func _load_people() -> void:
 	if _mission:
 		_crowd.setup(_people_templates, Assets.json("crowds").get("lists", []))
 		_crowd.counts = not _background
+		_crowd.voices = _police.voices if not _background else null
 		# 0x98FAE4 is 0x20: the second mission of the second stage
 		_crowd.pair = [26, 27] if not _background and int(data.get("mission", -1)) == Progress.member_of(1, 1) else []
 		return

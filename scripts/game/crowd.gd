@@ -30,6 +30,10 @@ const LIES := {45: 23, 46: 24}
 const BIRD_LEAP := 4
 const FALLEN := 2                      # leaps: how one falls over and lies
 const DOWN := 3
+const COOS := 44                       # a bird that stands and is heard now and then
+const COO := -4
+const COOS_EVERY := 600
+const HEARD_TO := 100.0                # ahead of the eye
 const POSED := 120.0                   # farther away the pose is set every fourth tick only: it cannot be seen
 enum {PLACED, STARTS, WALKS, STANDS, STILL, STARTLED, LEAPS_ASIDE, FALLS_OVER, LIES_THERE}
 
@@ -37,6 +41,9 @@ var probe: WorldProbe
 var pair: Array = []                   # the two who both have to be shoved in one mission
 var _shoved: Array[int] = []
 var counts := false                    # not in the demonstrations
+var voices: EnemyVoices: set = _speak
+var _cries: Array                      # what each kind says when it is startled,
+var _talks: Array                      # and somebody who stands with a motion: [what, every so many ticks]
 var _templates: Dictionary
 var _lists: Array
 var _walks: Array
@@ -70,6 +77,8 @@ class Person:
 	var frame := 0
 	var heads: Vector3                 # +0xC0
 	var hidden := false
+	var ahead := 0.0                   # +0xB8: how far ahead of the eye its middle is
+	var quiet := randi() % 0x100       # +0xF8
 	var ray: Array = []
 
 
@@ -80,6 +89,8 @@ func setup(templates: Dictionary, lists: Array) -> void:
 	_walks = file.get("motions", [])
 	_speeds = file.get("speeds", [])
 	_reacts = Assets.json("crowds").get("reacts", [])
+	_cries = Assets.json("crowds").get("cries", [])
+	_talks = Assets.json("crowds").get("talks", [])
 
 
 ## A crowd comes to a block, another one than the one there (event 6, FUN_00439B70).
@@ -121,8 +132,10 @@ func tick(on: Array, player: Skater, camera: Camera3D) -> void:
 	for block in _live:
 		for person: Person in _live[block]:
 			_step(person, player)
+			_talk(person)
 			person.node.transform = Transform3D(Basis(Vector3.UP, Skater.bams_rad(person.shown)), person.at)
-			person.hidden = (person.at + Vector3.UP * MIDDLE - camera.global_position).dot(-camera.global_basis.z) < -BEHIND
+			person.ahead = (person.at + Vector3.UP * MIDDLE - camera.global_position).dot(-camera.global_basis.z)
+			person.hidden = person.ahead < -BEHIND
 			if not person.hidden and (_clock % 4 == 0 or person.at.distance_squared_to(player.global_position) < POSED * POSED):
 				_pose(person)
 
@@ -196,6 +209,7 @@ func _step(person: Person, player: Skater) -> void:
 		STARTLED:
 			person.frame = 0
 			person.state = LEAPS_ASIDE
+			_say(person, int(_cries[person.kind]))
 			if bird:
 				# FUN_00533A60
 				person.speed = FLIES
@@ -229,6 +243,38 @@ func _step(person: Person, player: Skater) -> void:
 				person.state = PLACED
 			else:
 				_play(person)
+
+
+func _speak(with: EnemyVoices) -> void:
+	voices = with
+	if voices:
+		voices.brought.merge({Sound.STAGE: true, Sound.STAGE_SEQ: true})
+
+
+func _say(person: Person, what: int) -> void:
+	# FUN_0050A9F0: below 0 one of the sequences of the stage, or else a voice of its bank
+	if voices:
+		voices.say(person, Sound.STAGE_SEQ << 16 | -what if what < 0 else Sound.STAGE << 16 | what)
+
+
+func _talk(person: Person) -> void:
+	# FUN_00534270, and FUN_00535330 for the bird, which waits out of sight as well
+	var heard := person.ahead > 0.0 and person.ahead < HEARD_TO
+	if person.kind in BIRDS:
+		if person.kind != COOS or person.state != STANDS or voices and voices.speaks(person):
+			return
+		person.quiet += 1
+		if person.quiet > COOS_EVERY + 1 and heard:
+			person.quiet = 0
+			_say(person, COO)
+		return
+	var said: Array = _talks[person.walk]
+	if int(said[0]) == 0 or not heard or not person.state in [WALKS, STANDS, STILL]:
+		return
+	person.quiet += 1
+	if person.quiet > int(said[1]):
+		person.quiet = 0
+		_say(person, int(said[0]))
 
 
 func _play(person: Person) -> void:

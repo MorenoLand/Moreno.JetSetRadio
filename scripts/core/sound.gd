@@ -10,6 +10,9 @@ const VOICES := 6
 const SHARED := "sounds/e_se_seq_e_se%03d.ogg"
 const SHARED_GO_ON := [0, 1, 2, 3, 4, 5, 6, 12, 13, 14, 15, 18]     # those of the shared ones that go on until they are ended (0x81C638)
 const OWN := 33                        # and the second bank of the skater who plays
+const STAGE := 34                      # the bank of the stage, which has the voices of its people,
+const STAGE_SEQ := 35                  # and the sounds of its sequences
+const SEQUENCES := {"1": "sounds/s_shibuya_seq_s_shi%03d.ogg", "2": "sounds/s_kogane_seq_s_kog%03d.ogg", "3": "sounds/s_benten_seq_s_ben%03d.ogg"}
 const COMMON := 32                     # asked for as a kind of enemy: the bank every stage has
 # how far a sound is heard, the parts of that at which it is quiet and still loud, and the levels between (0x81A798, FUN_00596C80)
 const HEARD := 1000.0
@@ -36,6 +39,7 @@ const EFFECTS_BUS := "Effects"
 
 static var main: Sound
 static var character := 0              # the one who plays
+static var stage := ""
 
 var _music: AudioStreamPlayer
 var _talk: AudioStreamPlayer
@@ -200,12 +204,14 @@ static func foe(id: int, gain := 1.0) -> AudioStreamPlayer:
 
 
 static func _foe_file(id: int) -> String:
+	if id >> 16 == STAGE_SEQ:
+		return SEQUENCES[stage] % (id & 0xFFFF) if SEQUENCES.has(stage) else ""
 	return SHARED % (id & 0xFFFF) if id < 0 else of_bank(_foe_bank(id >> 16), id & 0xFFFF)
 
 
 static func _foe_bank(kind: int) -> int:
 	var made: Dictionary = Assets.json("audio/sfx")
-	return int(made.get("common", -1) if kind == COMMON else made["characters"][character]["effects"] if kind == OWN else made.get("enemies", {}).get(str(kind), -1))
+	return int(made.get("common", -1) if kind == COMMON else made["characters"][character]["effects"] if kind == OWN else made["stages"].get(stage, -1) if kind == STAGE else made.get("enemies", {}).get(str(kind), -1))
 
 
 ## Whether a sound of the enemies goes on until it is ended.

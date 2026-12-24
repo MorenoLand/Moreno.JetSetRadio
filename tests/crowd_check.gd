@@ -27,6 +27,7 @@ func _run() -> void:
 		_blocks(part[1])
 		if part[1] in ["1", "2"]:
 			_leaps()
+		_voices(part[1])
 		_stage.free()
 	await _two()
 	print("crowd_check: ok" if _failed == 0 else "crowd_check: %d failed" % _failed)
@@ -41,6 +42,64 @@ func _load(member: int, stage: String) -> void:
 	while not _stage._started:
 		await physics_frame
 	_stage.set_physics_process(false)
+
+
+class Recorder:
+	extends EnemyVoices
+	var said: Array = []
+
+	func say(who: Object, id: int, _voice := 0, _again := false) -> void:
+		said.append([who, id])
+
+	func speaks(_who: Object, _voice := 0) -> bool:
+		return false
+
+
+func _voices(stage: String) -> void:
+	# what everybody of these crowds can say is there, a startled one cries, and those who talk do it every 300 ticks
+	var crowd: Crowd = _stage._crowd
+	var player: Skater = _stage._skater
+	_expect("the crowd has voices", crowd.voices == _stage._police.voices, true)
+	var recorder := Recorder.new()
+	crowd.voices = recorder
+	var silent := {}
+	var talkers := 0
+	for list: Array in crowd._named.values().map(func(at: int) -> Array: return crowd._lists[at]):
+		for record: Array in list:
+			var cry := int(crowd._cries[int(record[0])])
+			var file := Sound._foe_file(Sound.STAGE_SEQ << 16 | -cry if cry < 0 else Sound.STAGE << 16 | cry)
+			if file == "" or not FileAccess.file_exists(Assets.path("audio/" + file)):
+				silent[int(record[0])] = file
+			talkers += int(int(crowd._talks[int(record[1])][0]) != 0)
+	print("stage ", stage, ": no sound for ", silent, ", ", talkers, " talk")
+	for there: Array in crowd._live.values():
+		for person: Crowd.Person in there:
+			if person.kind in Crowd.BIRDS and person.kind != Crowd.COOS:
+				continue
+			recorder.said.clear()
+			person.hidden = false
+			person.state = Crowd.STANDS
+			person.ahead = 50.0
+			person.quiet = 0
+			for i in 610:
+				crowd._talk(person)
+			var said: Array = crowd._talks[person.walk]
+			var often := 1 if person.kind == Crowd.COOS else 2 if int(said[0]) != 0 and not person.kind in Crowd.BIRDS else 0
+			_expect("type %d talks" % person.kind, recorder.said.size(), often)
+			recorder.said.clear()
+			person.ahead = 150.0
+			for i in 610:
+				crowd._talk(person)
+			_expect("and not from afar", recorder.said.size(), 0)
+			person.state = Crowd.STARTLED
+			player.speed = 0.0
+			player.vy = 0.0
+			crowd._step(person, player)
+			_expect("type %d cries" % person.kind, recorder.said.size(), 1)
+			person.state = Crowd.PLACED
+	crowd.voices = null
+	crowd._first.clear()
+	recorder.free()
 
 
 func _blocks(stage: String) -> void:
