@@ -132,10 +132,9 @@ func tick(player: Vector3, go := false) -> void:
 
 
 func _steer(player: Vector3, go: bool) -> void:
-	var pad: Recording = skater.pad
 	var recording: Dictionary = _parts[_part][0]
 	if result == TAGGED:
-		pad.hold()
+		(skater.pad as Recording).hold()
 		return
 	if not _goes:
 		var at: Array = recording["start"]
@@ -144,6 +143,7 @@ func _steer(player: Vector3, go: bool) -> void:
 		_enter(_part)
 		_goes = true
 		skater.waiting = false
+	var pad: Recording = skater.pad
 	pad.step()
 	if pad.over:
 		var flags := int(_parts[_part][2])
