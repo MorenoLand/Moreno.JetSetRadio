@@ -56,6 +56,7 @@ const MOTION_BOOST := 7
 const STAIR_TYPES := [5, 31, 61]                      # ground the heading follows and the speed is limited on (DAT_008FFED8)
 const RAMP_TYPES := [14, 46, 47, 48, 49, 50, 51, 52, 32, 30, 33, 34, 35, 36, 37, 38, 57, 58, 59, 60]   # ground a jump leaves along the slope going down, not up (DAT_009003E0)
 const DROP_TYPES := [0, 16, 23, 25, 14, 47, 49, 51, 13, 40, 42, 44, 32, 33, 35, 37, 53]   # ground whose edge is a drop (DAT_008FFE90)
+const NARROW_TYPE := 12                # the tops of walls and fences (DAT_009002DC)
 const GROUND_WALLS := [1, 2, 4, 18, 27, 55, 56]       # what the upper spheres meet on the ground (DAT_009002E4), the lowest one (DAT_00900304)
 const LOW_WALLS := [1, 4, 18, 55, 56]
 const AIR_WALLS := [1, 2, 4, 11, 18, 27, 10, 55, 56]  # and all of them in the air (DAT_00900324)
@@ -175,7 +176,7 @@ var _air_motion := 0                # +0x200
 var _tired := 0                     # +0x5D4: ticks the skater is slowed for after a hit
 var _crash_motion := 0
 var _rail_side := false              # +0x1E0: which side of its heading the rail was when the skater came onto it
-var _shove := 0.0                    # +0x844: a push sideways for one step
+var _shove := Vector3.ZERO           # +0x844: a push for one step, to the side and ahead
 var _crash_air := false              # thrown out of the air: it falls first
 var _balls := PackedVector3Array()   # +0x4A8, +0x4B4, +0x4C0: where the spheres of the body were a tick ago
 var _met: Array = [[], []]           # +0x4D8, +0x4DC: what the first two and the last of them met
@@ -874,7 +875,7 @@ func _grind_move() -> void:
 		speed = 0.0
 		_rail_free = false
 		ledge_fall(global_position)
-		_shove = 5.0 if _rail_side else -5.0
+		_shove = Vector3(5.0 if _rail_side else -5.0, 0.0, 0.0)
 		_phase = 2
 		_phase_ticks = 0
 		motion_goal = 92
@@ -1074,7 +1075,9 @@ func _ground_move(crashing: bool) -> void:
 	# the feet and it falls; from some surfaces it already does when the ground drops a tenth
 	var from := global_position
 	var ahead := tilt * Vector3(sin(_step_way), 0.0, cos(_step_way))
-	var start := from + _slide + carried
+	var way := tilt * Basis(Vector3.UP, _step_way)
+	var start := from + _slide + carried + way * _shove
+	_shove = Vector3.ZERO
 	var to := start + ahead * _step_pace
 	_slide = _slide.move_toward(Vector3.ZERO, _slide_loss)
 	var block := 0x16C if DROP_TYPES.has(_surface) else 0x128
@@ -1082,6 +1085,8 @@ func _ground_move(crashing: bool) -> void:
 	var hit := probe.ground(start + up, to + up)
 	if hit.is_empty() or not probe.typed:
 		hit = probe.ground(to + up, to + tilt * Vector3(0.0, _cf(block + 16), 0.0))
+	var narrow := _surface == NARROW_TYPE and probe.typed
+	var off := _off_narrow(to, way, up, tilt * Vector3(0.0, _cf(block + 16), 0.0)) if narrow else Vector3.ZERO
 	var frame := tilt * Basis(Vector3.UP, heading)
 	var met := _meet(block, to, frame, [_cf(0x11C), _cf(0x11C), _cf(0x11C)], 2)
 	_head = _balls[2]
@@ -1103,10 +1108,22 @@ func _ground_move(crashing: bool) -> void:
 	_set_ground(hit["normal"], _hit_type(hit))
 	_surface = _hit_type(hit)
 	ground_y = global_position.y
+	_shove = off if _surface == NARROW_TYPE else Vector3.ZERO
 	if crashing:
 		_press_out(met, GROUND_WALLS, LOW_WALLS)
 		return
 	_wall_reaction(met, moved)
+
+
+func _off_narrow(at: Vector3, way: Basis, up: Vector3, down: Vector3) -> Vector3:
+	# the second half of FUN_004D68A0: nobody stands on the narrow top of a wall or a fence. The skater slides on ahead, or to the first
+	# side that has something else under it when there is more of the top ahead; going backwards the other way round
+	var on := 1.0 if speed >= 0.0 else -1.0
+	var ways := [Vector3(0.0, 0.0, on), Vector3(3.0, 0.0, 0.0), Vector3(-3.0, 0.0, 0.0)]
+	for one: Vector3 in ways:
+		if _hit_type(probe.ground(at + way * one + up, at + way * one + down)) != NARROW_TYPE:
+			return one
+	return ways[0]
 
 
 func _wall_reaction(met: Array, moved: Vector3) -> void:
@@ -1266,7 +1283,7 @@ func start_jump(kind: int = JUMP_NORMAL) -> void:
 	elif kind == JUMP_WALL:
 		_air_motion = 74
 		motion_goal = (49 if hop else 48) if wall_side else (54 if hop else 53)
-		_shove = -3.0 if wall_side else 3.0
+		_shove = Vector3(-3.0 if wall_side else 3.0, 0.0, 0.0)
 	elif GRIND_MOTIONS.has(motion_goal):
 		_air_motion = motion_goal + (2 if hop else 1)
 		motion_goal = _air_motion
@@ -1413,7 +1430,7 @@ func _drop_off(rail: bool, hit: bool) -> void:
 		slope = 0
 		_rail_free = false
 	ledge_fall(global_position)
-	_shove = (5.0 if _rail_side else -5.0) if rail else (-3.0 if wall_side else 3.0)
+	_shove = Vector3((5.0 if _rail_side else -5.0) if rail else (-3.0 if wall_side else 3.0), 0.0, 0.0)
 	if rail:
 		speed = 0.0
 	if hit:
@@ -1541,9 +1558,9 @@ func _air_step() -> Dictionary:
 	var a := bams_rad(_launch)
 	var vertical := vy * cos(a) + pace * sin(a)
 	var along := pace * cos(a) - vy * sin(a)
-	var to := from + _drift + ahead * along + Vector3.UP * vertical + Vector3(cos(_step_way), 0.0, -sin(_step_way)) * _shove
+	var to := from + _drift + ahead * along + Vector3.UP * vertical + Basis(Vector3.UP, _step_way) * _shove
 	_step_rise = to.y - from.y
-	_shove = 0.0
+	_shove = Vector3.ZERO
 	# the game's ray runs 7.6 above the feet. A stage without the collision data has thin roofs and canopies that carry
 	# no type to be left out, so there the ray does not reach above the five the ground ray covers
 	var reach := _cf(0x1B4) if probe.typed else minf(_cf(0x1B4), _cf(0x12C))
