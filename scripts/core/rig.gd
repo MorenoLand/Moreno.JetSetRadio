@@ -6,21 +6,25 @@ extends RefCounted
 const FRAMES := 30.0
 const ADDED := [4, 1]                  # the factors of a strip that only makes things brighter
 
-var writer := GlbWriter.new()
+var writer: GlbWriter
 var _source: Ninja
 
 
-func _init(source: Ninja) -> void:
+func _init(source: Ninja, into := GlbWriter.new()) -> void:
 	_source = source
+	writer = into
 
 
-## Adds a tree and gives the nodes of its parts. `picture_of` gives [key, image] for the number of a texture, or an empty list.
-func body(parts: Array[Ninja.Part], picture_of: Callable, name: String) -> Array:
+## Adds a tree and gives the nodes of its parts. `picture_of` gives [key, image, whether it has holes] for the number of a texture, or an empty list.
+func body(parts: Array[Ninja.Part], picture_of: Callable, name: String, placed := []) -> Array:
 	var worlds := Ninja.worlds(parts)
 	var nodes := []
 	for n in parts.size():
 		var part := parts[n]
 		var more := {"translation": Ninja.place_of(part), "rotation": _rest(part), "scale": Ninja.size_of(part)}
+		if placed and part.parent < 0:
+			more["translation"] = placed[0]
+			more["rotation"] = placed[1]
 		nodes.append(writer.node(name if part.parent < 0 else "%s_part%02d" % [name, n], more, nodes[part.parent] if part.parent >= 0 else -1))
 	var groups := {}
 	for strip in _source.strips(parts):
@@ -44,7 +48,7 @@ func body(parts: Array[Ninja.Part], picture_of: Callable, name: String) -> Array
 				image = StripEdges.mirrored(image, sheet)
 		var key := [look, strip.both_sides, added, seen < 255 or fades, strip.own_light]
 		if not groups.has(key):
-			groups[key] = {"places": [], "sheet": [], "normals": [], "colours": PackedInt32Array(), "joints": [], "image": image, "mask": found and found[1].detect_alpha() != Image.ALPHA_NONE}
+			groups[key] = {"places": [], "sheet": [], "normals": [], "colours": PackedInt32Array(), "joints": [], "image": image, "mask": found and found[2]}
 		var group: Dictionary = groups[key]
 		for corner: Array in strip.corners:
 			group["places"].append(Ninja.point(worlds[corner[4]], corner[0]))
@@ -110,6 +114,21 @@ func motions(parts: Array[Ninja.Part], nodes: Array, list: Array) -> void:
 				channels.append([nodes[n], "scale", entry["size"]])
 		if channels:
 			writer.animation("m%03d" % k, channels, FRAMES)
+
+
+## One motion as an animation with a name of its own, only of what it moves.
+func clip(parts: Array[Ninja.Part], nodes: Array, move: Dictionary, name: String) -> void:
+	var channels := []
+	for n in parts.size():
+		var entry: Dictionary = move["entries"][n]
+		if entry.has("place"):
+			channels.append([nodes[n], "translation", entry["place"]])
+		if entry.has("turn"):
+			channels.append([nodes[n], "rotation", _turns(entry["turn"], parts[n].flags)])
+		if entry.has("size"):
+			channels.append([nodes[n], "scale", entry["size"]])
+	if channels:
+		writer.animation(name, channels, FRAMES)
 
 
 static func _turns(angles: Array, flags: int) -> Array:

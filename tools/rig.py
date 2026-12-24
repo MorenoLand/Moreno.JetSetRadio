@@ -12,10 +12,24 @@ import edges
 import extract
 import ninja
 import pvr
+import recipe
 
 TURN = 6.283185307179586 / 65536.0
 FPS = 30.0
 ADDED = (4, 1)                                 # the factors of a strip that only makes things brighter
+
+
+def _pictures(shown, keys):
+    """The textures of a body for recipe.py, None when one of them has no place in the archives."""
+    out = {}
+    for texture, found in shown.items():
+        origin = found and getattr(found[1], "origin", None)
+        if found and not origin:
+            return None
+        if found:
+            keys += [] if found[0] in keys else [found[0]]
+            out[texture] = [keys.index(found[0]), *origin, int(bool(found[2]))]
+    return out
 
 
 def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=None, rotation=None, style=None):
@@ -27,6 +41,22 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
     translation and rotation, when given, replace the position and angles of the root object.
     Returns [(object, node index)] in tree order, the joints of the skin.
     """
+    shown = {}
+
+    def asked(texture):
+        shown[texture] = texture_for(texture)
+        return shown[texture]
+
+    with recipe.Note(builder) as note:
+        order = _add_skinned_tree(builder, blob, objs, root, asked, name, translation, rotation, style)
+        pictures, place = _pictures(shown, builder.keys), recipe.place(blob)
+        if place and pictures is not None and (translation is None) == (rotation is None) and style is None:
+            builder.bodies[len(builder.steps)] = [node for _, node in order]
+            note.step = ["body", place, root, name, pictures] + ([[list(translation), list(rotation)]] if translation is not None else [])
+    return order
+
+
+def _add_skinned_tree(builder, blob, objs, root, texture_for, name, translation, rotation, style):
     nodes, prims = ninja.read_tree(blob, objs, root)
     worlds = ninja.world_matrices(nodes)
     index = {}
@@ -92,6 +122,13 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
 
 def add_shadow(builder, blob, objs, root, joints, name):
     """The body that casts the shadow, a tree of volumes with the bones of the drawn one or the first of them: <name>_shadow on its joints."""
+    with recipe.Note(builder) as note:
+        _add_shadow(builder, blob, objs, root, joints, name)
+        body, place = recipe.body(builder, joints), recipe.place(blob)
+        note.step = ["shadow", body, place, root, name] if place and body is not None else None
+
+
+def _add_shadow(builder, blob, objs, root, joints, name):
     nodes, prims = ninja.read_tree(blob, objs, root)
     worlds = ninja.world_matrices(nodes)
     if len(nodes) > len(joints):
@@ -112,6 +149,14 @@ def add_shadow(builder, blob, objs, root, joints, name):
 
 def add_motions(builder, nodes, motions, index):
     """The motions of a tree as animations m000, m001 ...; `index` has the node of every object address."""
+    with recipe.Note(builder) as note:
+        _add_motions(builder, nodes, motions, index)
+        body, places = recipe.body(builder, [index[o.addr] for o, _ in nodes]), [m.place for m in motions]
+        if body is not None and all(places) and len({id(blob) for blob, _, _ in places}) == 1 and recipe.place(places[0][0]):
+            note.step = ["moves", body, recipe.place(places[0][0]), [recipe.motion(m) for m in motions]]
+
+
+def _add_motions(builder, nodes, motions, index):
     # a channel a motion leaves out keeps the object's own value; every animation says so, because the player
     # keeps whatever the previous one set on a joint it does not key
     rest = []

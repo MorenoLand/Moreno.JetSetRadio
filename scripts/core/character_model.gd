@@ -97,4 +97,4 @@ func _picture_of(texture: int, slots: Array) -> Array:
 	var place: Array = _places[slots[texture]]
 	if not _images.has(place[0]):
 		_images[place[0]] = Pvr.image(_pack, place[1], place[2])
-	return [place[0], _images[place[0]]]
+	return [place[0], _images[place[0]], _images[place[0]].detect_alpha() != Image.ALPHA_NONE]

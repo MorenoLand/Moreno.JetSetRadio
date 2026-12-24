@@ -1,5 +1,5 @@
 extends SceneTree
-# The models made from the archives are the exported ones, number by number. JETSET_GAME takes another release, --only=NAME one character.
+# The models made from the archives are the exported ones, number by number. JETSET_GAME takes another release, --only=NAME one character, or the files with that in their name.
 
 const SAME := "same"
 
@@ -72,13 +72,14 @@ func _kept() -> void:
 	var after := MadeModels.path(file)
 	var figure := Assets.model(file)
 	var good := before == Assets.path(file) and after.begins_with("user://models/check") and figure != null and compared(FileAccess.get_file_as_bytes(after), FileAccess.get_file_as_bytes(before)) == SAME
-	good = good and Array(DirAccess.get_files_at("user://models/check")).all(func(name: String) -> bool: return name.ends_with(".glb"))
+	good = good and DirAccess.get_files_at("user://models/check/skaters").size() == 3 and Array(DirAccess.get_files_at("user://models/check/skaters")).all(func(name: String) -> bool: return name.ends_with(".glb"))
 	_failed += int(not good)
 	print("ok   " if good else "FAIL ", "kept ", before.get_file(), " ", after)
 	if figure:
 		figure.free()
-	for name in DirAccess.get_files_at("user://models/check"):
-		DirAccess.remove_absolute("user://models/check/" + name)
+	for name in DirAccess.get_files_at("user://models/check/skaters"):
+		DirAccess.remove_absolute("user://models/check/skaters/" + name)
+	DirAccess.remove_absolute("user://models/check/skaters")
 	DirAccess.remove_absolute("user://models/check")
 
 
@@ -101,6 +102,23 @@ func _init() -> void:
 			var differs := "nothing made" if bytes.is_empty() else compared(bytes, FileAccess.get_file_as_bytes(file))
 			_failed += int(differs != SAME)
 			print("ok   " if differs == SAME else "FAIL ", file.get_file(), " ", took, " ms ", differs)
+	var recipes: Dictionary = Assets.json("models")
+	var maker := RecipeModel.new()
+	var slowest := 0
+	var began := Time.get_ticks_msec()
+	var good := 0
+	for file: String in recipes:
+		if only and only not in file:
+			continue
+		var from := Time.get_ticks_msec()
+		var bytes := maker.made(recipes[file])
+		slowest = maxi(slowest, Time.get_ticks_msec() - from)
+		var differs := "nothing made" if bytes.is_empty() else compared(bytes, FileAccess.get_file_as_bytes(Assets.path(file)))
+		good += int(differs == SAME)
+		_failed += int(differs != SAME)
+		if differs != SAME:
+			print("FAIL ", file, " ", differs)
+	print("recipes ", good, " of ", recipes.size(), ", ", Time.get_ticks_msec() - began, " ms, the slowest ", slowest)
 	if only == "":
 		_kept()
 	print("models_check: ", "ok" if _failed == 0 else "%d failed" % _failed)

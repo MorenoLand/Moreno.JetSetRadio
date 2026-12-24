@@ -20,6 +20,17 @@ class PvrError(Exception):
     pass
 
 
+class Known(bytes):
+    """Bytes of a picture that know where it is: archive, member and number in the member."""
+    origin = None
+
+
+def known(data, origin):
+    out = Known(data)
+    out.origin = origin
+    return out
+
+
 def _make_tables():
     tables = []
     t = []
@@ -79,10 +90,11 @@ def _mip_sizes(n):
 
 def iter_textures(data):
     """Yield (global index, pixel format, data format, width, height, payload) for each GBIX/PVRT pair in data."""
-    for q, gbix, pvrt, end in locate(data):
+    origin = getattr(data, "origin", None)
+    for n, (q, gbix, pvrt, end) in enumerate(locate(data)):
         pixel, fmt = data[pvrt + 8], data[pvrt + 9]
         w, h = struct.unpack_from("<HH", data, pvrt + 12)
-        yield gbix, pixel, fmt, w, h, data[pvrt + 16:end]
+        yield gbix, pixel, fmt, w, h, known(data[pvrt + 16:end], origin and (*origin, n))
 
 
 def locate(data):
@@ -125,6 +137,10 @@ def _small_book(width, mips):
 
 def decode(pixel, fmt, w, h, payload):
     """Return RGBA bytes (w * h * 4) for the full-size level."""
+    return known(_decode(pixel, fmt, w, h, payload), getattr(payload, "origin", None))
+
+
+def _decode(pixel, fmt, w, h, payload):
     global _TABLES
     if pixel not in (ARGB1555, RGB565, ARGB4444):
         raise PvrError("pixel format %d" % pixel)
@@ -253,7 +269,7 @@ def png_bytes(w, h, rgba):
     png += chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
     png += chunk(b"IDAT", zlib.compress(bytes(raw), 6))
     png += chunk(b"IEND", b"")
-    return png
+    return known(png, getattr(rgba, "origin", None))
 
 
 def write_png(path, w, h, rgba):

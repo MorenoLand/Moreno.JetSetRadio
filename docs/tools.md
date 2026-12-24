@@ -396,3 +396,8 @@ partly disassembled.
 ## pictures.py
 Finds the textures the files in `assets/images/*/` were written from and lists archive, member and number in `assets/pictures.json`; the game
 decodes them from there (`scripts/core/pvr.gd`). Run it last, on the release the files were written from.
+
+## recipe.py
+Not run by itself: while the other tools write models it notes the trees, textures and motions of each file with their archive, member and
+address in `assets/models.json`. The game makes those files from the archives (`scripts/core/recipe_model.gd`); `tests/models_check.gd` compares
+them with the exported ones.

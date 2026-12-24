@@ -81,7 +81,7 @@ class Pictures:
             pixel, fmt = data[pvrt + 8], data[pvrt + 9]
             w = int.from_bytes(data[pvrt + 12:pvrt + 14], "little")
             h = int.from_bytes(data[pvrt + 14:pvrt + 16], "little")
-            rgba = pvr.decode(pixel, fmt, w, h, data[pvrt + 16:end])
+            rgba = pvr.decode(pixel, fmt, w, h, pvr.known(data[pvrt + 16:end], (pack, member, index)))
             alpha = any(rgba[i] != 255 for i in range(3, len(rgba), 4))
             self._pictures[key] = (pvr.png_bytes(w, h, rgba), alpha)
             self._sheer[key] = sum(CLEAR < rgba[i] < 255 - CLEAR for i in range(3, len(rgba), 4)) > w * h * SHEER

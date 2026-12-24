@@ -2,6 +2,8 @@
 import json
 import struct
 
+import recipe
+
 
 def _pad(b, byte=b"\0"):
     return b + byte * ((4 - len(b) % 4) % 4)
@@ -20,6 +22,7 @@ class Builder:
         self.animations = []
         self.skins = []
         self._children = set()
+        self.steps, self.bodies, self.noted, self.named, self.keys = [], {}, [0] * 5, [], []       # for recipe.py
         self._image_index = {}
         self._material_index = {}
 
@@ -190,6 +193,7 @@ class Builder:
         self.animations.append({"name": name, "samplers": samplers, "channels": targets})
 
     def save(self, path):
+        recipe.saved(self, path)
         doc = {
             "asset": {"version": "2.0", "generator": "jetset tools/glb.py"},
             "scene": 0,

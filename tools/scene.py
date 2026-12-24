@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import motion
 import ninja
+import recipe
 import rig
 import source
 import texbind
@@ -113,6 +114,11 @@ class Scene:
 
     def animate(self, builder, label, order, m):
         """Add the object motion m as an animation of the nodes of `order`."""
+        with recipe.Note(builder) as note:
+            note.step = recipe.clip(builder, [node for _, node in order], m, label)
+            return self._animate(builder, label, order, m)
+
+    def _animate(self, builder, label, order, m):
         channels = []
         for n, (o, node) in enumerate(order):
             entry = m.entries[n] if n < len(m.entries) else {}

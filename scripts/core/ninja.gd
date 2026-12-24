@@ -285,6 +285,52 @@ func motion(at: int, parts: int) -> Dictionary:
 	return {"frames": frames, "entries": entries}
 
 
+## A motion with keys on single frames, the frames between them filled in; empty when there is none at the address.
+func keyed(at: int, parts: int) -> Dictionary:
+	if not has(at) or at - base + 12 > size:
+		return {}
+	var table := u32(at)
+	var frames := u32(at + 4)
+	var kind := u16(at + 8)
+	var channels := u16(at + 10)
+	if kind not in [3, 7] or channels not in [2, 3] or frames <= 0 or frames >= 4000 or not has(table):
+		return {}
+	var entries := []
+	for i in parts:
+		var row := table + 8 * channels * i
+		var entry := {}
+		# the table ends where the head begins: parts after the last row are not moved
+		for channel in channels if row + 8 * channels <= at else 0:
+			var from := u32(row + 4 * channel)
+			var count := u32(row + 4 * (channels + channel))
+			if from and count:
+				entry[["place", "turn", "size"][channel]] = _between(from, count, frames, channel == 1)
+		entries.append(entry)
+	return {"frames": frames, "entries": entries}
+
+
+func _between(at: int, count: int, frames: int, whole: bool) -> Array:
+	var keys := []
+	_data.seek(at - base)
+	for k in count:
+		var frame := _data.get_u32()
+		keys.append([frame, _data.get_32(), _data.get_32(), _data.get_32()] if whole else [frame, _data.get_float(), _data.get_float(), _data.get_float()])
+	var out := []
+	var after := 0
+	for frame in frames:
+		while after < count and keys[after][0] <= frame:
+			after += 1
+		var a: Array = keys[maxi(after - 1, 0)]
+		var b: Array = keys[mini(after, count - 1)]
+		var part: float = float(frame - a[0]) / (b[0] - a[0]) if b[0] > a[0] and frame > a[0] else 0.0
+		var value := []
+		for k in [1, 2, 3]:
+			var v: float = a[k] + (b[k] - a[k]) * part
+			value.append(int(v) if whole else v)
+		out.append(value)
+	return out
+
+
 static func place_of(part: Part) -> Array:
 	return [0.0, 0.0, 0.0] if part.flags & 0x01 else part.place
 

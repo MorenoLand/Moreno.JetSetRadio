@@ -48,6 +48,7 @@ class Motion:
         self.frames = frames
         self.flags = flags
         self.entries = entries
+        self.place = None         # (blob, address, whether it has keys on single frames)
 
 
 def read(blob, ptr, objects):
@@ -70,7 +71,7 @@ def read(blob, ptr, objects):
         if mask & 0x04 and blob.has(scl, 4) and scl - blob.base + frames * 12 <= blob.size:
             entry["scl"] = [blob.f32s(scl + f * 12, 3) for f in range(frames)]
         entries.append(entry)
-    return Motion(frames, flags, entries)
+    return _placed(Motion(frames, flags, entries), blob, ptr, False)
 
 
 def read_keyed(blob, ptr, objects):
@@ -93,7 +94,12 @@ def read_keyed(blob, ptr, objects):
                     keys = [source.unpack_from(form, blob.data, address - blob.base + 16 * k) for k in range(count)]
                     entry[channel] = [_between(keys, f, channel == "ang") for f in range(frames)]
         entries.append(entry)
-    return Motion(frames, kind, entries)
+    return _placed(Motion(frames, kind, entries), blob, ptr, True)
+
+
+def _placed(found, *place):
+    found.place = place
+    return found
 
 
 def _between(keys, frame, whole):

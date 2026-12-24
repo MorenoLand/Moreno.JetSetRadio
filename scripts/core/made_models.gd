@@ -1,6 +1,7 @@
 class_name MadeModels
 extends Node
-# Makes the model files of the characters out of the archives of the game, on a thread, and keeps them in user:// for the next start.
+# Makes the model files of the characters and those with a recipe (recipe_model.gd) out of the archives of the game, on a thread, and
+# keeps them in user:// for the next start.
 # Until one is there the exported file is used, or it is made at once when there is none.
 
 const FOLDER := "user://models"
@@ -15,9 +16,8 @@ var _leaving := false
 
 
 func _ready() -> void:
-	var characters: Array = Assets.json("skaters").get("skaters", [])
 	if there():
-		_task = WorkerThreadPool.add_task(_make_all.bind(characters))
+		_task = WorkerThreadPool.add_task(_make_all.bind(Assets.json("skaters").get("skaters", []), Assets.json("models")))
 
 
 func _exit_tree() -> void:
@@ -27,11 +27,17 @@ func _exit_tree() -> void:
 		_task = -1
 
 
-func _make_all(characters: Array) -> void:
+func _make_all(characters: Array, recipes: Dictionary) -> void:
 	for character: Dictionary in characters:
 		if _leaving:
 			return
 		_make(character)
+	var maker := RecipeModel.new()
+	for file: String in recipes:
+		if _leaving:
+			return
+		if not FileAccess.file_exists(kept(file)):
+			_keep(kept(file), maker.made(recipes[file]))
 
 
 static func there() -> bool:
@@ -48,44 +54,51 @@ static func kept(relative: String) -> String:
 		var archive := _archive()
 		var file := FileAccess.open(archive, FileAccess.READ)
 		_folder = FOLDER.path_join("%x" % hash([VERSION, archive, FileAccess.get_modified_time(archive), file.get_length() if file else 0]))
-	return _folder.path_join(relative.get_file())
+	return _folder.path_join(relative.trim_prefix("models/"))
 
 
 ## The file to read a model from.
 static func path(relative: String) -> String:
 	var exported := Assets.path(relative)
-	if not relative.begins_with(CHARACTERS) or not there():
+	var recipes: Dictionary = Assets.json("models")
+	if not (relative.begins_with(CHARACTERS) or recipes.has(relative)) or not there():
 		return exported
 	var made := kept(relative)
 	if FileAccess.file_exists(made):
 		return made
 	if FileAccess.file_exists(exported):
 		return exported
+	if recipes.has(relative):
+		_keep(made, RecipeModel.new().made(recipes[relative]))
+		return made
 	for character: Dictionary in Assets.json("skaters").get("skaters", []):
-		if relative.get_file().get_basename() in KINDS.map(func(kind: String) -> String: return _name(character, kind)):
+		if relative.get_basename() in KINDS.map(func(kind: String) -> String: return _name(character, kind)):
 			_make(character)
 	return made
 
 
 static func _name(character: Dictionary, kind: String) -> String:
-	return str(character["name"]) + ("_" + kind if kind else "")
+	return CHARACTERS + str(character["name"]) + ("_" + kind if kind else "")
 
 
 static func _make(character: Dictionary) -> void:
 	var wanted := KINDS.filter(func(kind: String) -> bool: return not FileAccess.file_exists(kept(_name(character, kind) + ".glb")))
 	if wanted.is_empty() or not character.has("member"):
 		return
-	DirAccess.make_dir_recursive_absolute(_folder)
 	var model := CharacterModel.new(int(character["member"]))
 	for kind: String in wanted:
-		var bytes := model.made(str(character["name"]), kind)
-		# under its own name only when all of it is written; who wears a mask has no face
-		var file := kept(_name(character, kind) + ".glb")
-		var half := "%s.%d.%d" % [file, OS.get_process_id(), OS.get_thread_caller_id()]
-		if not bytes.is_empty():
-			var out := FileAccess.open(half, FileAccess.WRITE)
-			var whole := out != null and out.store_buffer(bytes)
-			if out:
-				out.close()
-			if out and (not whole or DirAccess.rename_absolute(half, file) != OK):
-				DirAccess.remove_absolute(half)
+		_keep(kept(_name(character, kind) + ".glb"), model.made(str(character["name"]), kind))
+
+
+# A file has its own name only when all of it is written; who wears a mask has no face.
+static func _keep(file: String, bytes: PackedByteArray) -> void:
+	if bytes.is_empty():
+		return
+	DirAccess.make_dir_recursive_absolute(file.get_base_dir())
+	var half := "%s.%d.%d" % [file, OS.get_process_id(), OS.get_thread_caller_id()]
+	var out := FileAccess.open(half, FileAccess.WRITE)
+	var whole := out != null and out.store_buffer(bytes)
+	if out:
+		out.close()
+	if out and (not whole or DirAccess.rename_absolute(half, file) != OK):
+		DirAccess.remove_absolute(half)

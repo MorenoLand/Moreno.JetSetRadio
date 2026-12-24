@@ -14,6 +14,11 @@ class AfsError(Exception):
     pass
 
 
+class Member(bytes):
+    """The bytes of a member, with the archive and the number they come from."""
+    origin = None
+
+
 class Archive:
     def __init__(self, path):
         self.path = path
@@ -32,7 +37,9 @@ class Archive:
         offset, size = self.members[index]
         with open(self.path, "rb") as f:
             f.seek(offset)
-            return f.read(size)
+            data = Member(f.read(size))
+        data.origin = (os.path.basename(self.path), index)
+        return data
 
     def offset(self, index):
         return self.members[index][0]
