@@ -150,6 +150,21 @@ func _mission() -> void:
 		_expect("they are heard from tick", heard.slice(0, 1), [Closing.SHOUTS_AT] if shout < 0 and shout != -1 or shout >= 0 and _stage._police.voices.brought.has(shout >> 16) else [])
 		_expect("for so long", ticks, 61)
 		_expect("all is back", [_stage._hud_view.visible, _stage._skater.visible, _stage._police.visible], [true, true, true])
+	# what goes on is silent while a scene plays and comes back, a shout is over
+	var voices := EnemyVoices.new()
+	_stage.add_child(voices)
+	voices.camera = _stage._camera
+	voices.feed(0, _stage._camera.global_position)
+	voices.say(_stage._skater, EnemyVoices.SHARED + 9)
+	voices.tick()
+	var sounds := func() -> Array: return [voices._loops[0]["player"].playing, voices.speaks(_stage._skater)]
+	_expect("a loop and a shout", sounds.call(), [true, true])
+	voices.cut()
+	_expect("cut by a scene", sounds.call(), [false, false])
+	voices.feed(0, _stage._camera.global_position)
+	voices.tick()
+	_expect("the loop goes on after it", sounds.call(), [true, false])
+	voices.queue_free()
 	way.chased_by(0, 3, 5.0)
 	_expect("nobody goes for him", way._chased, false)
 	for i in 160:

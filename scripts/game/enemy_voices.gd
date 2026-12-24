@@ -131,6 +131,25 @@ func walk(at: Vector3, count: int) -> void:
 	_near += count if close else 0
 
 
+## The camera of a scene takes over: what goes on is silent until it is placed again, anything else is over.
+func cut() -> void:
+	# FUN_004174C0
+	for his: Dictionary in _calls.values():
+		for voice: int in his.keys():
+			if his[voice]["goes"]:
+				_still(his[voice])
+			else:
+				_end(his[voice])
+				his.erase(voice)
+	for call: Dictionary in _loops.values() + ([_walking] if not _walking.is_empty() else []):
+		_still(call)
+
+
+static func _still(call: Dictionary) -> void:
+	call["player"].stop()
+	call["begun"] = false
+
+
 func tick() -> void:
 	for number: int in _calls.keys():
 		var his: Dictionary = _calls[number]

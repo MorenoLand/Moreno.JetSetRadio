@@ -88,6 +88,8 @@ static func _settled(hit: Dictionary, from: Vector3, to: Vector3) -> Dictionary:
 	if absf(WallFaces.above((from + to) * 0.5, corner, n)) > WallFaces.single(from.distance_to(to) * 0.5) or (at - from).dot(at - to) > 0.0:
 		return hit if at.distance_squared_to(from) < at.distance_squared_to(to) else {}
 	hit["position"] = at
+	hit["corner"] = corner
+	hit["normal"] = n * WallFaces.single(1.0 / WallFaces.single(sqrt(n.length_squared())))
 	return hit
 
 

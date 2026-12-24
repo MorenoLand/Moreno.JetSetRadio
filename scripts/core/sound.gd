@@ -364,6 +364,12 @@ static func number() -> int:
 	return main._number if plays() else -1
 
 
+static func cut() -> void:
+	# FUN_0041A610 and FUN_004174C0: what still sounds when the camera of a scene takes over is over
+	for player: AudioStreamPlayer in main._voices if main else []:
+		player.stop()
+
+
 static func silence() -> void:
 	if main:
 		main.stop_music()

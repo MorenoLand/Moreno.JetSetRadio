@@ -109,6 +109,7 @@ var move := 0                          # +0x894: what the practice looks for (Pr
 var tricks: TrickView                  # who counts what the skater does; nobody for a rival
 var _ground_ticks := 0                 # +0xF8
 var seen := false                      # the first tick since it was put down is over
+var _put_down := false                 # placed in this tick: the turn of the motion it had is not its own any more (FUN_004CCFF0)
 var followed := false                  # the camera that follows has run once: until then its angle reads 0 (FUN_004D1060)
 var waiting := true                      # FUN_004CD550: a skater waits for the camera, and a tick to begin
 var model: Node3D
@@ -281,6 +282,7 @@ func place(at: Vector3, yaw: float) -> void:
 	waiting = true
 	seen = false
 	followed = false
+	_put_down = true
 
 
 func tilt_to(way: Array) -> void:
@@ -388,6 +390,11 @@ func _hits(plain: int) -> void:
 	# FUN_004EF4F0 with FUN_004EFE30 and FUN_004EFEF0: running into a wall, a fence has a sound of its own
 	cry(5 + randi() % 2)
 	_noise(5 if _wall_met == FENCE else plain)
+
+
+func cut_sounds() -> void:
+	for player in _loops:
+		player.stop()
 
 
 func _loop(at: int, number: int) -> void:
@@ -620,7 +627,7 @@ func _crash_air_tick() -> void:
 		_press_out(_met, GROUND_WALLS, LOW_WALLS)
 		_crash_air = false
 		_floor_moves(hit)
-		_set_ground(hit["normal"], _hit_type(hit))
+		_set_ground(hit["normal"], _hit_type(hit), hit.get("corner", Vector3.INF))
 		_surface = _hit_type(hit)
 		ground_y = (hit["position"] as Vector3).y
 		vy = 0.0
@@ -769,7 +776,7 @@ func _start_grind(hit: Dictionary) -> void:
 	_drop_drift()
 	_take_slide()
 	peak = (hit["position"] as Vector3).y
-	_set_ground(hit["normal"], _hit_type(hit))
+	_set_ground(hit["normal"], _hit_type(hit), hit.get("corner", Vector3.INF))
 	_surface = _hit_type(hit)
 	ground_y = (hit["position"] as Vector3).y
 	var came := angle_bams(heading)
@@ -797,7 +804,7 @@ func _start_grind(hit: Dictionary) -> void:
 
 func _align_to_rail(hit: Dictionary) -> void:
 	# the slope is the one along the heading the skater came with; then it stands on the middle line of the rail and looks along it
-	_set_ground(hit["normal"], _hit_type(hit))
+	_set_ground(hit["normal"], _hit_type(hit), hit.get("corner", Vector3.INF))
 	var line := _rail_line(hit)
 	var axis := line[1]
 	global_position = line[0]
@@ -900,6 +907,8 @@ func _grind_move() -> void:
 		global_position = to
 		_take_drift()
 		_rail_free = true
+		# off the end of a rail the fall begins level, whatever the rail's slope
+		slope = 0
 		ledge_fall(to)
 		return
 	global_position = hit["position"]
@@ -907,7 +916,7 @@ func _grind_move() -> void:
 	_floor_moves(hit)
 	if _rail_type(hit) < 0:
 		# FUN_004E6480: the rail has ended on the ground
-		_set_ground(hit["normal"], _hit_type(hit))
+		_set_ground(hit["normal"], _hit_type(hit), hit.get("corner", Vector3.INF))
 		mode = MODE_GROUND
 		_rail_free = true
 		motion_goal = 70
@@ -1073,7 +1082,7 @@ func _hit_type(hit: Dictionary) -> int:
 	return -1
 
 
-func _set_ground(n: Vector3, type: int) -> void:
+func _set_ground(n: Vector3, type: int, corner := Vector3.INF) -> void:
 	# FUN_004D9960: the surface under the feet. The skater is turned to lie on it (+0x16C about the side axis, +0x170
 	# about the front one) and the slope along the way it faces (+0x174, positive going uphill) is kept
 	normal = n
@@ -1093,6 +1102,11 @@ func _set_ground(n: Vector3, type: int) -> void:
 	var ahead := Vector3(sin(heading), 0.0, cos(heading))
 	var rise := -(n.x * ahead.x + n.z * ahead.z) / maxf(n.y, 0.01)
 	slope = aim_bams(rise, 1.0)
+	if corner != Vector3.INF and n.y > 0.0:
+		# FUN_004D5700: how high the ground is one ahead, in the 32 bit steps of the game: even a level floor can come out a unit off
+		var on: Vector3 = global_position + ahead
+		on.y += WallFaces.single(WallFaces.single(on.dot(n) - corner.dot(n)) * WallFaces.single(-1.0 / n.y))
+		slope = aim_bams(WallFaces.single(on.y - global_position.y), Vector2(on.x - global_position.x, on.z - global_position.z).length())
 
 
 func _meet(block: int, at: Vector3, frame: Basis, radii: Array, mask: int) -> Array:
@@ -1166,7 +1180,7 @@ func _ground_move(crashing: bool) -> void:
 		ledge_fall(global_position)
 		return
 	_floor_moves(hit)
-	_set_ground(hit["normal"], _hit_type(hit))
+	_set_ground(hit["normal"], _hit_type(hit), hit.get("corner", Vector3.INF))
 	_surface = _hit_type(hit)
 	ground_y = global_position.y
 	_shove = off if _surface == NARROW_TYPE else Vector3.ZERO
@@ -1698,7 +1712,7 @@ func _land(hit: Dictionary, met: Array, moved: Vector3) -> void:
 	# fell from its highest point says how hard the landing is
 	_floor_moves(hit)
 	var stumble := _drop_drift()
-	_set_ground(hit["normal"], _hit_type(hit))
+	_set_ground(hit["normal"], _hit_type(hit), hit.get("corner", Vector3.INF))
 	_surface = _hit_type(hit)
 	ground_y = (hit["position"] as Vector3).y
 	_landing_loss()
@@ -2453,12 +2467,13 @@ func animate() -> void:
 		anim.play_slot(debug_clip)
 	else:
 		anim.play(debug_motion if debug_motion >= 0 else motion_goal, mode != MODE_END or ending < 0)
-		if anim.turned != 0.0:
+		if anim.turned != 0.0 and not _put_down:
 			heading = wrapf(heading + anim.turned, -PI, PI)
 			shown_heading = angle_bams(heading)
 		if anim.reversed:
 			speed = -speed
 			_brake_accel = -_brake_accel
+	_put_down = false
 	anim.tick()
 	if anim.face:
 		anim.face.tick(Face.SPEAKS if ending > 0 else Face.EVERYDAY if ending == 0 and safe < 1 and not low else Face.HURT)

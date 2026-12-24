@@ -861,6 +861,9 @@ func _begin_scene() -> void:
 
 
 func _clear_away(bars: Array[ColorRect]) -> void:
+	Sound.cut()
+	_police.voices.cut()
+	_skater.cut_sounds()
 	_put_away = ([_hud_view, _gestures, _flying, _sign, _skater, _police, _crowd, _spots] + _cans.map(func(can: Dictionary) -> Node: return can["node"]) \
 			+ _traffic.map(func(car: Dictionary) -> Node: return car["node"])).filter(func(n: Variant) -> bool: return is_instance_valid(n) and n.visible)
 	for n in _put_away:
