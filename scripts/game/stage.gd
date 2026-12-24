@@ -172,6 +172,9 @@ func _ready() -> void:
 	add_child(_camera)
 	_camera.current = true
 	light_scene(env, _camera)
+	var shadows := Shadows.new()
+	add_child(shadows)
+	shadows.setup(_camera)
 
 	_hud = Label.new()
 	_hud.position = Vector2(12, 48)

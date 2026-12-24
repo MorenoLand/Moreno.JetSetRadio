@@ -177,6 +177,9 @@ def export(arc, member, name, out_dir):
 
     order = rig.add_skinned_tree(builder, c.blob, c.objects, c.trees[0], texture_for, name)
     index = {o.addr: node for o, node in order}
+    shadow = c.blob.u32(c.blob.u32(c.blob.base + 8) + 0x44)
+    if shadow:
+        rig.add_shadow(builder, c.blob, c.objects, shadow, [node for _, node in order], name)
     rig.add_motions(builder, nodes, motions, index)
     named(builder, list(builder._image_index))
     path = os.path.join(out_dir, "models", "skaters", "%s.glb" % name)

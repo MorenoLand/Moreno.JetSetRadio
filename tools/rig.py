@@ -82,6 +82,26 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
     return order
 
 
+def add_shadow(builder, blob, objs, root, joints, name):
+    """The body that casts the shadow, a tree of volumes with the bones of the drawn one: <name>_shadow on its joints."""
+    nodes, prims = ninja.read_tree(blob, objs, root)
+    worlds = ninja.world_matrices(nodes)
+    if len(nodes) != len(joints):
+        raise ValueError("%s: %d bones in the shadow, %d in the body" % (name, len(nodes), len(joints)))
+    part = {"positions": [], "uvs": [], "colors": [], "indices": [], "joints": [], "normals": None}
+    for p in prims:
+        if p.volume:
+            base = len(part["positions"])
+            part["positions"] += [ninja.transform_point(worlds[owner], pos) for pos, owner in zip(p.positions, p.owners)]
+            part["joints"] += p.owners
+            part["indices"] += [base + i for i in p.indices]
+    if part["indices"]:
+        part["uvs"] = [(0.0, 0.0)] * len(part["positions"])
+        part["colors"] = [(255, 255, 255, 255)] * len(part["positions"])
+        part["material"] = builder.material(None, (1.0, 1.0, 1.0, 1.0), True, False, name="shadow")
+        builder.add_node("%s_shadow" % name, builder.mesh("%s_shade" % name, [part]), None, skin=builder.skin(joints, [ninja.inverse_affine(w) for w in worlds]))
+
+
 def add_motions(builder, nodes, motions, index):
     """The motions of a tree as animations m000, m001 ...; `index` has the node of every object address."""
     # a channel a motion leaves out keeps the object's own value; every animation says so, because the player

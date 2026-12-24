@@ -51,6 +51,8 @@ static func _brighten(node: Node) -> void:
 		if material and material.resource_name == "add":
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	if node is MeshInstance3D and str(node.name).ends_with("_shadow"):
+		Shadows.casts(node)
 	for child in node.get_children():
 		_brighten(child)
 

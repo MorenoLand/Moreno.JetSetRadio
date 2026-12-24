@@ -137,6 +137,13 @@ The sky is the stage's backdrop trees, scaled up and kept on the camera. Which t
 call that sets the sky up in the stage's start routine, not from the object tables (`SKY_LISTS` in `tools/extract.py`). The light
 is the garage's: a blue-grey ambient colour and one white directional light from above the camera.
 
+### Shadows
+
+Whoever skates has a second body made of volumes. It is pulled out 500 along the light, `(-1, -1, -1)` in every stage, and whatever lies inside,
+the skater too and the street below a roof as well, gets one sheet of black at 127/255: after the solid things and before those that are seen
+through, once even where two shadows meet. Somebody farther than 300 from the eye casts none. `shadows.gd` finds the inside with a camera that
+looks along the light at these bodies. Bystanders have none; those of vehicles are not carried yet.
+
 ## Sound
 
 The title has no music, only a talk of the DJ (157). The garage plays playlist 0, the save slots 1, a stage in free play one of the two of

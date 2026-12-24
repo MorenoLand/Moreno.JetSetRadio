@@ -210,6 +210,7 @@ keys every joint (a channel the game leaves out is written with the object's own
 engine that keeps the last value does not leave a joint where the previous motion put it. `<name>_face.glb` is the face, a part of its own on
 the head (object 11): `m000` after a hit or with little health, `m001` speaking or glad, `m002` everyday. The three of a gang
 have looks of their own: `looks` in the listing names the pictures of the first to the third rival in `assets/images/skaters/`.
+`<name>_shadow` in the model is the body that casts the shadow, a tree of volumes (`+0x44` of the record) on the same joints.
 
 ```
 python tools/skaters.py              # assets/models/skaters/<name>.glb and assets/skaters.json
