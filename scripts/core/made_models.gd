@@ -1,15 +1,17 @@
 class_name MadeModels
 extends Node
-# Makes the model files of the characters and those with a recipe (recipe_model.gd) out of the archives of the game, on a thread, and
+# Makes the model files of the characters, the stages (stage_model.gd) and those with a recipe (recipe_model.gd) out of the archives of the game, on a thread, and
 # keeps them in user:// for the next start.
 # Until one is there the exported file is used, or it is made at once when there is none.
 
 const FOLDER := "user://models"
 const CHARACTERS := "models/skaters/"
 const KINDS := ["", "far", "face"]
+const STAGES := ["1", "2", "3", "5", "6"]
 const VERSION := 1                     # another one when what is made changes
 
 static var _folder := ""
+static var _making := Mutex.new()      # a stage takes long: who asks for one that is being made waits for it
 
 var _task := -1
 var _leaving := false
@@ -38,6 +40,10 @@ func _make_all(characters: Array, recipes: Dictionary) -> void:
 			return
 		if not FileAccess.file_exists(kept(file)):
 			_keep(kept(file), maker.made(recipes[file]))
+	for stage: String in STAGES:
+		if _leaving:
+			return
+		_make_stage(stage)
 
 
 static func there() -> bool:
@@ -61,13 +67,17 @@ static func kept(relative: String) -> String:
 static func path(relative: String) -> String:
 	var exported := Assets.path(relative)
 	var recipes: Dictionary = Assets.json("models")
-	if not (relative.begins_with(CHARACTERS) or recipes.has(relative)) or not there():
+	var stage := relative.trim_prefix("models/stage").trim_suffix(".glb").trim_suffix("_zones")
+	if not (relative.begins_with(CHARACTERS) or recipes.has(relative) or stage in STAGES) or not there():
 		return exported
 	var made := kept(relative)
 	if FileAccess.file_exists(made):
 		return made
 	if FileAccess.file_exists(exported):
 		return exported
+	if stage in STAGES:
+		_make_stage(stage)
+		return made
 	if recipes.has(relative):
 		_keep(made, RecipeModel.new().made(recipes[relative]))
 		return made
@@ -88,6 +98,19 @@ static func _make(character: Dictionary) -> void:
 	var model := CharacterModel.new(int(character["member"]))
 	for kind: String in wanted:
 		_keep(kept(_name(character, kind) + ".glb"), model.made(str(character["name"]), kind))
+
+
+# The model comes last: once it is there a stage without closed bodies is known to have none.
+static func _make_stage(stage: String) -> void:
+	var file := kept("models/stage%s.glb" % stage)
+	var recipe := Assets.path("recipes/stage%s.json" % stage)
+	_making.lock()
+	if FileAccess.file_exists(recipe) and not FileAccess.file_exists(file):
+		var model := StageModel.new(JSON.parse_string(FileAccess.get_file_as_string(recipe)))
+		var bytes := model.made()
+		_keep(kept("models/stage%s_zones.glb" % stage), model.zones())
+		_keep(file, bytes)
+	_making.unlock()
 
 
 # A file has its own name only when all of it is written; who wears a mask has no face.

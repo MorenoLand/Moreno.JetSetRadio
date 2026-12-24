@@ -368,10 +368,10 @@ static func local(part: Part) -> Array:
 	return m
 
 
-static func worlds(parts: Array[Part]) -> Array:
+static func worlds(parts: Array[Part], place := EACH) -> Array:
 	var out := []
 	for part in parts:
-		out.append(joined(out[part.parent] if part.parent >= 0 else EACH, local(part)))
+		out.append(joined(out[part.parent] if part.parent >= 0 else place, local(part)))
 	return out
 
 

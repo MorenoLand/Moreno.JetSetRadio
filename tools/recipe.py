@@ -18,6 +18,50 @@ import os
 _listed = {}
 
 
+class Stage:
+    """The recipe of a stage, recipes/stage<n>.json:
+
+    sources    [archive, member, base]
+    bindings   {texture: [archive, member, place]}, by number
+    steps      ["place", source, [[address, place or null, group or null, binding or [[address, binding], ...]], ...]]
+                   the objects of trees go to groups of triangles; without a group only their closed bodies count
+               ["cards", group, height, [[archive, member, place], ...]]    triangles above the height go
+               ["group", group, name, [x, y, z] or null, whether it is split]    a mesh of a group, the last two its origin
+               ["figure", source, address, name, binding], ["node", name]
+               ["tree", source, address, name, binding]    an object a node, below the last node
+    """
+
+    def __init__(self):
+        self.sources, self.bindings, self.steps, self._known, self._places = [], [], [], {}, {}
+
+    def source(self, blob):
+        at = place(blob)
+        if at not in self.sources:
+            self.sources.append(at)
+        return self.sources.index(at)
+
+    def binding(self, slots):
+        key = tuple(sorted((texture, tuple(bound[:3])) for texture, bound in slots.items() if bound))
+        if key not in self._known:
+            self._known[key] = len(self.bindings)
+            self.bindings.append({texture: list(bound) for texture, bound in key})
+        return self._known[key]
+
+    def placed(self, matrix, pos, rot=(0, 0, 0), scl=(1.0, 1.0, 1.0)):
+        """Remembers what a matrix is made of: a place, angles and, when it is not one, a size."""
+        short = lambda values: [float("%.9g" % v) for v in values]
+        self._places[id(matrix)] = matrix, short(pos) + list(rot) + (short(scl) if tuple(scl) != (1.0, 1.0, 1.0) else [])
+        return matrix
+
+    def made_of(self, matrix):
+        return self._places[id(matrix)][1] if matrix is not None else None
+
+    def save(self, out_dir, name):
+        os.makedirs(os.path.join(out_dir, "recipes"), exist_ok=True)
+        with open(os.path.join(out_dir, "recipes", name + ".json"), "w") as f:
+            json.dump({"sources": self.sources, "bindings": self.bindings, "steps": self.steps}, f, separators=(",", ":"))
+
+
 def sizes(builder):
     return [len(part) for part in (builder.nodes, builder.meshes, builder.materials, builder.animations, builder.skins)]
 

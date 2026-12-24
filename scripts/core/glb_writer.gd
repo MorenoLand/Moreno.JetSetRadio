@@ -72,7 +72,8 @@ func material(texture: int, both_sides: bool, mask: bool, blend := false, unlit 
 	return _known[key]
 
 
-## A mesh of parts with places, sheet, normals (or null), colours, joints and material; three corners after the other are a triangle.
+## A mesh of parts with places, sheet and material and what else there is of normals, colours and joints; three corners after the other are
+## a triangle, or the three that "numbers" says.
 func mesh(name: String, parts: Array) -> int:
 	var out := []
 	for part: Dictionary in parts:
@@ -86,22 +87,23 @@ func mesh(name: String, parts: Array) -> int:
 				high[i] = maxf(high[i], place[i])
 		var made := {"POSITION": _accessor(_view(_flat(places), POINTS), REAL, count, "VEC3", {"min": low, "max": high})}
 		made["TEXCOORD_0"] = _accessor(_view(_flat(part["sheet"]), POINTS), REAL, count, "VEC2")
-		if part["normals"] != null:
+		if part.get("normals") != null:
 			made["NORMAL"] = _accessor(_view(_flat(part["normals"]), POINTS), REAL, count, "VEC3")
-		made["COLOR_0"] = _accessor(_view(part["colours"].to_byte_array(), POINTS), 5121, count, "VEC4", {"normalized": true})
+		if part.has("colours"):
+			made["COLOR_0"] = _accessor(_view(part["colours"].to_byte_array(), POINTS), 5121, count, "VEC4", {"normalized": true})
 		# every corner follows one joint; the strips between two parts then stretch with the motion
-		var joints := PackedByteArray()
-		var weights := PackedFloat32Array()
-		joints.resize(8 * count)
-		weights.resize(4 * count)
-		var numbers := PackedInt32Array()
-		for i in count:
-			joints.encode_u16(8 * i, part["joints"][i])
-			weights[4 * i] = 1.0
-			numbers.append(i)
-		made["JOINTS_0"] = _accessor(_view(joints, POINTS), 5123, count, "VEC4")
-		made["WEIGHTS_0"] = _accessor(_view(weights.to_byte_array(), POINTS), REAL, count, "VEC4")
-		out.append({"attributes": made, "indices": _accessor(_view(numbers.to_byte_array(), NUMBERS), 5125, count, "SCALAR"), "material": part["material"], "mode": 4})
+		if part.has("joints"):
+			var joints := PackedByteArray()
+			var weights := PackedFloat32Array()
+			joints.resize(8 * count)
+			weights.resize(4 * count)
+			for i in count:
+				joints.encode_u16(8 * i, part["joints"][i])
+				weights[4 * i] = 1.0
+			made["JOINTS_0"] = _accessor(_view(joints, POINTS), 5123, count, "VEC4")
+			made["WEIGHTS_0"] = _accessor(_view(weights.to_byte_array(), POINTS), REAL, count, "VEC4")
+		var numbers: PackedInt32Array = part.get("numbers", PackedInt32Array(range(count)))
+		out.append({"attributes": made, "indices": _accessor(_view(numbers.to_byte_array(), NUMBERS), 5125, numbers.size(), "SCALAR"), "material": part["material"], "mode": 4})
 	_meshes.append({"name": name, "primitives": out})
 	return _meshes.size() - 1
 

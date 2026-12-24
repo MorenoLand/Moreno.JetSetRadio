@@ -102,6 +102,19 @@ func _init() -> void:
 			var differs := "nothing made" if bytes.is_empty() else compared(bytes, FileAccess.get_file_as_bytes(file))
 			_failed += int(differs != SAME)
 			print("ok   " if differs == SAME else "FAIL ", file.get_file(), " ", took, " ms ", differs)
+	for stage: String in ["1", "2", "3", "5", "6"]:
+		if only and only not in "stage" + stage:
+			continue
+		var before := Time.get_ticks_msec()
+		var model := StageModel.new(Assets.json("recipes/stage" + stage))
+		var whole := model.made()
+		for pair: Array in [[whole, ""], [model.zones(), "_zones"]]:
+			var file := Assets.path("models/stage%s%s.glb" % [stage, pair[1]])
+			if pair[0].is_empty() and not FileAccess.file_exists(file):
+				continue
+			var differs := "nothing made" if pair[0].is_empty() else compared(pair[0], FileAccess.get_file_as_bytes(file))
+			_failed += int(differs != SAME)
+			print("ok   " if differs == SAME else "FAIL ", file.get_file(), " ", Time.get_ticks_msec() - before, " ms ", differs)
 	var recipes: Dictionary = Assets.json("models")
 	var maker := RecipeModel.new()
 	var slowest := 0

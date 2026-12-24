@@ -400,4 +400,5 @@ decodes them from there (`scripts/core/pvr.gd`). Run it last, on the release the
 ## recipe.py
 Not run by itself: while the other tools write models it notes the trees, textures and motions of each file with their archive, member and
 address in `assets/models.json`. The game makes those files from the archives (`scripts/core/recipe_model.gd`); `tests/models_check.gd` compares
-them with the exported ones.
+them with the exported ones. The stages have a listing each, `assets/recipes/stage<n>.json`: every placed object with its place and textures,
+then the trees of the props, cars and people (`scripts/core/stage_model.gd`).

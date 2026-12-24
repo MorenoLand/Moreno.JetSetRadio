@@ -65,7 +65,7 @@ func _load(stage: String, character: int) -> Dictionary:
 	var out := {}
 	# the last stage has no model of its own: it is put together by arena.gd
 	out["stage"] = Assets.model("models/stage%s.glb" % stage) if stage != Arena.LAST else null
-	if FileAccess.file_exists(Assets.path("models/stage%s_zones.glb" % stage)):
+	if FileAccess.file_exists(MadeModels.path("models/stage%s_zones.glb" % stage)):
 		out["zones"] = Assets.model("models/stage%s_zones.glb" % stage)
 	var skaters: Array = Assets.json("skaters").get("skaters", [])
 	for s in skaters:

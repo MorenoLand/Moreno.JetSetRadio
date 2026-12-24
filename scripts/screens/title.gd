@@ -76,7 +76,7 @@ func _make_views() -> void:
 func _load_demo_stage() -> Dictionary:
 	var out := {"stage": Assets.model("models/stage1.glb"), "background": true, "stage_id": "1", "character": 0,
 			"demo": 0}
-	if FileAccess.file_exists(Assets.path("models/stage1_zones.glb")):
+	if FileAccess.file_exists(MadeModels.path("models/stage1_zones.glb")):
 		out["zones"] = Assets.model("models/stage1_zones.glb")
 	for s in Assets.json("skaters").get("skaters", []):
 		if int(s["id"]) == 0:
