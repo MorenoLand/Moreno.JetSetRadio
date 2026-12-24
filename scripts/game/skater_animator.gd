@@ -77,6 +77,17 @@ func wear(character: int) -> void:
 	face = Face.on(_skel, Assets.json("skaters")["skaters"][character])
 
 
+## The look of the first to the third rival (FUN_004ADCF0, FUN_004ADFB0): some characters have other pictures for each.
+func look(character: int, rival: int) -> void:
+	var other: Dictionary = Assets.json("skaters")["skaters"][character]["looks"][rival]
+	for mesh: MeshInstance3D in _skel.find_children("*", "MeshInstance3D", true, false):
+		for i in mesh.mesh.get_surface_count():
+			var paint := mesh.mesh.surface_get_material(i) as BaseMaterial3D
+			var picture := paint.resource_name.trim_prefix("picture_")
+			if picture in other:
+				paint.albedo_texture = Assets.texture(other[picture])
+
+
 func definition(id: int) -> Dictionary:
 	if id < 0 or id >= _table.size():
 		return {}

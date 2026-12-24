@@ -28,7 +28,7 @@ var _paint := 0
 var _full := false
 
 
-func setup(parts: Array, type: int, spots: Spots, player: Skater, sight: Callable) -> void:
+func setup(parts: Array, type: int, slot: int, spots: Spots, player: Skater, sight: Callable) -> void:
 	_parts = parts
 	race = type in RACES
 	var id := int(parts[0][0]["scene"])
@@ -36,6 +36,7 @@ func setup(parts: Array, type: int, spots: Spots, player: Skater, sight: Callabl
 	skater.silent = true
 	add_child(skater)
 	skater.setup(id, Assets.model(str(figure["file"])), player.probe.typed)
+	skater.anim.look(id, slot)
 	skater.doorways = player.doorways
 	skater.bounds = player.bounds
 	_camera = ChaseCamera.new(skater, sight)

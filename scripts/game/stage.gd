@@ -757,7 +757,7 @@ func _bring_rival(slot: int, recording: int) -> void:
 		return
 	var rival := Rival.new()
 	add_child(rival)
-	rival.setup(parts, int(_mission.rules["type"]), _spots, _skater, _cast.bind(WorldProbe.RAY_CAMERA if _typed else 0xFFFFFFFF))
+	rival.setup(parts, int(_mission.rules["type"]), slot, _spots, _skater, _cast.bind(WorldProbe.RAY_CAMERA if _typed else 0xFFFFFFFF))
 	rival.won.connect(_mission.finish.bind(false))
 	_rivals[slot] = rival
 	_tagger.rivals = _rivals.values()

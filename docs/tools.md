@@ -207,7 +207,9 @@ of the script; [screens.md](screens.md) says what they are.
 
 Writes the 16 characters of `PLAYER.AFS` as skinned glTF files with their 176 motions (`m000`, `m001` ...). Every motion
 keys every joint (a channel the game leaves out is written with the object's own value), so that switching between motions in an
-engine that keeps the last value does not leave a joint where the previous motion put it.
+engine that keeps the last value does not leave a joint where the previous motion put it. `<name>_face.glb` is the face, a part of its own on
+the head (object 11): `m000` after a hit or with little health, `m001` speaking or glad, `m002` everyday. The three of a gang
+have looks of their own: `looks` in the listing names the pictures of the first to the third rival in `assets/images/skaters/`.
 
 ```
 python tools/skaters.py              # assets/models/skaters/<name>.glb and assets/skaters.json

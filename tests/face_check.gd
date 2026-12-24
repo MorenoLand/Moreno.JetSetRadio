@@ -24,6 +24,7 @@ func _run() -> void:
 	game._register_input()
 	game.free()
 	await _everybody()
+	await _rivals()
 	await _player()
 	print("face_check: ", "ok" if _failed == 0 else "%d failed" % _failed)
 	quit(0 if _failed == 0 else 1)
@@ -63,6 +64,50 @@ func _everybody() -> void:
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png("%s/face_%02d_%d_%d.png" % [_shots, id, look[0], look[1]])
 		body.free()
+	world.free()
+
+
+func _rivals() -> void:
+	# three of a gang look different
+	var world := Node3D.new()
+	root.add_child(world)
+	var camera := Camera3D.new()
+	world.add_child(camera)
+	camera.current = true
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0.3, 0.4, 0.5)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color.WHITE
+	world.add_child(env)
+	for id: int in [10, 11, 12, 13]:
+		var bodies: Array[Node3D] = []
+		var seen := {}
+		for slot in 3:
+			var body := Assets.model(str(Assets.json("skaters")["skaters"][id]["file"]))
+			world.add_child(body)
+			bodies.append(body)
+			body.position.x = (slot - 1) * 8.0
+			var anim := SkaterAnimator.new()
+			anim.setup(body)
+			anim.wear(id)
+			anim.look(id, slot)
+			anim.show(anim.pose(anim.slot_of(0x70), 0))
+			for mesh: MeshInstance3D in anim.skeleton().find_children("*", "MeshInstance3D", false, false):
+				for i in mesh.mesh.get_surface_count():
+					var paint := mesh.mesh.surface_get_material(i) as BaseMaterial3D
+					if paint.albedo_texture and paint.albedo_texture.get_width() == 256:
+						seen[hash(paint.albedo_texture.get_image().get_data())] = slot
+		_expect("%d comes in" % id, seen.size(), 3)
+		if _shots != "":
+			camera.look_at_from_position(Vector3(0.0, 9.0, 26.0), Vector3(0.0, 7.0, 0.0), Vector3.UP)
+			for i in 2:
+				await process_frame
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png("%s/gang_%d.png" % [_shots, id])
+		for body in bodies:
+			body.free()
 	world.free()
 
 

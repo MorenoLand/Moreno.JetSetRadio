@@ -124,11 +124,45 @@ def cameras(character):
     return out
 
 
+def pictures(c, at):
+    """The textures of a part, by the word of the PTEX record that names them: the body +0x04, the face +0x54. The three that follow
+    are for the first to the third rival, who may each have a look of their own."""
+    listed = ninja.Blob(c.ptex, 0)
+    place = listed.u32(listed.u32(8) + at)
+    return [c.texture_at(listed.u32(place + 8 + 4 * k)) for k in range(listed.u32(place + 4))] if place else []
+
+
+def looks(c, name, out_dir):
+    """For every rival the pictures that are not those of the character itself: {picture: file}."""
+    out = []
+    for rival in range(3):
+        other = {}
+        for at in (0x04, 0x54):
+            own = pictures(c, at)
+            for mine, his in zip(own, pictures(c, at + 4 + 4 * rival) if own else []):
+                if mine != his and None not in (mine, his):
+                    other[mine] = "images/skaters/%s_%d.png" % (name, his)
+                    os.makedirs(os.path.join(out_dir, "images", "skaters"), exist_ok=True)
+                    _, w, h, rgba = c.image(his)
+                    with open(os.path.join(out_dir, other[mine]), "wb") as f:
+                        f.write(pvr.png_bytes(w, h, rgba))
+        out.append(other)
+    return out
+
+
+def named(builder, found):
+    """Calls the materials by the picture they show; `found` is the textures the builder has, in its order."""
+    for m in builder.materials:
+        texture = m["pbrMetallicRoughness"].get("baseColorTexture")
+        if texture and "name" not in m:
+            m["name"] = "picture_%d" % found[texture["index"]]
+
+
 def export(arc, member, name, out_dir):
     c = play.Character(arc.read(member), arc.read(member + 1))
     nodes = ninja.tree_nodes(c.objects, c.trees[0])
     motions = c.motions(len(nodes))
-    slots = c.slots(0)
+    slots = dict(enumerate(pictures(c, 0x04)))
     builder = glb.Builder()
     pngs = {}
 
@@ -144,6 +178,7 @@ def export(arc, member, name, out_dir):
     order = rig.add_skinned_tree(builder, c.blob, c.objects, c.trees[0], texture_for, name)
     index = {o.addr: node for o, node in order}
     rig.add_motions(builder, nodes, motions, index)
+    named(builder, list(builder._image_index))
     path = os.path.join(out_dir, "models", "skaters", "%s.glb" % name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)
@@ -161,9 +196,7 @@ def face(arc, member, name, out_dir):
     nodes = ninja.tree_nodes(c.objects, tree) if tree else []
     if not nodes:
         return []
-    listed = ninja.Blob(c.ptex, 0)
-    at = listed.u32(listed.u32(8) + 0x54)
-    slots = [c.texture_at(listed.u32(at + 8 + 4 * k)) for k in range(listed.u32(at + 4))]
+    slots = pictures(c, 0x54)
     motions = [motion.read(blob, blob.u32(blob.u32(record + 0x68) + 4 * k), len(nodes)) for k in range(3)]
     builder = glb.Builder()
 
@@ -175,6 +208,7 @@ def face(arc, member, name, out_dir):
 
     order = rig.add_skinned_tree(builder, blob, c.objects, tree, texture_for, name)
     rig.add_motions(builder, nodes, motions, {o.addr: node for o, node in order})
+    named(builder, list(builder._image_index))
     builder.save(os.path.join(out_dir, "models", "skaters", "%s_face.glb" % name))
     return [m.frames for m in motions]
 
@@ -197,7 +231,8 @@ def main(argv):
         print("%-10s member %2d: %d objects, %d motions -> %s" % (name, member, objects, count, path))
         listing.append({"id": n, "name": name, "label": LABELS[n], "file": "models/skaters/%s.glb" % name,
                         "motions": frames, "hull": hull(arc.read(member)), "points": points(arc.read(member)), "cameras": views, "back": spot,
-                        "tricks": moves, "face": face(arc, member, name, out_dir)})
+                        "tricks": moves, "face": face(arc, member, name, out_dir),
+                        "looks": looks(play.Character(arc.read(member), arc.read(member + 1)), name, out_dir)})
     if only is None:
         with open(os.path.join(out_dir, "skaters.json"), "w") as f:
             json.dump({"skaters": listing}, f, indent=1)

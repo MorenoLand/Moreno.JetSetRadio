@@ -102,6 +102,7 @@ and in the air the answer goes by the part that was touched (body, arms, legs), 
 whether the other is faster than 0.463 units a tick. From the front the body is thrown back, the rest only halves the speed. On a rail or a wall
 any hit takes the skater off and costs nothing. Up to three officers can hang on: held, the skater is slower and loses health every 60 ticks, three
 bring him down until he has struggled free, sooner with the jump button. The gas costs health and tires him for 90 ticks.
+Below the low mark of the character he stands, skates and coasts with other motions, and his face shows it, as it does right after a hit.
 
 In the air over a pit (`tools/pits.py`) the skater sinks for 30 ticks and comes back at the place of the pit.
 
