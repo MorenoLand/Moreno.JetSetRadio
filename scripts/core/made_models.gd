@@ -1,7 +1,7 @@
 class_name MadeModels
 extends Node
-# Makes the model files of the characters, the stages (stage_model.gd) and those with a recipe (recipe_model.gd) out of the archives of the game, on a thread, and
-# keeps them in user:// for the next start.
+# Makes the model files of the characters, the stages (stage_model.gd) and those with a recipe (recipe_model.gd) out of the archives of
+# the game, on a thread, and keeps them in user:// for the next start.
 # Until one is there the exported file is used, or it is made at once when there is none.
 
 const FOLDER := "user://models"

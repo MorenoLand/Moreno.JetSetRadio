@@ -9,6 +9,7 @@ import struct
 
 import afs
 import ninja
+import recipe
 
 BASE = 0x8C800000
 LATIN = "0123456789ÂÀÁÄABß¡!CŒÇDÊÈÉËEFG¿?HÎÍÏIJKLMÑNÔÓÖOPQRSTÛÙÚÜUVWXYZ"
@@ -59,12 +60,13 @@ def write_parts(out, trees):
 def export(pictures, cursor, out_dir):
     """cursor: the blob and the address of the tree that shows the place of the next letter."""
     out = bytearray()
-    letters = {}
+    letters, made = {}, []
     for pack, names in (("FONT3DE.AFS", LATIN), ("FONT3DJ.AFS", KANA)):
         archive = afs.Archive(os.path.join(pictures.root, pack))
         for member, name in enumerate(names):
             blob = ninja.Blob(archive.read(member), BASE)
             objs, roots = shapes(blob)
+            made.append([recipe.place(blob), roots])
             places = {}
             trees = [(blob, ninja.tree_nodes(objs, root)) for root in roots]
             for i, (obj, parent) in enumerate(trees[0][1]):
@@ -80,6 +82,7 @@ def export(pictures, cursor, out_dir):
         todo += [q for q in (objs[p].child, objs[p].sibling) if q]
     nodes = [(o, parent) for o, parent in ninja.tree_nodes(objs, root) if o.model]
     marker = write_parts(out, [(blob, nodes)])
+    recipe.listed(out_dir, "ui/letters.bin", [["letters", made + [[recipe.place(blob), [root]]]]])
     os.makedirs(os.path.join(out_dir, "ui", "patterns"), exist_ok=True)
     with open(os.path.join(out_dir, "ui", "letters.bin"), "wb") as f:
         f.write(out)

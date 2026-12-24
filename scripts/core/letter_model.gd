@@ -41,7 +41,7 @@ static func radius(name: String, shares_of: PackedFloat32Array) -> float:
 ## Fills the mesh with the letter in this shape; its surfaces are the parts in their order.
 static func build(mesh: ArrayMesh, parts: Array, shares_of: PackedFloat32Array) -> void:
 	if _data.is_empty():
-		_data = FileAccess.get_file_as_bytes(Assets.path(FILE))
+		_data = FileAccess.get_file_as_bytes(MadeModels.path(FILE))
 	mesh.clear_surfaces()
 	for part: Dictionary in parts:
 		var corners := int(part["corners"])

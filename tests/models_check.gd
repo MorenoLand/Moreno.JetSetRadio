@@ -126,7 +126,8 @@ func _init() -> void:
 		var from := Time.get_ticks_msec()
 		var bytes := maker.made(recipes[file])
 		slowest = maxi(slowest, Time.get_ticks_msec() - from)
-		var differs := "nothing made" if bytes.is_empty() else compared(bytes, FileAccess.get_file_as_bytes(Assets.path(file)))
+		var wanted := FileAccess.get_file_as_bytes(Assets.path(file))
+		var differs := "nothing made" if bytes.is_empty() else compared(bytes, wanted) if file.ends_with(".glb") else SAME if bytes == wanted else "%d bytes, %d wanted" % [bytes.size(), wanted.size()]
 		good += int(differs == SAME)
 		_failed += int(differs != SAME)
 		if differs != SAME:

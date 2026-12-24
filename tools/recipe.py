@@ -9,6 +9,7 @@ it is listed in assets/models.json when it is saved:
     ["names", {material: name}]
     ["shot", name, frames, [[number of the body, [archive, member, base], [address], whether it starts again], ...]]    one animation of them all
     ["items", [archive, member, base], [archive, member, place], [[name, address, address of the motion or 0], ...]]    the whole file of the cans
+    ["letters", [[[archive, member, base], [address, ...]], ...]]    the whole file of the letters: the trees of the shapes of each
     ["moves", number of the body, [archive, member, base], [address, or [address] with keys on single frames, ...]]
 
 The number of a texture tells the ones that are the same in the file. The addresses are those of the block the member is loaded at.
@@ -113,6 +114,11 @@ def shot(builder, name, length, moves):
     """The step for the animation of a scene of the story; moves has (nodes, motion, whether it starts again)."""
     rows = [[body(builder, nodes), m.place and place(m.place[0]), m.place and motion(m), int(bool(loops))] for nodes, m, loops in moves]
     return ["shot", name, length, rows] if all(row[0] is not None and row[1] for row in rows) else None
+
+
+def listed(out_dir, file, steps):
+    """Lists a file that is no model."""
+    _listed.setdefault(out_dir.replace("\\", "/").rstrip("/") + "/", {})[file] = steps
 
 
 def whole(builder, steps):

@@ -142,6 +142,26 @@ func strips(parts: Array[Part]) -> Array[Strip]:
 	return out
 
 
+## The places of the corners of a model by their numbers.
+func corners(model: int) -> Dictionary:
+	var read := _points(u32(model), 0)
+	for number: int in read:
+		read[number] = read[number][0]
+	return read
+
+
+## The strips of a model whose corners have their numbers for a place.
+func numbered(model: int, numbers: Array) -> Array[Strip]:
+	var points := {}
+	for number: int in numbers:
+		points[number] = [number, null, -1, 0]
+	var found := {}
+	var out: Array[Strip] = []
+	if _lists(u32(model + 4), points, found):
+		out.assign(found.values())
+	return out
+
+
 func _points(at: int, owner: int) -> Dictionary:
 	var out := {}
 	for step in 4096:

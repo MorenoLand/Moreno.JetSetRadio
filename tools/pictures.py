@@ -1,9 +1,9 @@
-"""Find where the pictures of assets/images come from and write assets/pictures.json.
+"""Find where the pictures of assets/images and the sheets of assets/ui come from and write assets/pictures.json.
 
     python tools/pictures.py [--game DIR] [--out DIR]
 
 The game reads these pictures from its archives itself; the listing gives for each file the archive, the member and the number of
-the texture in the member. Run it after the tools that write pictures, with the release they were written from.
+the texture in the member; what several languages have is taken from the English one. Run it after the tools that write pictures, with the release they were written from.
 """
 import glob
 import json
@@ -20,12 +20,13 @@ import source
 
 def find(game, out_dir):
     wanted = {}
-    for path in sorted(glob.glob(os.path.join(out_dir, "images", "*", "*.png"))):
+    for path in sorted(sum((glob.glob(os.path.join(out_dir, *where)) for where in (("images", "*", "*.png"), ("ui", "*.png"), ("ui", "patterns", "*.png"))), [])):
         with open(path, "rb") as f:
             w, h, rgba = edges.pixels(f.read())
         wanted.setdefault((w, h), {}).setdefault(bytes(rgba), []).append(os.path.relpath(path, out_dir).replace("\\", "/"))
     listing = {}
-    for path in sorted(glob.glob(os.path.join(source.folder(game), "*.AFS"))):
+    archives = glob.glob(os.path.join(source.folder(game), "*.AFS"))
+    for path in sorted(archives, key=lambda path: (not os.path.basename(path).startswith("E_"), path)):
         archive = afs.Archive(path)
         for member in range(len(archive)):
             data = archive.read(member)

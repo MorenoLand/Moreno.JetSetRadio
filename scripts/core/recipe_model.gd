@@ -1,7 +1,7 @@
 class_name RecipeModel
 extends RefCounted
-# Makes a model out of the archives by its recipe in assets/models.json (tools/recipe.py): the trees, shadows and motions it has and
-# where they are.
+# Makes a model, or the letters of the graffiti, out of the archives by its recipe in assets/models.json (tools/recipe.py): the trees,
+# shadows and motions it has and where they are.
 
 var _sources := {}
 var _packs := {}
@@ -36,6 +36,8 @@ func made(steps: Array) -> PackedByteArray:
 					var body: Array = bodies[int(row[0])]
 					rows.append([body[0], body[1], _motion(row[2], _source(row[1]), body[0].size()), row[3] != 0.0])
 				rigs.shot(step[1], int(step[2]), rows)
+			"letters":
+				return _letters(step[1])
 			"items":
 				rigs = Rig.new(_source(step[1]))
 				_items(rigs.writer, _source(step[1]), _image(step[2][0], int(step[2][1]), int(step[2][2])), step[3])
@@ -72,6 +74,42 @@ func _image(archive: String, member: int, number: int) -> Image:
 		var at: Array = _packs[pack][1][place[2]]
 		_images[place] = Pvr.image(_packs[pack][0], at[0], at[1])
 	return _images[place]
+
+
+# The shapes of a letter share their strips: for each part the corners in every shape, their places on the picture and the triangles.
+func _letters(rows: Array) -> PackedByteArray:
+	var out := PackedByteArray()
+	for row: Array in rows:
+		var source := _source(row[0])
+		var trees: Array = row[1].map(func(root: float) -> Array: return source.tree(int(root)))
+		for number in trees[0].size():
+			if not trees[0][number].model:
+				continue
+			var shapes := trees.map(func(tree: Array) -> Dictionary: return source.corners(tree[number].model))
+			# the shapes have their corners in the same order, whatever numbers they give them
+			var numbers: Array = shapes[0].keys()
+			numbers.sort()
+			var rows_of := shapes.map(func(shape: Dictionary) -> Array:
+				var keys := shape.keys()
+				keys.sort()
+				return keys.map(func(key: int) -> Array: return shape[key]))
+			for strip in source.numbered(trees[0][number].model, numbers):
+				var places := {}
+				var triangles := PackedInt32Array()
+				for corner: Array in strip.corners:
+					var key := [corner[0], corner[2]]
+					if not places.has(key):
+						places[key] = places.size()
+					triangles.append(places[key])
+				var values := PackedFloat32Array()
+				for shape: Array in rows_of:
+					for key: Array in places:
+						values.append_array(shape[numbers.bsearch(key[0])])
+				for key: Array in places:
+					values.append_array(key[1])
+				out.append_array(values.to_byte_array())
+				out.append_array(triangles.to_byte_array())
+	return out
 
 
 # The cans and what lies about, each a mesh of its own that turns; a part without a picture has a colour of its own.
