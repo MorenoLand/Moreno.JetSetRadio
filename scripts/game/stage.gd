@@ -1310,6 +1310,7 @@ func _load_props() -> void:
 	var shadows := Shadows.new()
 	add_child(shadows)
 	shadows.setup(_camera, _light, str(data.get("stage_id", "1")))
+	shadows.over(self)
 	for sun in _suns:
 		sun.top_level = true
 	_shine()

@@ -199,6 +199,13 @@ func _mirrors() -> void:
 	_stage.set_physics_process(false)
 	mirror = _stage._trails._mirror
 	_expect("a mirror below the floor", [mirror.visible, snappedf(mirror.global_position.y + _stage._skater.global_position.y, 1.0), mirror.global_basis.determinant() < 0.0], [true, -645.0, true])
+	var sheer: Array[BaseMaterial3D] = []
+	for mesh: MeshInstance3D in _stage.find_children("*", "MeshInstance3D", true, false):
+		for i in mesh.mesh.get_surface_count() if mesh.mesh else 0:
+			var under := mesh.mesh.surface_get_material(i) as BaseMaterial3D
+			if under and under.resource_name.begins_with("sheer"):
+				sheer.append(under)
+	_expect("water takes shadows after it is drawn", [sheer.size() > 0, sheer.all(func(one: BaseMaterial3D) -> bool: return one.next_pass is ShaderMaterial and one.next_pass.render_priority > one.render_priority and one.next_pass.get_shader_parameter("picture") == one.albedo_texture)], [true, true])
 	_stage._skater.global_position += Vector3(-9.0, 0.0, 10.0)
 	_stage._trails.tick()
 	var at: Vector3 = _stage._skater.global_position

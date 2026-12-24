@@ -30,9 +30,38 @@ void fragment() {
 }"""
 const SHEET := """shader_type spatial;
 render_mode unshaded, cull_disabled, depth_test_disabled, depth_draw_never, fog_disabled, shadows_disabled;
-stencil_mode read, compare_not_equal, %d;
+stencil_mode read, compare_not_equal, STENCIL;
 uniform sampler2D ahead : hint_depth_texture, filter_nearest;
-uniform sampler2D bodies : filter_nearest, repeat_disable;
+COMMON
+void vertex() {
+	POSITION = vec4(VERTEX.xy * 2.0, 0.0, 1.0);
+}
+void fragment() {
+	vec4 view = INV_PROJECTION_MATRIX * vec4(vec3(SCREEN_UV, texture(ahead, SCREEN_UV).r) * 2.0 - 1.0, 1.0);
+	vec4 at = INV_VIEW_MATRIX * vec4(view.xyz / view.w, 1.0);
+	if (!inside(bodies, (to_light * at).xyz, extent) && !inside(bodies_large, (to_light_large * at).xyz, extent_large) && !covered(at.xyz) && !shaded(at.xyz)) {
+		discard;
+	}
+	ALBEDO = vec3(0.0);
+	ALPHA = DARK;
+}"""
+# and once more over what is seen through, where only buildings, helicopters and tanks count (0x2000 of FUN_005B4EF0)
+const SHEER := """shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, shadows_disabled;
+uniform sampler2D picture : source_color, repeat_enable;
+COMMON
+varying vec3 place;
+void vertex() {
+	place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	if (texture(picture, UV).a * COLOR.a < 0.01 || !inside(bodies_large, (to_light_large * vec4(place, 1.0)).xyz, extent_large) && !shaded(place)) {
+		discard;
+	}
+	ALBEDO = vec3(0.0);
+	ALPHA = DARK;
+}"""
+const COMMON := """uniform sampler2D bodies : filter_nearest, repeat_disable;
 uniform sampler2D bodies_large : filter_nearest, repeat_disable;
 uniform mat4 to_light;
 uniform mat4 to_light_large;
@@ -45,17 +74,14 @@ uniform sampler2D foes : filter_nearest, repeat_disable;
 uniform int count_of_foes = 0;
 uniform vec3 corner_of_cells;
 uniform ivec2 count_of_cells = ivec2(0);
-void vertex() {
-	POSITION = vec4(VERTEX.xy * 2.0, 0.0, 1.0);
-}
 float dark(sampler2D from, ivec2 at, float depth) {
-	ivec3 body = ivec3(round(texelFetch(from, clamp(at, ivec2(0), ivec2(%d)), 0).rgb * 255.0)) - 128;
-	float first = float(body.r << 14 | body.g << 7 | body.b) / 2097151.0 * %f;
-	return body.r >= 0 && depth >= first && depth <= first + %f ? 1.0 : 0.0;
+	ivec3 body = ivec3(round(texelFetch(from, clamp(at, ivec2(0), ivec2(LAST)), 0).rgb * 255.0)) - 128;
+	float first = float(body.r << 14 | body.g << 7 | body.b) / 2097151.0 * DEEPEST;
+	return body.r >= 0 && depth >= first && depth <= first + LONG ? 1.0 : 0.0;
 }
 bool inside(sampler2D from, vec3 at, float wide) {
-	vec2 place = (vec2(at.x, -at.y) / max(wide, 1.0) + 0.5) * %f - 0.5;
-	if (wide == 0.0 || any(lessThan(place, vec2(0.0))) || any(greaterThan(place, vec2(%f)))) {
+	vec2 place = (vec2(at.x, -at.y) / max(wide, 1.0) + 0.5) * WIDTH - 0.5;
+	if (wide == 0.0 || any(lessThan(place, vec2(0.0))) || any(greaterThan(place, vec2(float(LAST))))) {
 		return false;
 	}
 	ivec2 corner = ivec2(floor(place));
@@ -102,14 +128,14 @@ bool shaded(vec3 at) {
 	vec2 listed = texelFetch(cells, cell, 0).rg;
 	int inside_of = 0;
 	for (int n = int(listed.x); n < int(listed.x + listed.y); n++) {
-		int face = int(texelFetch(entries, ivec2(n %% WIDE, n / WIDE), 0).r) * 3;
-		vec4 first = texelFetch(faces, ivec2(face %% WIDE, face / WIDE), 0);
+		int face = int(texelFetch(entries, ivec2(n % WIDE, n / WIDE), 0).r) * 3;
+		vec4 first = texelFetch(faces, ivec2(face % WIDE, face / WIDE), 0);
 		if (first.w <= at.y) {
 			break;
 		}
 		vec3 a = first.xyz;
-		vec3 b = texelFetch(faces, ivec2((face + 1) %% WIDE, (face + 1) / WIDE), 0).xyz;
-		vec3 c = texelFetch(faces, ivec2((face + 2) %% WIDE, (face + 2) / WIDE), 0).xyz;
+		vec3 b = texelFetch(faces, ivec2((face + 1) % WIDE, (face + 1) / WIDE), 0).xyz;
+		vec3 c = texelFetch(faces, ivec2((face + 2) % WIDE, (face + 2) / WIDE), 0).xyz;
 		if ((crosses(at.xz, a.xz, b.xz) != crosses(at.xz, b.xz, c.xz)) != crosses(at.xz, c.xz, a.xz)) {
 			vec3 out_of = cross(b - a, c - a);
 			float up = a.y - (out_of.x * (at.x - a.x) + out_of.z * (at.z - a.z)) / out_of.y;
@@ -117,15 +143,6 @@ bool shaded(vec3 at) {
 		}
 	}
 	return inside_of > 0;
-}
-void fragment() {
-	vec4 view = INV_PROJECTION_MATRIX * vec4(vec3(SCREEN_UV, texture(ahead, SCREEN_UV).r) * 2.0 - 1.0, 1.0);
-	vec4 at = INV_VIEW_MATRIX * vec4(view.xyz / view.w, 1.0);
-	if (!inside(bodies, (to_light * at).xyz, extent) && !inside(bodies_large, (to_light_large * at).xyz, extent_large) && !covered(at.xyz) && !shaded(at.xyz)) {
-		discard;
-	}
-	ALBEDO = vec3(0.0);
-	ALPHA = %f;
 }"""
 const SPARED := 1                      # in the stencil: helicopters and tanks are not darkened themselves (0x400 of FUN_005B4EF0 is not set)
 const WIDE := 1020                     # of the pictures with the faces
@@ -137,6 +154,7 @@ static var _body: ShaderMaterial
 
 var light: RefCounted                  # which has the way it goes
 var seen_by: Camera3D
+var _wide := false                     # a helicopter or a tank was there in the last picture
 var _stands := false                   # there are shadows of buildings
 var _views: Array[SubViewport] = []
 var _lights: Array[Camera3D] = []
@@ -144,6 +162,7 @@ var _sheet := MeshInstance3D.new()
 var _foes_picture: ImageTexture
 var _foes := 0
 var _paint := ShaderMaterial.new()
+var _over: Array[ShaderMaterial] = []  # one for every material that is seen through
 
 
 static func casts(mesh: MeshInstance3D, large := false) -> void:
@@ -189,19 +208,51 @@ func setup(camera: Camera3D, from: RefCounted, stage := "", length := LENGTH) ->
 		add_child(view)
 		_views.append(view)
 		_lights.append(eye)
-	_paint.shader = Shader.new()
-	_paint.shader.code = SHEET.replace("WIDE", str(WIDE)).replace("FACES", str(FACES)) % [SPARED, SIZE - 1, DEPTH, length, float(SIZE), float(SIZE - 1), DARK]
+	_paint.shader = _drawn(SHEET, length)
 	_paint.render_priority = Material.RENDER_PRIORITY_MIN
-	_paint.set_shader_parameter("bodies", _views[0].get_texture())
-	_paint.set_shader_parameter("bodies_large", _views[1].get_texture())
+	_give("bodies", _views[0].get_texture())
+	_give("bodies_large", _views[1].get_texture())
 	_foes_picture = ImageTexture.create_from_image(Image.create_empty(FACES * 3 + 1, FOES, false, Image.FORMAT_RGBAF))
-	_paint.set_shader_parameter("foes", _foes_picture)
+	_give("foes", _foes_picture)
 	_sheet.mesh = QuadMesh.new()
 	_sheet.material_override = _paint
 	_sheet.custom_aabb = AABB(Vector3.ONE * -1.0e6, Vector3.ONE * 2.0e6)
 	_sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_sheet)
 	_stand("shades/stage%s.bin" % stage)
+
+
+func _drawn(code: String, length: float) -> Shader:
+	var shader := Shader.new()
+	var words := {"COMMON": COMMON, "STENCIL": SPARED, "WIDTH": float(SIZE), "WIDE": WIDE, "FACES": FACES, "DEEPEST": DEPTH, "LONG": length, "LAST": SIZE - 1, "DARK": DARK}
+	for word: String in words:
+		code = code.replace(word, str(words[word]))
+	shader.code = code
+	return shader
+
+
+func _give(name_of: String, value: Variant) -> void:
+	_paint.set_shader_parameter(name_of, value)
+	for one in _over:
+		one.set_shader_parameter(name_of, value)
+
+
+## What is seen through in a model gets its shadows on top.
+func over(root: Node, length := LENGTH) -> void:
+	var shader := _drawn(SHEER, length)
+	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false) + ([root] if root is MeshInstance3D else []):
+		for i in mesh.mesh.get_surface_count() if mesh.mesh else 0:
+			var under := mesh.mesh.surface_get_material(i) as BaseMaterial3D
+			if under == null or not under.resource_name.begins_with("sheer") or under.next_pass and under.next_pass in _over:
+				continue
+			var paint := ShaderMaterial.new()
+			paint.shader = shader
+			paint.render_priority = mini(under.render_priority + 1, Material.RENDER_PRIORITY_MAX)  # after all that is seen through
+			for known: Dictionary in _paint.shader.get_shader_uniform_list():
+				paint.set_shader_parameter(known["name"], _paint.get_shader_parameter(known["name"]))
+			paint.set_shader_parameter("picture", under.albedo_texture)
+			under.next_pass = paint
+			_over.append(paint)
 
 
 func _process(_delta: float) -> void:
@@ -221,13 +272,15 @@ func _process(_delta: float) -> void:
 		var there := boxes[n].has_volume()
 		var side := maxf(boxes[n].size.x, boxes[n].size.y)
 		_views[n].render_target_update_mode = SubViewport.UPDATE_ALWAYS if there else SubViewport.UPDATE_DISABLED
-		_paint.set_shader_parameter(["extent", "extent_large"][n], side)
+		if n == 0 or side > 0.0 or _wide:
+			_give(["extent", "extent_large"][n], side)
+		_wide = side > 0.0 if n == 1 else _wide
 		if there:
 			var middle := boxes[n].get_center()
 			middle.z = boxes[n].end.z
 			_lights[n].global_transform = Transform3D(turned, turned * middle)
 			_lights[n].size = side
-			_paint.set_shader_parameter(["to_light", "to_light_large"][n], _lights[n].global_transform.affine_inverse())
+			_give(["to_light", "to_light_large"][n], _lights[n].global_transform.affine_inverse())
 
 
 func _cover() -> void:
@@ -236,7 +289,7 @@ func _cover() -> void:
 	if foes.size() > FOES:
 		foes.sort_custom(func(a: FoeShape, b: FoeShape) -> bool: return a.global_position.distance_squared_to(eye) < b.global_position.distance_squared_to(eye))
 	_foes = mini(foes.size(), FOES)
-	_paint.set_shader_parameter("count_of_foes", _foes)
+	_give("count_of_foes", _foes)
 	if _foes == 0:
 		return
 	var row := (FACES * 3 + 1) * 4
@@ -264,11 +317,11 @@ func _stand(file: String) -> void:
 	var count := data.slice(0, 16).to_int32_array()
 	var place := data.slice(16, 28).to_float32_array()
 	var cells := 28 + count[0] * 48
-	_paint.set_shader_parameter("faces", _picture(data.slice(28, cells), Image.FORMAT_RGBAF, 16))
-	_paint.set_shader_parameter("cells", ImageTexture.create_from_image(Image.create_from_data(count[1], count[2], false, Image.FORMAT_RGF, data.slice(cells, cells + count[1] * count[2] * 8))))
-	_paint.set_shader_parameter("entries", _picture(data.slice(cells + count[1] * count[2] * 8), Image.FORMAT_RF, 4))
-	_paint.set_shader_parameter("corner_of_cells", Vector3(place[0], place[1], place[2]))
-	_paint.set_shader_parameter("count_of_cells", Vector2i(count[1], count[2]))
+	_give("faces", _picture(data.slice(28, cells), Image.FORMAT_RGBAF, 16))
+	_give("cells", ImageTexture.create_from_image(Image.create_from_data(count[1], count[2], false, Image.FORMAT_RGF, data.slice(cells, cells + count[1] * count[2] * 8))))
+	_give("entries", _picture(data.slice(cells + count[1] * count[2] * 8), Image.FORMAT_RF, 4))
+	_give("corner_of_cells", Vector3(place[0], place[1], place[2]))
+	_give("count_of_cells", Vector2i(count[1], count[2]))
 	_stands = true
 
 
