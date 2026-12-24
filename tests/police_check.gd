@@ -275,16 +275,19 @@ func _walks(member: int) -> void:
 			_stage._camera.global_position = first + Vector3(0.0, 9000.0, 0.0)
 			var reached := []
 			var edge := 0
+			var hums := {}
 			for i in 4000:
 				var before := captain.state
 				police.tick(-1)
 				edge += 1 if captain._aloft and captain.speed > 0.0 else 0
+				hums[captain.speed != 0.0] = hums.get(captain.speed != 0.0, 0) + int(police.voices.speaks(captain, Captain.ENGINE_VOICE) != (captain.speed != 0.0))
 				if captain.state == Captain.AT_PLACE and before != Captain.AT_PLACE:
 					reached.append(posmod(captain._place, places.size()))
 				if reached.size() > mini(places.size(), 4):
 					break
 			print(called, ": ", places.size(), " places, came to ", reached, " in the air ", edge, " at ", captain.at.snapped(Vector3.ONE), " state ", captain.state, " box ", captain._box, " boxes of the places ", places.map(func(p: Array) -> int: return police.zones.box_of(Vector3(p[0], p[1], p[2])) if police.zones else -1))
 			_expect(called + " goes round", reached.size() > 1, true)
+			_expect(called + " is heard while he moves, and not when he stands", hums, {true: 0, false: 0})
 			var states := {}
 			var shots := 0
 			var meant := 0
@@ -296,7 +299,7 @@ func _walks(member: int) -> void:
 				states[captain.state] = int(states.get(captain.state, 0)) + 1
 				for bullet in police._bullets.filter(func(b: Dictionary) -> bool: return b["ticks"] == 1):
 					shots += 1
-					meant += 1 if bullet["hits"] else 0
+					meant += 1 if bullet["hits"] and bullet["met"].is_empty() else 0
 				if states.has(Captain.PUTS_AWAY) and captain.state != Captain.PUTS_AWAY:
 					break
 			print(called, ": states ", states, " shots ", shots, " that hit ", meant)
@@ -657,6 +660,7 @@ func _gunmen() -> void:
 	var left := 0
 	var hits := 0
 	var flashes := 0
+	var sparks := 0
 	var chutes := 0
 	var nearest := INF
 	for i in LIMIT * 2:
@@ -669,6 +673,7 @@ func _gunmen() -> void:
 				shots.append(i)
 				hits += 1 if bullet["hits"] else 0
 		left += 1 if player.shot else 0
+		sparks = maxi(sparks, police._bullet_sparks.size())
 		var open := 0
 		for m: Gunman in squad.members:
 			states[m.state] = states.get(m.state, 0) + 1
@@ -681,6 +686,7 @@ func _gunmen() -> void:
 	print("gunmen above ", above, ", states ", states, ", shots ", shots.size(), " at ", shots.slice(0, 12), ", aimed ", hits, ", felt ", left, ", flashes ", flashes, ", nearest ", snappedf(nearest, 0.1))
 	_expect("they begin in the sky", above.min() >= 80.0, true)
 	_expect("all of them come down", [landed.size(), chutes], [5, 5])
+	_expect("those that miss throw sparks, and none is left", [sparks > 0, police._bullets.size() + police._bullet_sparks.size() <= 5], [true, true])
 	_expect("they shoot, and hit him", [shots.size() >= 5, hits > 0 and hits < shots.size(), left > 0, flashes > 0], [true, true, true, true])
 	police.remove(-7)
 	police.tick(2)

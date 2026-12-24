@@ -110,6 +110,18 @@ func _play() -> void:
 	_expect("without marks of controls", stage._hud_view._message.text.contains("$b"), false)
 	_expect("the text", stage._hud_view._message.text, "Skate forward by pushing W A S D forward.")
 	await _shot("practice_text")
+	var view: Hud = stage._hud_view
+	Controls.pad_shown = true
+	for line: Array in [["$bj", 1], ["$b1", 1], ["$bl", 1], ["$br", 1]]:
+		view.say(-1, Controls.spelled("Press %s now" % line[0]), true)
+		_expect("the picture of %s" % line[0], [view._signs != null, view._message.visible, view._signs.find_children("*", "TextureRect", false, false).size(), PadText.width_of(view._message.text)], [true, false, line[1], 144.0])
+	view.say(-1, Controls.spelled("If you press $bj, you can jump."), true)
+	for i in 160:
+		await physics_frame
+	await _shot("practice_pad")
+	Controls.pad_shown = false
+	view.say(-1, Controls.spelled("If you press $bj, you can jump."), true)
+	_expect("the key without a pad", [view._signs == null, view._message.text], [true, "If you press SPACE, you can jump."])
 	me.pad = Forward.new()
 	for i in 300:
 		await physics_frame

@@ -31,6 +31,7 @@ enum {STANDS, WALKS, HALTS, CALLING, NONE, DRAWING, FIRING, LOWERS, LOOKING, RES
 const THROUGH := {LOOKING: [1, RESTING], RESTING: [14, RESTING], FIDGET: [15, RESTING], FALLS_ON: [18, RISES_ON], FALLS_ON_FAR: [19, RISES_ON], RISES_ON: [4, STANDS],
 	FALLS_OVER: [16, RISES_OVER], FALLS_OVER_FAR: [17, RISES_OVER], RISES_OVER: [3, STANDS], SITS: [1, -1]}
 # what the arms do while he draws, fires and lowers the gun: with one hand or the other
+const ENGINE_VOICE := 3                # of his voices the one that goes on while he moves
 const ARMS := {DRAWING: [11, 8], FIRING: [12, 9], LOWERS: [13, 10]}
 
 var off := false
@@ -157,6 +158,11 @@ func tick() -> void:
 	if not carried.is_empty():
 		police.spots.move(carried, Transform3D(Basis(Vector3.UP, rotation.y), at), not hidden)
 	_was = player.global_position
+	# FUN_0052B0D0
+	if speed == 0.0:
+		police.voices.hush(self, ENGINE_VOICE)
+	else:
+		police.voices.say(self, EnemyVoices.SHARED + 6, ENGINE_VOICE)
 
 
 func _step_on_ground() -> void:

@@ -140,9 +140,14 @@ func _mission() -> void:
 		shown.finish()
 	if _stage._closing:
 		var ticks := 0
+		var heard: Array = []
+		var shout: int = Closing.SHOUTS.get(_stage._closing._kind, -1)
 		while _stage._closing:
 			_stage._physics_process(1.0 / 30.0)
 			ticks += 1
+			if _stage._closing and _stage._closing.voices.speaks(_stage._closing._first):
+				heard.append(ticks)
+		_expect("they are heard from tick", heard.slice(0, 1), [Closing.SHOUTS_AT] if shout < 0 and shout != -1 or shout >= 0 and _stage._police.voices.brought.has(shout >> 16) else [])
 		_expect("for so long", ticks, 61)
 		_expect("all is back", [_stage._hud_view.visible, _stage._skater.visible, _stage._police.visible], [true, true, true])
 	way.chased_by(0, 3, 5.0)

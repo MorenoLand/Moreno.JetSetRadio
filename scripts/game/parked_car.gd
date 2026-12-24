@@ -36,10 +36,12 @@ var _push := Vector2.ZERO
 
 
 ## Tells the car a ray has found, if it is one, what the ray stands for.
-static func feels(hit: Dictionary, what: int) -> void:
+static func feels(hit: Dictionary, what: int) -> bool:
 	var body := hit.get("collider") as Node
-	if body and body.get_parent() is ParkedCar:
+	var found := body != null and body.get_parent() is ParkedCar
+	if found:
 		body.get_parent()._met.append(what)
+	return found
 
 
 func setup(cars: ParkedCars, kind: int, how: Dictionary, solids: Array, flat: Array, at: Transform3D) -> void:

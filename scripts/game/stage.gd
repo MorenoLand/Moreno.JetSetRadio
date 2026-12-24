@@ -837,6 +837,7 @@ func _close(number: int) -> void:
 	_closing = Closing.new()
 	add_child(_closing)
 	_closing.setup(way.kind, shots[number][way.exit], way.count)
+	_closing.voices.brought = _police.voices.brought
 	_clear_away(_closing.bars)
 
 

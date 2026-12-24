@@ -362,7 +362,8 @@ func _settle() -> void:
 	var probe := police._probe()
 	for n in 4:
 		var hit := probe.ground(_corners[n] + Vector3.UP * RAY_FROM, _corners[n] + Vector3.DOWN * RAY_TO, GROUND)
-		ParkedCar.feels(hit, ParkedCar.TANK)
+		if ParkedCar.feels(hit, ParkedCar.TANK):
+			police.voices.feed(EnemyVoices.CRUSHES, hit["position"])
 		if hit.is_empty():
 			_falls[n] = minf(_falls[n], 0.0)
 			_corners[n].y += _falls[n]

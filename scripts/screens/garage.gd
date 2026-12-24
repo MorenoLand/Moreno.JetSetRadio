@@ -77,6 +77,8 @@ var _opening := 0                       # 1 while the bars slide in, -1 while th
 var _clock := 0
 var _front: Control
 var _line: BitmapText
+var _signed: PadText                   # the line with the picture of a button in it
+var _signed_text := ""
 var _names: Array = []
 const SHADOWS := 30.0                  # how long they are (FUN_00462F40)
 
@@ -739,12 +741,24 @@ func _slide() -> float:
 func _layout() -> void:
 	var line := _line.text
 	match _mode:
-		MAIN: line = str(_info["texts"][LINES[_stop]]).replace("$ba", "(A)")
+		MAIN: line = str(_info["texts"][LINES[_stop]])
 		MAP: line = _map.line()
 		SELECT, LISTS, LEAVES, SONGS, PAINTS: line = ""
 		ASK: line = str(_info["texts"][ASK_LINES.get(int(_asks[0]), ASK_LINE)])
+	var signed := line if line.contains("$b") else ""
+	if signed + str(Controls.pad()) != _signed_text:
+		_signed_text = signed + str(Controls.pad())
+		if _signed:
+			_signed.queue_free()
+		_signed = PadText.of(signed, Vector2.ZERO, 1.5, _line.tint) if signed != "" else null
+		if _signed:
+			canvas.add_child(_signed)
+	_line.visible = _signed == null
 	_line.text = line
-	_line.position = Vector2((PICTURE.x - line.length() * LETTER) * 0.5, CHAPTER_HEIGHT if _mode == CHAPTER else LINE_HEIGHT + _slide())
+	var wide := PadText.width_of(line, 1.5) if _signed else line.length() * LETTER
+	_line.position = Vector2((PICTURE.x - wide) * 0.5, CHAPTER_HEIGHT if _mode == CHAPTER else LINE_HEIGHT + _slide())
+	if _signed:
+		_signed.position = _line.position
 	for name in _names:
 		name.visible = _card()
 	_front.queue_redraw()

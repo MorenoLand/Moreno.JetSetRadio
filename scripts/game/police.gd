@@ -10,6 +10,8 @@ const EDGE := 1.1                      # how much wider than the picture what ma
 const CLOSE := 100.0
 const CHEST := 18                      # the point that is aimed at (+0x75C)
 const BULLET := 0.1
+const CHEST_HIGH := 10.0               # a shot that missed lands so far below the chest and at one of these distances from it
+const LANDS := Vector2(5.0, 15.0)
 const TANKS := [10, 30]
 const SNIPER := 16
 const CAPTAIN := 17
@@ -60,6 +62,7 @@ var escape := Escape.new()
 var voices := EnemyVoices.new()
 var _shells: Array[Gas] = []
 var _bullets: Array = []
+var _bullet_sparks: Array[BulletSpark] = []
 var _blasts: Array[Blast] = []
 var _sparks: Array[Spark] = []
 var _missiles: Array[Missile] = []
@@ -371,7 +374,7 @@ func clear(from: Vector3) -> bool:
 	return _probe().ground(from, _chest(), 3).is_empty()
 
 
-## A shot: the wall between stops it, a wild one goes by, and any other is felt for a tick where the player was when it was fired.
+## A shot: the wall between stops it, any but a wild one is felt for a tick where the player was when it was fired, and what missed lands near him.
 func fire(from: Vector3, hits: bool) -> void:
 	_bullets.append({"from": from, "to": _chest(), "hits": hits, "ticks": 0})
 
@@ -416,12 +419,32 @@ func _bullets_tick() -> void:
 	for bullet in _bullets.duplicate():
 		bullet["ticks"] += 1
 		if bullet["ticks"] == 1:
-			bullet["hits"] = bullet["hits"] and _player.safe <= 0 and _probe().ground(bullet["from"], bullet["to"], 3).is_empty()
+			bullet["hits"] = bullet["hits"] and _player.safe <= 0
+			bullet["met"] = _probe().ground(bullet["from"], bullet["to"], 3)
 			continue
-		_bullets.erase(bullet)
+		if bullet["ticks"] == 3:
+			# FUN_0050CE80
+			var off := Vector3(randf_range(LANDS.x, LANDS.y), 0.0, 0.0).rotated(Vector3.UP, randf() * TAU)
+			var below := _chest() + off + Vector3.DOWN * CHEST_HIGH
+			bullet["met"] = _probe().ground(below + Vector3.UP * LANDS.x, below + Vector3.DOWN * LANDS.x, 3)
+			continue
+		if bullet["ticks"] == 4 or not bullet["met"].is_empty():
+			_bullets.erase(bullet)
+			if not bullet["met"].is_empty():
+				var spark := BulletSpark.new()
+				add_child(spark)
+				spark.setup(bullet["met"]["position"], bullet["met"]["normal"], Assets.json("enemies")["effects"]["bullet"])
+				_bullet_sparks.append(spark)
+				if bullet["ticks"] == 4:
+					voices.say(spark, EnemyVoices.SHARED + 17)
+			continue
 		if bullet["hits"] and balls.any(func(ball: Dictionary) -> bool: return ball["now"].distance_to(bullet["to"]) < float(ball["radius"]) + BULLET):
+			_bullets.erase(bullet)
 			_player.shot = true
 			_player.shot_from = bullet["to"]
+	for spark: BulletSpark in _bullet_sparks.filter(func(s: BulletSpark) -> bool: return not s.tick()):
+		_bullet_sparks.erase(spark)
+		spark.queue_free()
 
 
 ## Something blows up; `by` is what: anything, a missile of either helicopter, a shell of a tank.
@@ -567,7 +590,10 @@ func _strike() -> void:
 	for lasher: Lasher in officers.filter(func(o: Node3D) -> bool: return o is Lasher):
 		for link in lasher.lash():
 			for ball in balls:
-				if (link["now"] as Vector3).distance_to(ball["now"]) >= Lasher.LASH_GIRTH + float(ball["radius"]) or not _player.struck.is_empty() and _player.struck.get("code", 0) != SMASHED:
+				if (link["now"] as Vector3).distance_to(ball["now"]) >= Lasher.LASH_GIRTH + float(ball["radius"]):
+					continue
+				voices.say(lasher, 0x15000A, 0, true)       # FUN_0053C700
+				if not _player.struck.is_empty() and _player.struck.get("code", 0) != SMASHED:
 					continue
 				parts.append(PART_KINDS[OBJECTS - int(ball["object"])])
 				_player.struck = {"code": SMASHED, "own": ball["now"], "own_was": ball["was"], "was": link["was"], "moved": link["now"] - link["was"], "pace": (link["now"] as Vector3).distance_to(link["was"])}

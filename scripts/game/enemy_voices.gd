@@ -16,7 +16,7 @@ const QUARTER := 0x4000
 # what a kind says it with: seeing him, running at him, about to attack, sending somebody, attacking, a heavy step, going, falling
 enum {SEES, RUNS, WARNS, SENDS, ATTACKS, STEPS, GOES, FALLS}
 # the sounds many make, in the order of 0x90CC1C
-enum {FLIERS, ROTORS, CANS, PATROLS, CHASERS, RIDERS, TRACKS, FUSES, STREAMS, TURRETS, LASHES, CURRENTS, RAILS}
+enum {FLIERS, ROTORS, CANS, PATROLS, CHASERS, RIDERS, TRACKS, FUSES, STREAMS, CRUSHES, LASHES, CURRENTS, RAILS}
 const LOOPS := [SHARED + 18, SHARED + 12, HISS, SHARED, SHARED + 1, SHARED + 2, SHARED + 13, SHARED + 15, 0x90005, 0xA0004, 0x150009, 0x160004, 0x160005]
 const STEP := [SHARED + 3, SHARED + 4, SHARED + 5]
 # FUN_0050AAF0: what a kind says; more than one is picked by chance, or by how many there are where BY_COUNT says so

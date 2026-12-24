@@ -7,12 +7,18 @@ const UNSHADED := [13, 15]            # the helicopters cast no shadow here (FUN
 const BAR_HIGH := 70.0                 # the black bars over a picture 480 high (FUN_00458270)
 const BAR_LOW := 90.0
 const HEIGHT := 480.0
+const SHOUTS_AT := 15                  # the tick in which they are heard, and with what (0x90B388)
+const SHOUTS := {0: 0xE, 1: 0x1000F, 2: EnemyVoices.SHARED + 9, 3: 0x3000A, 4: 0x1000F, 5: 0x5000B, 7: 0x7000F, 8: EnemyVoices.SHARED + 18, 9: 0x90004, 10: EnemyVoices.SHARED + 13, 13: EnemyVoices.SHARED + 12, 15: EnemyVoices.SHARED + 12, 17: 0x110003, 21: 0x150008, 23: 0x50005, 24: EnemyVoices.SHARED + 18, 25: 0x90004}
 
 var done := false
+var voices := EnemyVoices.new()
+var _first := Node3D.new()              # where they are heard from
 var bars: Array[ColorRect] = []
 var _made: Dictionary
 var _shot: Dictionary
 var _left := 0
+var _kind := 0
+var _ticks := 0
 var _figures: Array[Figure] = []
 var _whens: Array[int] = []
 var _flames: Array[Figure] = []
@@ -22,6 +28,10 @@ var _fires: Array[Node3D] = []
 func setup(kind: int, shot: Dictionary, count: int) -> void:
 	var made: Dictionary = Assets.json("enemies")[str(kind)]
 	_made = made
+	_kind = kind
+	add_child(voices)
+	add_child(_first)
+	_first.position = Vector3(shot["places"][0][0], shot["places"][0][1], shot["places"][0][2])
 	_shot = shot
 	_left = int(shot["ticks"])
 	var stands := int(made.get("stands", -1))
@@ -56,6 +66,7 @@ func setup(kind: int, shot: Dictionary, count: int) -> void:
 
 
 func tick(camera: Camera3D) -> void:
+	_ticks += 1
 	for n in _figures.size():
 		_figures[n].show(_figures[n].pose(int(_made["stands"]), float(_whens[n])))
 		_whens[n] = (_whens[n] + 1) % int(_made["frames"][int(_made["stands"])])
@@ -67,6 +78,10 @@ func tick(camera: Camera3D) -> void:
 	camera.look_at(camera.position + way)
 	camera.rotate_object_local(Vector3.BACK, -Skater.bams_rad(int(_shot["roll"])))
 	camera.fov = Assets.vertical_fov(Skater.bams_rad(int(_shot["wide"])))
+	voices.camera = camera
+	if _ticks == SHOUTS_AT:
+		voices.say(_first, SHOUTS.get(_kind, -1))
+	voices.tick()
 	_left -= 1
 	done = _left < 0
 

@@ -48,6 +48,7 @@ var _growing := false
 var _pulse := 0.0
 var _clip := Control.new()
 var _message := BitmapText.new()
+var _signs: PadText                    # the message when it has pictures of buttons in it
 var _number := BitmapText.new()
 var _notice := BitmapText.new()
 var _hint := BitmapText.new()
@@ -87,6 +88,12 @@ func say(voice: int, text: String, holds := false) -> void:
 	_voice = voice
 	_holds = holds
 	_message.text = text
+	if _signs:
+		_signs.queue_free()
+	_signs = PadText.of(text, Vector2.ZERO) if text.contains("$b") else null
+	if _signs:
+		_clip.add_child(_signs)
+	_message.visible = _signs == null
 	_state = 1
 	_wait = 0
 	_at = MESSAGE.end.x
@@ -115,7 +122,7 @@ func tick() -> void:
 
 
 func _tick_message() -> void:
-	var width := _message.text.length() * 12.0
+	var width := PadText.width_of(_message.text) if _signs else _message.text.length() * 12.0
 	if _state == 1:
 		_wait += 1
 		if _wait > MESSAGE_WAIT:
@@ -231,7 +238,11 @@ func _radio(origin: Vector2, s: float) -> void:
 		_picture("box", 0, Vector2.ZERO)
 		_clip.position = origin + MESSAGE.position * s
 		_clip.size = MESSAGE.size * s
-		_put(_message, Vector2.ZERO, s, Vector2(_at, MESSAGE.position.y + 4.0) - MESSAGE.position)
+		var at := Vector2(_at, MESSAGE.position.y + 4.0) - MESSAGE.position
+		_put(_message, Vector2.ZERO, s, at)
+		if _signs:
+			_signs.position = at * s
+			_signs.scale = Vector2.ONE * s
 	if _state > 1 or _wait % 15 < 8:
 		_picture("lamp", 0, Vector2.ZERO)
 	_picture("sign", 0, Vector2.ZERO)
