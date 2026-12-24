@@ -144,6 +144,7 @@ var _head := Vector3.ZERO           # +0x40C: where the top of the ray of the ai
 var _launch := 0                    # +0x208: the slope left, which the first part of the flight follows
 var holders := 0                    # how many hang on to the skater
 var safe := 0                       # +0x880: ticks no health is lost
+var low := false                    # little health is left: other motions and another face (FUN_004EC7D0)
 var _bumped := 0                    # +0x884: ticks nobody he runs into counts
 var _drain := 0                     # +0x888: ticks until the next loss while held
 var _shake := 0
@@ -239,6 +240,7 @@ func setup(number: int, figure: Node3D, on_types: bool) -> void:
 		_angle_hist.resize(HISTORY)
 		_mag_hist.resize(HISTORY)
 		anim.setup(model)
+		anim.wear(number)
 
 
 func place(at: Vector3, yaw: float) -> void:
@@ -2224,6 +2226,7 @@ func animate() -> void:
 	anim.burst = _burst > 0
 	anim.rate_factor = _anim_rate
 	anim.trick = _trick_zone()
+	anim.weak = low
 	if debug_clip >= 0:
 		anim.play_slot(debug_clip)
 	else:
@@ -2235,6 +2238,8 @@ func animate() -> void:
 			speed = -speed
 			_brake_accel = -_brake_accel
 	anim.tick()
+	if anim.face:
+		anim.face.tick(Face.SPEAKS if ending > 0 else Face.EVERYDAY if ending == 0 and safe < 1 and not low else Face.HURT)
 	_move_sounds()
 	if _skid_latch and anim.ended:
 		_skid_latch = false

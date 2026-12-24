@@ -61,6 +61,7 @@ var _overlay_mix := 0.0
 var _raw := -1
 var _spray := -1                       # the motion of the arms over whatever else plays (+0x294, +0x2B8)
 var _spray_frame := 0.0
+var face: Face
 
 
 func setup(model: Node3D) -> void:
@@ -69,6 +70,11 @@ func setup(model: Node3D) -> void:
 	_slots = data.get("slots", [])
 	_anims = data.get("anims", [])
 	bind(model)
+
+
+## The face of a character, which is a part of its own on the head.
+func wear(character: int) -> void:
+	face = Face.on(_skel, Assets.json("skaters")["skaters"][character])
 
 
 func definition(id: int) -> Dictionary:

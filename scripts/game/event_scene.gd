@@ -5,7 +5,7 @@ extends Node3D
 enum {WAIT = 1, UNTIL = 2, CAMERA = 0x07, SHUT = 0x0F, OPEN = 0x13, FIGURE = 0x21, WAY = 0x24, HOLDS = 0x26, ROUND = 0x28, SAYS = 0x29, GONE = 0x2C,
 	MODEL = 0x2D, MODEL_WAY = 0x2F, MODEL_HOLDS = 0x31, MODEL_ROUND = 0x34, MODEL_GONE = 0x38, SKATER = 0x39, SKATER_STANDS = 0x3A, SKATER_WAY = 0x3B,
 	SKATER_OWN = 0x3D, SKATER_MOTION = 0x3E, SKATER_GONE = 0x40, SKATER_SAYS = 0x43, CLOUD = 0x5B, BLAST = 0x5C, STREAM = 0x5D, SPARK = 0x5E, HANDS = 0x5F,
-	SWAYS = 0x08, FROM_HERE = 0x09, TURNED = 0x0A, LINE = 0x15, NAMED = 0x18, JOINER = 0x45, JOINER_WAY = 0x48, JOINER_MOTION = 0x4B, JOINER_SAYS = 0x4D,
+	SWAYS = 0x08, FROM_HERE = 0x09, TURNED = 0x0A, LINE = 0x15, NAMED = 0x18, JOINER = 0x45, JOINER_WAY = 0x48, JOINER_MOTION = 0x4B, JOINER_SAYS = 0x4D, JOINER_FACE = 0x4E,
 	JOINER_GONE = 0x4F, LIGHTS_UP = 0x51, LIGHTS_OUT = 0x52, NO_TUNE = 0x59}
 const START := 0
 const SCENE := 1
@@ -146,6 +146,9 @@ func _run() -> bool:
 			JOINER_SAYS:
 				if Sound.main:
 					_say(Sound.main._play_stream(Sound.main._stream("audio/" + _voice(joiner, int(step[1]))), _heard(_new["node"].position)), int(step[2]) if int(step[2]) > 0 else -1)
+			JOINER_FACE:
+				if _new["anim"].face:
+					_new["anim"].face.start(int(step[1]))
 			JOINER_GONE:
 				_new["node"].queue_free()
 				_new = {}
@@ -232,6 +235,7 @@ func _skater_of(who: int) -> Dictionary:
 	add_child(node)
 	var anim := SkaterAnimator.new()
 	anim.setup(node)
+	anim.wear(who)
 	return {"node": node, "anim": anim, "figure": anim, "rest": anim._read(), "way": {}, "at": 0, "slot": anim.slot_of(STANDS) if who == joiner else -1, "own": {}, "frame": 0, "round": who == joiner}
 
 
@@ -277,6 +281,8 @@ func _step(one: Dictionary, frames: int) -> int:
 
 func _move_skater(one: Dictionary) -> void:
 	var anim: SkaterAnimator = one["anim"]
+	if anim.face:
+		anim.face.play()
 	var own: Dictionary = one["own"]
 	if own.is_empty():
 		if int(one.get("blend", 0)) < int(one.get("blends", 0)):

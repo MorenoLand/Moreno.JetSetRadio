@@ -150,6 +150,35 @@ def export(arc, member, name, out_dir):
     return path, len(nodes), len(motions), [m.frames for m in motions], cameras(c), back(c), tricks(c)
 
 
+def face(arc, member, name, out_dir):
+    """The eyes and the mouth, a small tree of its own on the head: three pictures that take turns by their size. Its record is the one of
+    the character (+0x54, the motions at +0x68), and so are its textures (+0x54). The frames of its motions: as it is after a hit or with
+    little health, speaking or glad, and everyday; none for who wears a mask."""
+    c = play.Character(arc.read(member), arc.read(member + 1))
+    blob = c.blob
+    record = blob.u32(blob.base + 8)
+    tree = blob.u32(record + 0x54)
+    nodes = ninja.tree_nodes(c.objects, tree) if tree else []
+    if not nodes:
+        return []
+    listed = ninja.Blob(c.ptex, 0)
+    at = listed.u32(listed.u32(8) + 0x54)
+    slots = [c.texture_at(listed.u32(at + 8 + 4 * k)) for k in range(listed.u32(at + 4))]
+    motions = [motion.read(blob, blob.u32(blob.u32(record + 0x68) + 4 * k), len(nodes)) for k in range(3)]
+    builder = glb.Builder()
+
+    def texture_for(slot):
+        if slot >= len(slots) or slots[slot] is None:
+            return None
+        _, w, h, rgba = c.image(slots[slot])
+        return slots[slot], pvr.png_bytes(w, h, rgba), any(rgba[i] != 255 for i in range(3, len(rgba), 4))
+
+    order = rig.add_skinned_tree(builder, blob, c.objects, tree, texture_for, name)
+    rig.add_motions(builder, nodes, motions, {o.addr: node for o, node in order})
+    builder.save(os.path.join(out_dir, "models", "skaters", "%s_face.glb" % name))
+    return [m.frames for m in motions]
+
+
 def main(argv):
     if "-h" in argv or "--help" in argv:
         print(__doc__)
@@ -168,7 +197,7 @@ def main(argv):
         print("%-10s member %2d: %d objects, %d motions -> %s" % (name, member, objects, count, path))
         listing.append({"id": n, "name": name, "label": LABELS[n], "file": "models/skaters/%s.glb" % name,
                         "motions": frames, "hull": hull(arc.read(member)), "points": points(arc.read(member)), "cameras": views, "back": spot,
-                        "tricks": moves})
+                        "tricks": moves, "face": face(arc, member, name, out_dir)})
     if only is None:
         with open(os.path.join(out_dir, "skaters.json"), "w") as f:
             json.dump({"skaters": listing}, f, indent=1)

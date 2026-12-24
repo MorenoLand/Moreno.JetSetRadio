@@ -1497,6 +1497,7 @@ func _physics_process(delta: float) -> void:
 		_skater.show_orientation()
 		_update_camera(delta)
 		return
+	_skater.low = _health < _hud_view.health_low
 	_skater.tick(_chase.yaw)
 	_tricks.tick()
 	if _practice:

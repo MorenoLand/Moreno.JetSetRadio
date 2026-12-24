@@ -47,10 +47,14 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
         label = style(p) if style else "add" if p.blend == ADDED else None
         if not p.indices or (label is None if style else p.volume):
             continue
+        # how much of a polygon without colours of its own is seen is up to its diffuse; what is all clear is not drawn
+        seen = p.diffuse >> 24 if style is None and label is None and p.alpha and all(c is None for c in p.colors) else 255
+        if seen == 0:
+            continue
         reflects = style is not None and p.mirror >= 0 and label.startswith("glass")
         picture = p.mirror if reflects else p.texture
         found = texture_for(picture) if picture >= 0 else None
-        key = (found[0] if found else None, p.double_sided, label)
+        key = (found[0] if found else None, p.double_sided, label, seen < 255)
         g = groups.setdefault(key, {"positions": [], "uvs": [], "colors": [], "indices": [], "joints": [],
                                     "normals": [], "found": found})
         base = len(g["positions"])
@@ -62,7 +66,7 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
             g["joints"].append(owner)
         g["indices"] += [base + i for i in p.indices]
     out = []
-    for (key, double, label), g in groups.items():
+    for (key, double, label, clear), g in groups.items():
         image, mask = None, False
         if g["found"]:
             _, png, mask = g["found"]
@@ -70,7 +74,7 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
         lit = all(n is not None for n in g["normals"])
         out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"], "indices": g["indices"],
                     "joints": g["joints"], "normals": g["normals"] if lit else None,
-                    "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, style is None and label == "add", unlit=not lit, name=label)})
+                    "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, clear or style is None and label == "add", unlit=not lit, name=label)})
     if out:
         mesh = builder.mesh("%s_body" % name, out)
         skin = builder.skin([n for _, n in order], [ninja.inverse_affine(w) for w in worlds])
