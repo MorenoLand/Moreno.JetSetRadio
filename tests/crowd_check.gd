@@ -28,6 +28,7 @@ func _run() -> void:
 		if part[1] in ["1", "2"]:
 			_leaps()
 		_stage.free()
+	await _two()
 	print("crowd_check: ok" if _failed == 0 else "crowd_check: %d failed" % _failed)
 	quit(1 if _failed else 0)
 
@@ -79,6 +80,35 @@ func _blocks(stage: String) -> void:
 	var last: int = crowd._named.keys()[0]
 	crowd.drop(last)
 	_expect("sent away", crowd._live.has(last), false)
+
+
+func _two() -> void:
+	# the two people of the second mission of stage 2: shoving both brings an achievement, one of them does not
+	Achievements.path = "user://crowd_check.json"
+	Achievements._got = []
+	await _load(13, "2")
+	var crowd: Crowd = _stage._crowd
+	var player: Skater = _stage._skater
+	_expect("the pair", crowd.pair, [26, 27])
+	for kind: int in crowd.pair:
+		_expect("not yet", Achievements.has(Achievements.BULLY), false)
+		var one: Crowd.Person = null
+		for list: Array in crowd._lists:
+			for record: Array in list:
+				if one == null and int(record[0]) == kind:
+					one = crowd._make(record)
+		for i in 3:
+			crowd._step(one, player)
+		one.hidden = false
+		player.heading = 0.0
+		player.speed = 60.0
+		player.flat = Vector3(0.0, 0.0, 60.0)
+		player.global_position = one.at - Vector3(0.0, 0.0, 25.0)
+		crowd._step(one, player)
+		_expect("one of kind %d leaps" % kind, one.state, Crowd.LEAPS_ASIDE)
+	_expect("both shoved", Achievements.has(Achievements.BULLY), true)
+	_stage.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Achievements.path))
 
 
 func _leaps() -> void:

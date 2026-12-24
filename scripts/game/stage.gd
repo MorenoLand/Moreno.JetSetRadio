@@ -61,6 +61,7 @@ var _can_label: Label
 var _hud_view: Hud
 var _gestures := GestureView.new()
 var _tricks := TrickView.new()
+var _leaving := false                  # through a way out of the stage
 var _replay_due: Array = []
 var _replay: Replay                    # the last seconds, while something may ask for them
 var _practice: Practice                # what is asked for in the mission that teaches
@@ -671,6 +672,10 @@ func _mission_event(kind: int, values: Array, number: int) -> void:
 		_hud_view.say(int(values[0]), values[1])
 	elif kind == Mission.TRAFFIC:
 		_drive(values, number)
+	elif kind == Mission.LEAVES and _skater.ending == 0:
+		# FUN_00439890: neither won nor lost, the picture goes black while the skater goes on
+		_leaving = true
+		_mission.over = true
 	elif kind == Mission.TRAINS:
 		# FUN_00439A20
 		_drive([TRAFFIC_GONE, TRAIN, "train_%d" % int(values[0]), 0, int(values[2])], -1 - int(values[0]))
@@ -809,7 +814,7 @@ func _clear_away(bars: Array[ColorRect]) -> void:
 
 func _halt() -> void:
 	# state 3 of FUN_004C18F0
-	if _background or _pause or _closing or _scene or (_replay and _replay.plays()) or not _started or _ticks < _pause_from or _skater.ending != 0 or int(_mission.rules["type"]) == UNPAUSED or not _path.is_empty():
+	if _background or _pause or _closing or _scene or (_replay and _replay.plays()) or _leaving or not _started or _ticks < _pause_from or _skater.ending != 0 or int(_mission.rules["type"]) == UNPAUSED or not _path.is_empty():
 		return
 	Sound.sfx(Sound.CONFIRM)
 	_lay_down(false)
@@ -1238,6 +1243,8 @@ func _load_people() -> void:
 	if _mission:
 		_crowd.setup(_people_templates, Assets.json("crowds").get("lists", []))
 		_crowd.counts = not _background
+		# 0x98FAE4 is 0x20: the second mission of the second stage
+		_crowd.pair = [26, 27] if not _background and int(data.get("mission", -1)) == Progress.member_of(1, 1) else []
 		return
 	var all: Array = Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("people", []).map(func(r: Dictionary) -> Array:
 		return [r["type"], r["variant"], r["b2"], r["pitch"], r["yaw"], r["roll"], r["way"].slice(0, int(r["n"]))])
@@ -1365,7 +1372,11 @@ func _physics_process(delta: float) -> void:
 	if not _started:
 		return
 	_ticks += 1
-	_curtain.color.a = maxf(_curtain.color.a - CLEARS, 0.0)
+	_curtain.color.a = clampf(_curtain.color.a + (CLEARS if _leaving else -CLEARS), 0.0, 1.0)
+	if _leaving and _curtain.color.a >= 1.0:
+		set_physics_process(false)
+		_quit_mission()
+		return
 	for entry in _scripted:
 		if entry["tick"] == _ticks:
 			Input.action_press(entry["action"])

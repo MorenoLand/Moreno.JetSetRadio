@@ -43,6 +43,7 @@ const NO_ESCAPE := 0x20
 const CLOSING := 0x21
 const TRAFFIC_GOES := 0xA               # the vehicle another event brought is gone
 const TRAINS := 0x29
+const LEAVES := 0x19                   # the way out of the stage
 const NO_TRAFFIC := 0x24
 const PRACTICE := 0x2A
 const PRACTICE_OVER := 0x2B

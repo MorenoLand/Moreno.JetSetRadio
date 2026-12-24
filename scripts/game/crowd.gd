@@ -34,6 +34,8 @@ const POSED := 120.0                   # farther away the pose is set every four
 enum {PLACED, STARTS, WALKS, STANDS, STILL, STARTLED, LEAPS_ASIDE, FALLS_OVER, LIES_THERE}
 
 var probe: WorldProbe
+var pair: Array = []                   # the two who both have to be shoved in one mission
+var _shoved: Array[int] = []
 var counts := false                    # not in the demonstrations
 var _templates: Dictionary
 var _lists: Array
@@ -172,6 +174,10 @@ func _step(person: Person, player: Skater) -> void:
 			var pushed := _comes_at(person, player)
 			if pushed and person.state > STARTS and counts:
 				Achievements.add("shoved", Achievements.HUNDRED, Achievements.MENACE)
+			if pushed and person.state > STARTS and person.kind in pair and not person.kind in _shoved:
+				_shoved.append(person.kind)
+				if _shoved.size() == pair.size():
+					Achievements.give(Achievements.BULLY)
 			if pushed or _follows(person):
 				person.state = STARTLED
 	match person.state:
