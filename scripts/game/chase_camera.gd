@@ -10,6 +10,10 @@ const CLEAR := 4.0                     # the distance it stands off a wall that 
 const RISE := 2.0                      # on a slope with a drop ahead it goes up this much a tick (DAT_00618D9C)
 const RISEN := 30.0                    # and at most this far (DAT_00618DF8)
 const SLOPES := [5, 13, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45]   # DAT_00900390
+const STICK := 5.0 / 255.0 / Skater.TICK   # what a unit of the right stick turns the eye by in a tick (FUN_005856C0, DAT_007DC378)
+const HIGHEST := 1.0                   # the angle between straight up and the way it looks stays between these (DAT_00618D8C, DAT_00618D9C)
+const LOWEST := 2.0
+const HELD := 0.05                     # and what is left of the way back to its height while the stick is held (DAT_0061D0C0)
 const SMOOTH := 0.3                    # the picture moves this much of the way to the wanted view a tick (DAT_006196D4)
 
 var yaw := 0.0
@@ -103,15 +107,19 @@ func _orbit(mode: int) -> int:
 	return roll_to
 
 
-func turn(angle: float) -> void:
-	# the port's own: the eye is swung round the skater by the look keys
-	var p := _skater.global_position
-	var arm := Vector3(eye.x - p.x, 0.0, eye.z - p.z).rotated(Vector3.UP, angle)
-	eye.x = p.x + arm.x
-	eye.z = p.z + arm.z
+func _turned(from: Vector3, stick: Vector2) -> Vector3:
+	# FUN_005856C0: the eye goes round the point looked at and stays as far from it as it is
+	var way := look - from
+	var far := way.length()
+	if far == 0.0:
+		return from
+	var around := atan2(way.z, way.x) + stick.x * STICK
+	var down := clampf(acos(clampf(way.y / far, -1.0, 1.0)) + stick.y * STICK, HIGHEST, LOWEST)
+	return look - Vector3(cos(around) * sin(down), cos(down), sin(around) * sin(down)) * far
 
 
-func tick(swing := 0.0) -> void:
+## `stick` is the right one, -128 to 127 each way, right and down.
+func tick(stick := Vector2.ZERO) -> void:
 	# FUN_004D1680 and FUN_004CFDF0 (the camera of free skating). The picture is the eye and the point looked at, each a third of the way a
 	# tick to where the camera wants them. The camera wants the eye on the line it already has to the skater, not nearer than 30 nor further
 	# than 43, 18 above the ground the skater last stood on (it does not follow a jump up), and the point looked at 43 along that line from
@@ -121,8 +129,6 @@ func tick(swing := 0.0) -> void:
 	look += _skater.moved_on
 	eye_shown += _skater.moved_on
 	look_shown += _skater.moved_on
-	if swing != 0.0:
-		turn(swing)
 	if p.y == _skater.ground_y:
 		var up := _rising and _skater.mode != Skater.MODE_GRIND and SLOPES.has(_skater._surface)
 		lift = minf(lift + RISE, RISEN) if up else maxf(lift - RISE, 0.0)
@@ -137,6 +143,7 @@ func tick(swing := 0.0) -> void:
 	var mode := _mode()
 	var roll_to := 0
 	if mode == 0:
+		var was := eye
 		var base := minf(_skater.ground_y, p.y)
 		var flat := Vector2(eye.x - p.x, eye.z - p.z)
 		var length := flat.length()
@@ -150,6 +157,8 @@ func tick(swing := 0.0) -> void:
 		look.z = p.z + dir.y * (dist - FAR)
 		look.y = base + maxf(LOOK, p.y - _skater.ground_y) * lean
 		yaw = atan2(-dir.x, -dir.y)
+		if stick != Vector2.ZERO:
+			eye = _turned(was, stick) + (eye - was) * Vector3(1.0, HELD, 1.0)
 	else:
 		roll_to = _orbit(mode)
 	radius = Vector2(eye.x - look.x, eye.z - look.z).length()

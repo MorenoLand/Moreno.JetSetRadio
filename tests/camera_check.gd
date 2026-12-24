@@ -47,8 +47,40 @@ func _run() -> void:
 	for i in 20:
 		camera.tick()
 	_expect("facing up the slope", camera.lift, 0.0)
+	_stick(one, camera, stage)
 	print("camera_check: ", "ok" if _failed == 0 else "%d failed" % _failed)
 	quit(0 if _failed == 0 else 1)
+
+
+# The right stick turns the eye round the point looked at by five a second at 255, between one and two from straight up, and lets go.
+func _stick(one: Skater, camera: ChaseCamera, stage: Node) -> void:
+	_put(one, camera, Vector3(110.0, -27.0, 247.0), -PI / 2.0)
+	for i in 30:
+		camera.tick()
+	var angles := func() -> Vector2:
+		var way := camera.look - camera.eye
+		return Vector2(atan2(way.z, way.x), acos(way.y / way.length()))
+	var before: Vector2 = angles.call()
+	camera.tick(Vector2(127.0, 0.0))
+	_expect("a tick to the right", snappedf(wrapf(angles.call().x - before.x, -PI, PI), 0.0001), snappedf(127.0 * 5.0 / 255.0 / 30.0, 0.0001))
+	for i in 60:
+		camera.tick(Vector2(0.0, 127.0))
+	var low: float = angles.call().y
+	_expect("held down it looks down to two", low > 1.85 and low <= 2.0001, true)
+	for i in 60:
+		camera.tick(Vector2(0.0, -128.0))
+	var high: float = angles.call().y
+	_expect("held up it looks up to one", high >= 0.9999 and high < 1.15, true)
+	camera.tick()
+	camera.tick()
+	_expect("let go it is back at its height", snappedf(angles.call().y - before.y, 0.01), 0.0)
+	for step: Array in [["look_right", 1.0, Vector2(127.0, 0.0)], ["look_up", 1.0, Vector2(0.0, -128.0)], ["look_left", 0.2, Vector2.ZERO], ["look_down", 0.5, Vector2(0.0, 64.0)]]:
+		Input.action_press(step[0], step[1])
+		_expect("%s %s" % [step[0], step[1]], stage._right_stick(), step[2])
+		Input.action_release(step[0])
+	stage._mouse = Vector2(3.0, -4.0)
+	_expect("the mouse", [stage._right_stick(), stage._right_stick()], [Vector2(6.0, -8.0), Vector2.ZERO])
+	print("low ", low, " high ", high)
 
 
 func _put(one: Skater, camera: ChaseCamera, at: Vector3, heading: float) -> void:

@@ -8,6 +8,7 @@ extends Screen
 # the two playlists of each stage in free play, one of them at random (FUN_00413EC0)
 const MUSIC := {"1": [5, 6], "2": [13, 14], "3": [21, 22], "5": [120, 121], "6": [122, 123]}
 const TIME_LIMIT := 60.0             # the countdown of the HUD without a mission
+const STICK_REST := 8689.0 / 256.0      # the right stick counts from there on
 const SCENELESS := [1, 2, 8]            # the types of mission no scene follows
 const RACE_TYPE := 8
 const PAIR_SCENE := 0x1C                # Combo and Cube come one after the other, and the second part is skated with Combo (FUN_004F21E0)
@@ -77,6 +78,7 @@ var _practice: Practice                # what is asked for in the mission that t
 var _practice_view := PracticeView.new()
 var _sign := WaySign.new()
 var _closing: Closing                  # the picture of a way out he went through; everything else waits
+var _mouse := Vector2.ZERO             # how far it was dragged since the last tick
 var _scene: EventScene                 # a scene of the mission, for which everything else waits too, and the one that is due
 var _scene_due := -1
 const UNPAUSED := 6                    # the type of the missions that do not stop
@@ -1645,7 +1647,8 @@ func _reset_camera() -> void:
 	_update_camera(1.0 / Skater.TICK)
 
 
-func _update_camera(delta: float) -> void:
+func _update_camera(_delta: float) -> void:
+	var stick := _right_stick()
 	if not _path.is_empty():
 		_path_camera()
 		return
@@ -1672,8 +1675,7 @@ func _update_camera(delta: float) -> void:
 		for sky in _sky:
 			sky.global_position = _camera.global_position
 		return
-	var swing := Input.get_vector("look_left", "look_right", "look_down", "look_up").x * (-1.0 if Settings.on(Settings.INVERT_X) else 1.0)
-	_chase.tick(-swing * 2.2 * delta if absf(swing) > 0.01 else 0.0)
+	_chase.tick(stick)
 	_camera.position = _chase.eye_shown
 	var look := _chase.look_shown + Vector3.UP * 5.0 * sin(TAU * _skater.wobble / Skater.WOBBLE)
 	if look.distance_to(_chase.eye_shown) > 0.001:
@@ -1685,6 +1687,16 @@ func _update_camera(delta: float) -> void:
 		_spray_camera()
 	for sky in _sky:
 		sky.global_position = _camera.global_position
+
+
+func _right_stick() -> Vector2:
+	# FUN_00590DD0 the pad, FUN_00591050 the keys, FUN_005911E0 the mouse, FUN_005966B0 what the settings turn round
+	var at := Vector2(Input.get_action_raw_strength("look_right") - Input.get_action_raw_strength("look_left"),
+			Input.get_action_raw_strength("look_down") - Input.get_action_raw_strength("look_up")) * 128.0
+	var stick := Vector2(clampf(int(at.x), -128.0, 127.0) if absf(at.x) > STICK_REST else 0.0, clampf(int(at.y), -128.0, 127.0) if absf(at.y) > STICK_REST else 0.0)
+	stick = Vector2(_mouse.x * 2.0 if _mouse.x else stick.x, _mouse.y * 2.0 if _mouse.y else stick.y)
+	_mouse = Vector2.ZERO
+	return stick * Vector2(-1.0 if Settings.on(Settings.INVERT_X) else 1.0, -1.0 if Settings.on(Settings.INVERT_Y) else 1.0)
 
 
 func _spray_camera() -> void:
@@ -1772,4 +1784,4 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_SLASH and _effect_index >= 0:
 			_sfx(_effects[_effect_index])
 	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-		_chase.turn(-event.relative.x * 0.005)
+		_mouse += event.relative
