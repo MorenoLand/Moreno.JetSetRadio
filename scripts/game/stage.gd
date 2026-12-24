@@ -592,7 +592,7 @@ func _spawn() -> void:
 	if not _demo.is_empty():
 		var s: Array = _demo["start"]
 		_place(Vector3(s[0], s[1], s[2]), Skater.facing(int(_demo["heading"])))
-		_skater.lean(_demo["tilt"])
+		_skater.tilt_to(_demo["tilt"])
 		_skater.speed = float(_demo["speed"]) * Skater.TICK
 		_skater.waiting = false
 		return

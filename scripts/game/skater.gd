@@ -283,7 +283,7 @@ func place(at: Vector3, yaw: float) -> void:
 	followed = false
 
 
-func lean(way: Array) -> void:
+func tilt_to(way: Array) -> void:
 	# FUN_004CCFF0: a recording begins with the skater tilted (+0x16C, +0x170) as on the ground it was made on
 	_tilt_pitch = int(way[0])
 	_tilt_roll = int(way[1])
