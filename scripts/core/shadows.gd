@@ -135,7 +135,7 @@ const DEPTH := 2000.0                  # what the light sees
 
 static var _body: ShaderMaterial
 
-var light: StageLight
+var light: RefCounted                  # which has the way it goes
 var seen_by: Camera3D
 var _stands := false                   # there are shadows of buildings
 var _views: Array[SubViewport] = []
@@ -156,15 +156,20 @@ static func casts(mesh: MeshInstance3D, large := false) -> void:
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mesh.add_to_group(GROUP)
 	for body: MeshInstance3D in mesh.get_parent().find_children("*_skin", "MeshInstance3D", true, false) if large else []:
-		for i in body.mesh.get_surface_count():
-			var paint := body.mesh.surface_get_material(i) as BaseMaterial3D
-			paint.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
-			paint.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
-			paint.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_ALWAYS
-			paint.stencil_reference = SPARED
+		spare(body)
 
 
-func setup(camera: Camera3D, from: StageLight, stage := "") -> void:
+## A figure that no shadow falls on.
+static func spare(body: MeshInstance3D) -> void:
+	for i in body.mesh.get_surface_count():
+		var paint := body.mesh.surface_get_material(i) as BaseMaterial3D
+		paint.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
+		paint.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
+		paint.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_ALWAYS
+		paint.stencil_reference = SPARED
+
+
+func setup(camera: Camera3D, from: RefCounted, stage := "", length := LENGTH) -> void:
 	seen_by = camera
 	light = from
 	process_priority = 1000
@@ -185,7 +190,7 @@ func setup(camera: Camera3D, from: StageLight, stage := "") -> void:
 		_views.append(view)
 		_lights.append(eye)
 	_paint.shader = Shader.new()
-	_paint.shader.code = SHEET.replace("WIDE", str(WIDE)).replace("FACES", str(FACES)) % [SPARED, SIZE - 1, DEPTH, LENGTH, float(SIZE), float(SIZE - 1), DARK]
+	_paint.shader.code = SHEET.replace("WIDE", str(WIDE)).replace("FACES", str(FACES)) % [SPARED, SIZE - 1, DEPTH, length, float(SIZE), float(SIZE - 1), DARK]
 	_paint.render_priority = Material.RENDER_PRIORITY_MIN
 	_paint.set_shader_parameter("bodies", _views[0].get_texture())
 	_paint.set_shader_parameter("bodies_large", _views[1].get_texture())

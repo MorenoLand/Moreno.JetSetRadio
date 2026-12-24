@@ -78,6 +78,7 @@ func _lists() -> void:
 		_expect("a list", [_garage._mode, _garage._list._lines.map(func(line: BitmapText) -> String: return line.text)], [_garage.LISTS, wanted[1]])
 		_press("up")
 		_expect("nothing above the first", _garage._list.choice, 0)
+		_expect("who is there casts a shadow", _garage._room.find_children("char*_shadow", "MeshInstance3D", true, false).map(func(m: MeshInstance3D) -> bool: return m.visible), range(10).map(func(n: int) -> bool: return _garage._joined(n)) + [_garage._joined(14)])
 		await _shot("list_%d" % wanted[0])
 		_press("back")
 		await _calm()

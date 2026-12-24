@@ -78,7 +78,10 @@ var _clock := 0
 var _front: Control
 var _line: BitmapText
 var _names: Array = []
+const SHADOWS := 30.0                  # how long they are (FUN_00462F40)
+
 var _camera: Camera3D
+var _light := CameraLight.new()
 var _room: Node3D
 var _guests := {}
 var _bodies := {}                       # id -> [mesh, animation player, name of the motions]
@@ -183,6 +186,13 @@ func _build_room() -> void:
 	if _room == null:
 		return
 	add_child(_room)
+	for body: MeshInstance3D in _room.find_children("*_skin", "MeshInstance3D", true, false):
+		if body.name != "room_skin":
+			Shadows.spare(body)
+	var shadows := Shadows.new()
+	add_child(shadows)
+	_light.camera = _camera
+	shadows.setup(_camera, _light, "", SHADOWS)
 	for name in ["uptown", "guest_a", "guest_b", "guest_c"]:
 		_guests[name] = _room.find_child(name + "_skin", true, false)
 		Assets.play_in(_room, name + "_a")
@@ -228,6 +238,9 @@ func _show_bodies(shown: Callable, uptown: bool, guests: bool) -> void:
 	_guests["guest_c"].visible = guests and game.way == 2 and not game.done[6]
 	for id in _bodies:
 		_bodies[id][0].visible = shown.call(id)
+		var shadow := _room.find_child(str(_bodies[id][2]) + "_shadow", true, false)
+		if shadow:
+			shadow.visible = _bodies[id][0].visible
 
 
 func _joined(id: int) -> bool:

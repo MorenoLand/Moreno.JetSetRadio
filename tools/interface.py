@@ -24,6 +24,7 @@ import letters
 import motion
 import ninja
 import program
+import rig
 import scene
 import texbind
 
@@ -31,6 +32,7 @@ import texbind
 GARAGE_BASE = 0x8C800000
 GARAGE_HOST = 0x20800000
 GARAGE_ROOM_LIST = 0x82D62650        # patch array: texture list of the room
+GARAGE_SHADOWS = 0x238                # the bodies that cast their shadows, by character; 10 to 13 have none (0x8F65DC)
 GARAGE_OBJECTS = 0x82D7CDFC          # per character: slot of its tree
 GARAGE_PLACEMENTS = 0x82D7CDC0       # slot of its object record (where it stands)
 GARAGE_LISTS = 0x82D7CD48            # patch array: texture list of the character
@@ -174,6 +176,8 @@ def export_garage(game, exe, bindings, pictures, out_dir):
         pos, ang = spot
         rest = ninja.quaternion(ninja.rotation_matrix(ang, 0))
         order = sc.add_tree(builder, objects[i], slots_of(sc.exe(GARAGE_LISTS + 4 * i)), "char%02d" % i, pos, rest)
+        if i < 10 or i == 14:
+            rig.add_shadow(builder, sc.blob, sc.objs, sc.head(GARAGE_SHADOWS + 4 * min(i, 10)), [node for _, node in order], "char%02d" % i)
         idles = []
         for label, va in (("a", GARAGE_IDLE_A), ("b", GARAGE_IDLE_B)):
             m = sc.motion_at(slot_value(sc.exe(va + 4 * i)), len(order))
