@@ -53,10 +53,10 @@ func start() -> void:
 
 ## `goes` is whether it burns on: it stays as it is while the one who holds the gun does something else.
 func tick(goes: bool) -> void:
-	visible = on
+	var skeleton := _holder.skeleton()
+	visible = on and not FoeShape.gone(skeleton)
 	if not on:
 		return
-	var skeleton := _holder.skeleton()
 	var hand := skeleton.global_transform * skeleton.get_bone_global_pose(_gun[1])
 	var end: Vector3 = hand * (_gun[2] as Vector3)
 	var along := end - hand * (_gun[3] as Vector3)

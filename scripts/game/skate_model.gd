@@ -6,6 +6,7 @@ const SHADED := ["dust", "hiss", "spray"]
 
 var frame := 0.0
 var last := 0
+var rate := 1.0                         # frames a tick
 var _figure: Figure
 
 
@@ -33,7 +34,7 @@ func show_at(at: Vector3, turned: Basis, once := false) -> bool:
 		return false
 	_figure.show(_figure.pose(0, frame))
 	# FUN_00489DF0
-	frame += 1.0
+	frame += rate
 	if once:
 		return frame > last
 	frame = 0.0 if frame > last else frame

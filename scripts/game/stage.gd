@@ -1344,7 +1344,8 @@ func _load_props() -> void:
 		sun.top_level = true
 	_shine()
 	_props.ground = _skater.probe.touching
-	_pits = Pits.new(str(data.get("stage_id", "1")))
+	_pits = Pits.new(str(data.get("stage_id", "1")), _police.voices)
+	add_child(_pits)
 	_skater.sank.connect(func(back: Dictionary) -> void: _place(Vector3(back["place"][0], back["place"][1], back["place"][2]), Skater.facing(int(back["turn"]))))
 	_skater.doorways = Doorways.new(str(data.get("stage_id", "1")))
 	_props.sound = _group_sound
@@ -1570,7 +1571,11 @@ func _physics_process(delta: float) -> void:
 	if _practice:
 		_practice.tick(_skater.move, _skater.speed / Skater.TICK, _skater.pad.spray_pressed(), _tricks.count)
 	_practice_view.tick()
-	_skater.pit = _pits.at(_skater.global_position, _props.district()) if _skater.mode != Skater.MODE_PIT else _skater.pit
+	var pit := _pits.at(_skater.global_position, _props.district())
+	_pits.tick()
+	if not pit.is_empty():
+		_pits.splash(_skater.global_position, _props.district())
+	_skater.pit = pit if _skater.mode != Skater.MODE_PIT else _skater.pit
 	_black.color.a = _arena.fade if _arena else move_toward(_black.color.a, 1.0 if _skater.mode == Skater.MODE_PIT and not _skater.pit.is_empty() else 0.0, 1.0 / Skater.PIT_TICKS)
 	_update_traffic()
 	# the spray button puts the camera behind the skater; with that setting off only at a spot (FUN_004CE390)

@@ -33,6 +33,17 @@ static func far(model: Node3D, known: Dictionary) -> FoeShape:
 	return shape
 
 
+## Whether the model that has these bones is so far that none of it is drawn.
+static func gone(bones: Skeleton3D) -> bool:
+	var above: Node = bones
+	while above:
+		for part in above.get_children():
+			if part is FoeShape:
+				return part._clear >= 1.0
+		above = above.get_parent()
+	return false
+
+
 func casts() -> bool:
 	return not _corners.is_empty() and is_visible_in_tree() and _clear < 1.0
 
