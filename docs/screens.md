@@ -92,6 +92,9 @@ Two stops open a list of the PC release (`list_page.gd`): LEADERBOARDS and ACHIE
 BONUS and RETURN TO TITLE. Its picture is 1280 x 720 with the eye 720 away from the middle; the title and the entries are turned by 30
 degrees about their upright axis, so they get larger to one side.
 
+The achievements (`achievements.gd`, `achievements_page.gd`) hold for all saved games. Some of them bring the songs of the bonus menu
+(`bonus_page.gd`), which also shows the documentary. There is no service behind the leaderboards: the page says that they could not be loaded.
+
 ## Help and options
 
 `options_page.gd`, from the title or the garage: HOW TO PLAY and the credits are `instructions.txt` and `credits.txt` of the PC release

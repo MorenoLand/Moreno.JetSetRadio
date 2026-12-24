@@ -29,6 +29,9 @@ window. With `-- --shots=FOLDER` (and without `--headless`) it saves pictures of
 
 `arena_check.gd` plays the last stage: the record that carries, the fire, bringing back who falls, the four towers, both scenes and the end.
 
+`options_check.gd` goes through HELP & OPTIONS, and `pages_check.gd` through what brings the achievements, their page, the bonus menu with
+its film and songs, and the leaderboards.
+
 `end_check.gd` ends missions in loaded stages, won and lost: the place of the pose, the title, the count of the bonuses, what is offered
 and where it leads; also the ranks and the tunes. `-- --shots=FOLDER` saves pictures here too.
 
