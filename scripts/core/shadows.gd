@@ -49,13 +49,15 @@ void fragment() {
 const SHEER := """shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, shadows_disabled;
 uniform sampler2D picture : source_color, repeat_enable;
+uniform bool held;
 COMMON
 varying vec3 place;
 void vertex() {
 	place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
-	if (texture(picture, UV).a * COLOR.a < 0.01 || !inside(bodies_large, (to_light_large * vec4(place, 1.0)).xyz, extent_large) && !shaded(place)) {
+	vec2 inset = 0.5 / vec2(textureSize(picture, 0));
+	if (texture(picture, held ? clamp(UV, inset, 1.0 - inset) : UV).a * COLOR.a < 0.01 || !inside(bodies_large, (to_light_large * vec4(place, 1.0)).xyz, extent_large) && !shaded(place)) {
 		discard;
 	}
 	ALBEDO = vec3(0.0);
@@ -251,6 +253,7 @@ func over(root: Node, length := LENGTH) -> void:
 			for known: Dictionary in _paint.shader.get_shader_uniform_list():
 				paint.set_shader_parameter(known["name"], _paint.get_shader_parameter(known["name"]))
 			paint.set_shader_parameter("picture", under.albedo_texture)
+			paint.set_shader_parameter("held", not under.texture_repeat)
 			under.next_pass = paint
 			_over.append(paint)
 

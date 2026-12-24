@@ -34,6 +34,7 @@ static func _code(words: PackedStringArray, double_sided: bool) -> String:
 render_mode %s;
 uniform sampler2D picture : filter_linear_mipmap, repeat_enable;
 uniform bool textured = false;
+uniform bool held = false;
 uniform vec3 way = vec3(0.0, -1.0, 0.0);
 uniform vec3 color = vec3(1.0);
 uniform vec3 shade = vec3(1.0);
@@ -47,7 +48,8 @@ void vertex() {
 	corner = clamp(COLOR.rgb * %s, 0.0, 1.0);
 }
 void fragment() {
-	vec4 texel = textured ? texture(picture, UV) : vec4(1.0);
+	vec2 inset = 0.5 / vec2(textureSize(picture, 0));
+	vec4 texel = textured ? texture(picture, held ? clamp(UV, inset, 1.0 - inset) : UV) : vec4(1.0);
 	%s
 	ALBEDO = texel.rgb * %s;
 }
@@ -70,6 +72,7 @@ static func apply(mesh: MeshInstance3D, light: Dictionary, picture: Texture2D = 
 		var material := ShaderMaterial.new()
 		material.shader = _shaders[key]
 		material.set_shader_parameter("textured", from.albedo_texture != null)
+		material.set_shader_parameter("held", not from.texture_repeat)
 		if from.albedo_texture:
 			material.set_shader_parameter("picture", picture if picture else from.albedo_texture)
 		for name in ["color", "shade"]:

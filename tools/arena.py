@@ -71,7 +71,7 @@ class Arena:
         order = rig.add_skinned_tree(builder, self.blob, self.objects, self.address(tree), picture, name)
         for material in builder.materials:
             shown = material["pbrMetallicRoughness"].get("baseColorTexture")
-            slot = next((n for n, bound in slots.items() if shown and builder._image_index.get(bound[:3]) == shown["index"]), None)
+            slot = next((n for n, bound in slots.items() if shown and any(key[0] == bound[:3] and at == shown["index"] for key, at in builder._image_index.items())), None)
             if slot is not None and "name" not in material:
                 material["name"] = "slot_%d" % slot
         found = self.motions(moves, len(nodes))

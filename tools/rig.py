@@ -8,8 +8,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import edges
 import extract
 import ninja
+import pvr
 
 TURN = 6.283185307179586 / 65536.0
 FPS = 30.0
@@ -55,6 +57,10 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
         reflects = style is not None and p.mirror >= 0 and label.startswith("glass")
         picture = p.mirror if reflects else p.texture
         found = texture_for(picture) if picture >= 0 else None
+        if found:
+            sheet = 0 if reflects else edges.settle(p, *edges.size(found[1]))
+            png = pvr.png_bytes(*edges.mirrored(*edges.pixels(found[1]), sheet)) if sheet & (edges.ACROSS | edges.DOWN) else found[1]
+            found = ((found[0], sheet), png, found[2])
         own = style is None and p.ignore_light          # drawn in its own colour whatever the light
         key = (found[0] if found else None, p.double_sided, label, seen < 255 or fades, own)
         g = groups.setdefault(key, {"positions": [], "uvs": [], "colors": [], "indices": [], "joints": [],
@@ -72,7 +78,7 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
         image, mask = None, False
         if g["found"]:
             _, png, mask = g["found"]
-            image = builder.image(key, png)
+            image = builder.image(key, png, key[1] == edges.HELD)
         lit = not own and all(n is not None for n in g["normals"])
         out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"], "indices": g["indices"],
                     "joints": g["joints"], "normals": g["normals"] if lit else None,

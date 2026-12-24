@@ -191,7 +191,7 @@ def export(arc, member, name, out_dir):
     if shadow:
         rig.add_shadow(builder, c.blob, c.objects, shadow, [node for _, node in order], name)
     rig.add_motions(builder, nodes, motions, index)
-    named(builder, list(builder._image_index))
+    named(builder, [key for key, _ in builder._image_index])
     path = os.path.join(out_dir, "models", "skaters", "%s.glb" % name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)
@@ -221,7 +221,7 @@ def face(arc, member, name, out_dir):
 
     order = rig.add_skinned_tree(builder, blob, c.objects, tree, texture_for, name)
     rig.add_motions(builder, nodes, motions, {o.addr: node for o, node in order})
-    named(builder, list(builder._image_index))
+    named(builder, [key for key, _ in builder._image_index])
     builder.save(os.path.join(out_dir, "models", "skaters", "%s_face.glb" % name))
     return [m.frames for m in motions]
 

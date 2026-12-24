@@ -16,6 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
+import edges
 import glb
 import layout
 import mission
@@ -56,7 +57,17 @@ class Pictures:
         self._pictures = {}
         self._sheer = {}
 
-    def get(self, pack, member, index):
+    def settled(self, bound, prim):
+        """The key of the picture of a strip, laid out for what the strip shows past the edge."""
+        return bound[:3] + (edges.settle(prim, *edges.size(self.get(*bound[:3])[0])),) if bound else None
+
+    def get(self, pack, member, index, sheet=0):
+        if sheet & (edges.ACROSS | edges.DOWN):
+            key = (pack, member, index, sheet)
+            if key not in self._pictures:
+                png, alpha = self.get(pack, member, index)
+                self._pictures[key] = (pvr.png_bytes(*edges.mirrored(*edges.pixels(png), sheet)), alpha)
+            return self._pictures[key]
         key = (pack, member, index)
         if key not in self._pictures:
             if (pack, member) not in self._members:
@@ -73,7 +84,7 @@ class Pictures:
             self._sheer[key] = sum(CLEAR < rgba[i] < 255 - CLEAR for i in range(3, len(rgba), 4)) > w * h * SHEER
         return self._pictures[key]
 
-    def sheer(self, pack, member, index):
+    def sheer(self, pack, member, index, _sheet=0):
         """Whether much of a picture is neither solid nor empty, as water and shadows are."""
         self.get(pack, member, index)
         return self._sheer[(pack, member, index)]
@@ -152,9 +163,9 @@ def _prims(builder, pictures, used, groups):
         mask = False
         if bound:
             png, has_alpha = pictures.get(*bound)
-            image = builder.image(bound, png)
+            image = builder.image(bound, png, bound[3] == edges.HELD)
             mask = has_alpha
-            used.add(bound)
+            used.add(bound[:3])
         # cut-out cards (bicycles, leaves, grilles) are seen from both sides; the game does not cull them
         sheer = blend == 1 and (_fades(g) or bound is not None and pictures.sheer(*bound))
         mat = builder.material(image, (1.0, 1.0, 1.0, 1.0), double or mask, mask, blend == 2, unlit=not any(lit), name="sheer" if sheer else None)
@@ -175,10 +186,10 @@ def _add_people(builder, bindings, pictures, used, prims_for, blob, objs, cast):
         p = 0x8C000000 | (model & 0x01FFFFFF) if 0x20000000 <= model < 0x22000000 else model
         if p in objs:
             slots = bindings.choose(bindings.header(list_at), "ENEMY") if list_at else {}
-            _add_figure(builder, prims_for, blob, objs, p, slots, "people_%d" % type)
+            _add_figure(builder, pictures, prims_for, blob, objs, p, slots, "people_%d" % type)
 
 
-def _add_figure(builder, prims_for, blob, objs, root, slots, name):
+def _add_figure(builder, pictures, prims_for, blob, objs, root, slots, name):
     """A tree with one skin over its objects: the triangles that join the limbs to the body have corners that follow
     different objects."""
     nodes, prims = ninja.read_tree(blob, objs, root)
@@ -189,7 +200,7 @@ def _add_figure(builder, prims_for, blob, objs, root, slots, name):
             continue
         bound = slots.get(pr.texture) if pr.texture >= 0 else None
         lit = not pr.ignore_light and all(n is not None for n in pr.normals)
-        g = groups.setdefault((bound[:3] if bound else None, pr.double_sided, _clear(pr), lit),
+        g = groups.setdefault((pictures.settled(bound, pr), pr.double_sided, _clear(pr), lit),
                               {"positions": [], "uvs": [], "colors": [], "normals": [], "indices": [], "joints": []})
         base = len(g["positions"])
         g["positions"] += [ninja.transform_point(worlds[owner], pos) for pos, owner in zip(pr.positions, pr.owners)]
@@ -210,7 +221,7 @@ def _add_figure(builder, prims_for, blob, objs, root, slots, name):
         builder.add_node(name, builder.mesh(name, prims_for(groups)), holder, skin=skin)
 
 
-def _add_props(builder, bindings, prims_for, blob, objs, stem, slots_for, fallback, game, exe):
+def _add_props(builder, images, bindings, prims_for, blob, objs, stem, slots_for, fallback, game, exe):
     """One node tree per prop type of the stage, `prop_<type>` with the objects `prop_<type>_<n>` below it (tools/props.py has
     where they stand and what they do). A prop that shows pictures in turn has a tree per picture."""
     done = set()
@@ -223,14 +234,14 @@ def _add_props(builder, bindings, prims_for, blob, objs, stem, slots_for, fallba
         top = builder.add_node(name)
         pictures = props.TYPES[stem.upper()][pl.id].get("pictures", 0)
         if not pictures:
-            _add_tree(builder, prims_for, blob, objs, pl.root, slots, name, top)
+            _add_tree(builder, images, prims_for, blob, objs, pl.root, slots, name, top)
         for k in range(pictures):
             same = {number: slots.get(k) for number in range(64)}
-            _add_tree(builder, prims_for, blob, objs, pl.root, same, "%s_%d" % (name, k), top)
+            _add_tree(builder, images, prims_for, blob, objs, pl.root, same, "%s_%d" % (name, k), top)
     return done
 
 
-def _add_tree(builder, prims_for, blob, objs, root, slots, name, top=None):
+def _add_tree(builder, pictures, prims_for, blob, objs, root, slots, name, top=None):
     """The objects of a tree as nodes: `<name>` is the first (below `top`, if there is one, they are all `<name>_<n>`).
 
     The parts keep the local matrices of the model objects. Every triangle goes to the part that owns its first vertex;
@@ -245,7 +256,7 @@ def _add_tree(builder, prims_for, blob, objs, root, slots, name, top=None):
         if pr.volume:
             continue
         bound = slots.get(pr.texture) if pr.texture >= 0 else None
-        key = (bound[:3] if bound else None, pr.double_sided, _clear(pr))
+        key = (pictures.settled(bound, pr), pr.double_sided, _clear(pr))
         for k in range(0, len(pr.indices), 3):
             tri = pr.indices[k:k + 3]
             part = pr.owners[tri[0]]
@@ -403,7 +414,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
                 if p.texture >= 0 and bound is None:
                     unbound += len(p.indices) // 3
                 translucent = _clear(p)
-                key = (bound[:3] if bound else None, p.double_sided, translucent)
+                key = (pictures.settled(bound, p), p.double_sided, translucent)
                 g = groups.setdefault(key, {"positions": [], "uvs": [], "colors": [], "indices": []})
                 base = len(g["positions"])
                 for pos, uv, col in zip(p.positions, p.uvs, p.colors):
@@ -440,7 +451,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
     cards = FLOATING_CARDS.get(stem, set())
     if cards:
         for key, g in stage_groups.items():
-            if key[0] in cards:
+            if key[0] and key[0][:3] in cards:
                 pos = g["positions"]
                 keep = []
                 for k in range(0, len(g["indices"]), 3):
@@ -479,7 +490,7 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
     for kind, groups in car_groups.items():
         builder.add_node("car_%d" % kind, mesh=builder.mesh("car_%d" % kind, prims_for(groups)))
     if placements:
-        _add_props(builder, bindings, prims_for, blob, objs, stem, slots_for, fallback, game, exe)
+        _add_props(builder, pictures, bindings, prims_for, blob, objs, stem, slots_for, fallback, game, exe)
         props.export(game, exe, out_dir, stem.upper())
     os.makedirs(os.path.join(out_dir, "models"), exist_ok=True)
     path = os.path.join(out_dir, "models", "stage%s.glb" % stem)
@@ -537,7 +548,7 @@ def export_gallery(bindings, pictures, out_dir, file_name, blob, models_of, item
             if not pr.indices or pr.volume:
                 continue
             bound = slots.get(pr.texture) if pr.texture >= 0 else None
-            key = (bound[:3] if bound else None, pr.double_sided, min(_clear(pr), 1))
+            key = (pictures.settled(bound, pr), pr.double_sided, min(_clear(pr), 1))
             g = groups.setdefault(key, {"positions": [], "uvs": [], "colors": [], "indices": []})
             base = len(g["positions"])
             for pos, uv, col, owner in zip(pr.positions, pr.uvs, pr.colors, pr.owners):
@@ -550,7 +561,7 @@ def export_gallery(bindings, pictures, out_dir, file_name, blob, models_of, item
         image, mask = None, False
         if bound:
             png, has_alpha = pictures.get(*bound)
-            image = builder.image(bound, png)
+            image = builder.image(bound, png, bound[3] == edges.HELD)
             mask = has_alpha
         out.append({"positions": g["positions"], "uvs": g["uvs"], "colors": g["colors"], "indices": g["indices"],
                     "material": builder.material(image, (1.0, 1.0, 1.0, 1.0), double, mask, name="sheer" if blend and (_fades(g) or bound and pictures.sheer(*bound)) else None)})

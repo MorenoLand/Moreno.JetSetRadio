@@ -127,6 +127,7 @@ class Primitive:
         self.mirror = NO_TEXTURE    # the texture an environment mapped strip reflects
         self.blend = None       # source and destination factor of a see-through strip
         self.wrap = 0           # past the edge of the picture: 8 mirrored across, 4 down, 2 held across, 1 down (FUN_00598E70)
+        self.sheet = None       # how its picture has to be laid out for that (edges.settle)
         self.volume = False     # a collision volume (chunk types 56 to 58) rather than something that is drawn
 
 

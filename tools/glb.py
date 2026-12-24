@@ -42,11 +42,12 @@ class Builder:
         self.accessors.append(acc)
         return len(self.accessors) - 1
 
-    def image(self, key, png_bytes):
+    def image(self, key, png_bytes, held=False):
+        """The number of a picture. A held one shows its last row past the edge, any other one starts again."""
         if key not in self._image_index:
             view = self._view(png_bytes)
             self.images.append({"bufferView": view, "mimeType": "image/png"})
-            self.textures.append({"source": len(self.images) - 1, "sampler": 0})
+            self.textures.append({"source": len(self.images) - 1, "sampler": int(held)})
             self._image_index[key] = len(self.textures) - 1
         return self._image_index[key]
 
@@ -197,7 +198,7 @@ class Builder:
             "buffers": [{"byteLength": len(self.blob)}],
             "bufferViews": self.views,
             "accessors": self.accessors,
-            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
+            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": wrap, "wrapT": wrap} for wrap in (10497, 33071)],
         }
         if not self.blob:
             # a tree of bare nodes: an empty buffer is not allowed
