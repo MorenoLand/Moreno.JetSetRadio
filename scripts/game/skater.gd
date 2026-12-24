@@ -2243,6 +2243,11 @@ func ground_basis() -> Basis:
 	return Basis(Vector3.RIGHT, bams_rad(_tilt_pitch)) * Basis(Vector3.BACK, bams_rad(_tilt_roll)) * Basis(Vector3.UP, heading)
 
 
+## How the drawn figure is turned in the mirror of a floor (+0x678 to +0x680).
+func shown_turn() -> Basis:
+	return Basis(Vector3.UP, bams_rad(shown_heading)) * Basis(Vector3.RIGHT, bams_rad(_shown_pitch)) * Basis(Vector3.BACK, bams_rad(_shown_roll))
+
+
 func _lose(offset: int, cries := true) -> void:
 	# FUN_004DC5A0: a number of the character's block is what it costs, and the next loss of a held one waits
 	safe = _si(0x0)

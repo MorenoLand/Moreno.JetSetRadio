@@ -2,6 +2,8 @@ class_name Post
 extends Node3D
 # Guards who stand at fixed places (FUN_00526180) and when they shoot (FUN_004F8370): as long as the test that wakes them holds.
 const ANYWHERE := [8, 10, 24, 27]        # the kinds that shoot wherever the player is
+const LIGHTS := {"patrol_car": [[Vector3(0.0, 17.48, -14.127), Vector3(0.0, 14.35, -14.127)]],     # 0x90959C, 0x9095B4 and 0x9095CC
+	"wagon": [[Vector3(0.0, 34.96, 44.55), Vector3(0.0, 32.33, 44.55)], [Vector3(0.0, 34.96, -44.69), Vector3(0.0, 32.33, -44.69)]]}
 enum {STARTS, HIDDEN, WATCHES, ATTACKS, ENDS, LEAVES}
 enum {READY, WAITS, BEGINS, FIRES}
 
@@ -52,7 +54,8 @@ func setup(owner_police: Police, data: Dictionary, skater: Skater) -> void:
 
 func _vehicle(post: Array) -> Dictionary:
 	# FUN_004F9D90 and FUN_004FB240
-	var made: Dictionary = Assets.json("enemies")["vehicles"]["agent_car" if kind == 29 else "patrol_car" if int(post[4]) == 1 else "wagon"]
+	var what := "agent_car" if kind == 29 else "patrol_car" if int(post[4]) == 1 else "wagon"
+	var made: Dictionary = Assets.json("enemies")["vehicles"][what]
 	var node := Assets.model(str(made["file"]))
 	add_child(node)
 	node.position = Vector3(post[0], post[1], post[2])
@@ -61,6 +64,8 @@ func _vehicle(post: Array) -> Dictionary:
 	for shape in shapes:
 		shape.disabled = true
 	node.visible = false
+	for ends: Array in LIGHTS.get(what, []) if kind in [26, 27] else []:
+		police.light("car", node, ends, func() -> Transform3D: return node.global_transform)
 	return {"node": node, "shapes": shapes, "hidden": true, "off": false}
 
 

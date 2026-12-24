@@ -2,6 +2,8 @@ class_name SkateModel
 extends Node3D
 # One of the small models that move by themselves around a skater (tools/items.py): it goes round for as long as it is shown, or ends once.
 
+const SHADED := ["dust", "hiss", "spray"]
+
 var frame := 0.0
 var last := 0
 var _figure: Figure
@@ -14,8 +16,8 @@ func _init(kind: String, file := "") -> void:
 	last = int(Assets.json("skates")[kind]) - 1
 	var model := Assets.model(file)
 	add_child(model)
-	# both sides show (FUN_005B7070)
-	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+	# drawn the easy way a shape shows both its sides (FUN_0059B680)
+	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false) if not kind in SHADED else []:
 		for i in mesh.mesh.get_surface_count():
 			(mesh.mesh.surface_get_material(i) as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
 	if last >= 0:

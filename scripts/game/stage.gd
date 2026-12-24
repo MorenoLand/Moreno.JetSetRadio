@@ -1529,6 +1529,7 @@ func _physics_process(delta: float) -> void:
 		_skater.show_orientation()
 		_update_camera(delta)
 		_trails.tick()
+		_police.shine()
 		return
 	_skater.low = _health < _hud_view.health_low
 	_skater.tick(_chase.yaw)
@@ -1553,6 +1554,7 @@ func _physics_process(delta: float) -> void:
 		_chase.snap()
 	_update_camera(delta)
 	_trails.tick()
+	_police.shine()
 	if Skater.trace and (_trace_ticks or Engine.get_physics_frames() % 15 == 0):
 		print("trace ", _skater.global_position, " mode ", _skater.mode, " speed ", snappedf(_skater.speed / Skater.TICK, 0.001),
 				" vy ", snappedf(_skater.vy, 0.001), " slope ", _skater.slope, " heading ", snappedf(rad_to_deg(_skater.heading), 1.0),

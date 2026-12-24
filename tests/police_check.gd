@@ -481,11 +481,17 @@ func _ride() -> void:
 			"route": [[a.x, a.y, a.z, 1.8518, 0], [a.x, a.y, a.z + 40.0, 1.8518, 1], [a.x, a.y, a.z + 60.0, 1.8518, 11], [a.x, a.y, a.z + 130.0, 1.8518, 12]]}])
 	var rider: Rider = police.cars[-1]
 	_expect("the rider waits", [rider.visible, rider._state], [false, Rider.RESTS])
+	var camera: Camera3D = _stage._camera
+	var stood := camera.global_transform
+	camera.look_at_from_position(a + Vector3(70.0, 25.0, 30.0), a + Vector3(0.0, 5.0, 40.0))
+	var longest := 0
 	var hit := -1
 	var states: Array = []
 	for i in LIMIT:
 		player.animate()
 		police.tick(2)
+		police.shine()
+		longest = maxi(longest, police._lights[0]._streak._parts.reduce(func(most: int, part: Dictionary) -> int: return maxi(most, part["places"].size()), 0) if police._lights else 0)
 		if hit < 0 and not player.struck.is_empty():
 			hit = i
 			var health: int = _stage._health
@@ -505,6 +511,9 @@ func _ride() -> void:
 	_expect("the headlight is out", [rider._done, rider._wreck.visible, rider._solids[0].disabled], [true, true, false])
 	police.remove(-31)
 	police.tick(2)
+	police.shine()
+	_expect("he pulls a streak of light, which goes with him", [longest, police._lights.size()], [10, 0])
+	camera.global_transform = stood
 	_expect("the rider is taken away", police.cars.any(func(c: Interceptor) -> bool: return c is Rider), false)
 
 

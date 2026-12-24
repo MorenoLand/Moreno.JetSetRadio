@@ -40,6 +40,7 @@ func _run() -> void:
 	await _signs()
 	await _marks()
 	await _hits()
+	await _mirrors()
 	print("skate_check: ", "ok" if _failed == 0 else "%d failed" % _failed)
 	quit(0 if _failed == 0 else 1)
 
@@ -176,6 +177,32 @@ func _hits() -> void:
 				await _picture(what[0])
 		_expect(what[0] + " shows and ends", [most, last > 0, last < 100], [what[2], true, true])
 	_expect("a heavy blow makes the camera nod", _stage._skater.wobble, 9.0)
+
+
+func _mirrors() -> void:
+	# a floor of the second stage shows the skater upside down
+	var mirror: SkateMirror = _stage._trails._mirror
+	_stage._trails.tick()
+	_expect("no mirror on a roof", mirror.visible, false)
+	_stage.queue_free()
+	await process_frame
+	_stage = load("res://scripts/game/stage.gd").new()
+	_stage.data = {"stage_id": "2", "stage": Assets.model("models/stage2.glb"), "skater": Assets.model(str(Assets.json("skaters")["skaters"][0]["file"])), "character": 0}
+	root.add_child(_stage)
+	while not _stage._started:
+		await physics_frame
+	_stage._skater.waiting = false
+	_stage._skater.global_position = Vector3(5.0, -322.0, 556.0)
+	_stage._chase.snap()
+	for i in 45:
+		await physics_frame
+	_stage.set_physics_process(false)
+	mirror = _stage._trails._mirror
+	_expect("a mirror below the floor", [mirror.visible, snappedf(mirror.global_position.y + _stage._skater.global_position.y, 1.0), mirror.global_basis.determinant() < 0.0], [true, -645.0, true])
+	var at: Vector3 = _stage._skater.global_position
+	for i in 4:
+		_stage._camera.look_at_from_position(at + Vector3(0.0, 9.0, 24.0).rotated(Vector3.UP, i * PI / 2.0), at + Vector3.UP * 2.0)
+		await _picture("mirror%d" % i)
 
 
 func _picture(name: String) -> void:

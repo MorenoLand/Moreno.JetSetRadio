@@ -45,6 +45,7 @@ var _signs: Array[SkateModel] = []
 var _sign := -1
 var _sign_size := 0.0
 var _was := Vector3.INF
+var _mirror: SkateMirror
 
 
 ## Only the player has streaks, lines and signs, and gives the `camera`.
@@ -54,6 +55,8 @@ func _init(skater: Skater, camera: Camera3D = null) -> void:
 	var character: Dictionary = Assets.json("skaters")["skaters"][skater.character]
 	_points = character["points"]
 	var picture := Assets.texture(str(character["streak"]))
+	_mirror = SkateMirror.new(skater)
+	add_child(_mirror)
 	_lines = SkateLines.new(skater, picture)
 	add_child(_lines)
 	for model: SkateModel in [_spray] + _grinds + _brakes:
@@ -102,6 +105,7 @@ func tick() -> void:
 	for one in _once.duplicate():
 		_go_on(one)
 	_hiss_tick()
+	_mirror.tick()
 	_shock_tick()
 	_sign_tick()
 	_was = _skater.global_position

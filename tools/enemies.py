@@ -68,6 +68,8 @@ FLYERS = {8: (0x9116C8, 0x9116A4), 24: (0x911730, 0x91170C)}
 FLYER_PLACES = 0x911690
 # the numbers of those who come alone, and of their shots (FUN_0052B0D0)
 ALONE = {17: (0x90FB00, 0x90FA34), 21: (0x911C80, None)}
+# the pictures of the light the vehicles pull: kind and place in the pack (0x910288, 0x909B30)
+STREAKS = {"car": (11, 2), "bike": (12, 1)}
 # the picture of the ribbon of one of them
 RIBBONS = {21: 1}
 # the numbers of those who aim with a beam (FUN_0053B3F0)
@@ -279,6 +281,16 @@ def alone(image, archive, kind, out_dir):
         t = list(pvr.iter_textures(archive.read(KINDS[kind][1] - 1)))[RIBBONS[kind]]
         out["ribbon"] = "images/enemies/ribbon.png"
         with open(os.path.join(out_dir, out["ribbon"]), "wb") as f:
+            f.write(pvr.png_bytes(t[3], t[4], pvr.decode(t[1], t[2], t[3], t[4], t[5])))
+    return out
+
+
+def streaks(archive, out_dir):
+    out = {}
+    for name, (kind, place) in STREAKS.items():
+        t = list(pvr.iter_textures(archive.read(KINDS[kind][1] - 1)))[place]
+        out[name] = "images/enemies/streak_%s.png" % name
+        with open(os.path.join(out_dir, out[name]), "wb") as f:
             f.write(pvr.png_bytes(t[3], t[4], pvr.decode(t[1], t[2], t[3], t[4], t[5])))
     return out
 
@@ -594,6 +606,7 @@ def main(argv):
     for kind in VANDALS:
         listing[kind] = vandal(image, archive, kind, out_dir)
     listing["vehicles"] = vehicles(image, archive, out_dir)
+    listing["streaks"] = streaks(archive, out_dir)
     listing["effects"] = effects(image, archive, out_dir)
     listing["drawn"] = drawn(image, archive)
     listing["clouds"] = clouds(image, archive, out_dir)

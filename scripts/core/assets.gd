@@ -44,10 +44,12 @@ static func model(relative: String) -> Node3D:
 	return node
 
 
-const TWO_COLOURS := ["models/skaters/", "models/enemies/", "models/events/"]
+const STAGES := ["stage1", "stage2", "stage3", "stage5", "stage6"]      # the easy way of drawing never hides the back of a shape (FUN_0059B680)
+const TWO_COLOURS := ["models/skaters/", "models/enemies/", "models/events/", "models/skates/dust", "models/skates/hiss"]
 
 
 static func _brighten(node: Node, relative: String) -> void:
+	var shows_both := relative.trim_prefix("models/").trim_suffix(".glb").trim_suffix("_zones") in STAGES and not str(node.name).begins_with("people_")
 	# tools/rig.py calls the materials "add" that are added to what is behind them
 	var mesh: Mesh = node.mesh if node is MeshInstance3D else null
 	for i in mesh.get_surface_count() if mesh else 0:
@@ -57,6 +59,8 @@ static func _brighten(node: Node, relative: String) -> void:
 			material.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 			material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 			material.roughness = 0.0
+		if material and shows_both:
+			material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		if material and material.resource_name == "add":
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD

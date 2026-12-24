@@ -2,6 +2,7 @@ class_name Interceptor
 extends Node3D
 # The agents' car (FUN_00528B40 and FUN_004FE390) and the patrol car (FUN_00531190), which only looks and sounds different: woken like a squad it drives from place to place, each with its own speed and with what the
 # car does there: slide round a bend, spin to a stop, or hit a wall. It throws the skater until it stands still.
+const LIGHTS := {Squad.PATROL: ["car", Vector3(0.0, 17.48, -2.72), Vector3(0.0, 14.35, -2.72)], Squad.RIDER: ["bike", Vector3(0.0, 5.64, -0.61), Vector3(0.0, 4.04, -0.61)]}  # 0x9102FC, 0x909BA4
 const NEXT_REACH := 3
 const FROM := 3.0
 const BELOW := 1.0
@@ -129,6 +130,13 @@ func setup(owner_police: Police, data: Dictionary, skater: Skater) -> void:
 	for shape: CollisionShape3D in _solids:
 		shape.disabled = true
 	visible = false
+	if LIGHTS.has(kind):
+		police.light(LIGHTS[kind][0], self, [LIGHTS[kind][1], LIGHTS[kind][2]], _light)
+
+
+func _light() -> Variant:
+	var skeleton := _figure.skeleton()
+	return skeleton.global_transform * skeleton.get_bone_global_pose(1) if _car.visible else null
 
 
 func _add(file: String, figure: Figure, frames: Array) -> Node3D:

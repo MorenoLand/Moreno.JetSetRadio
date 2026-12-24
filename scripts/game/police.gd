@@ -42,6 +42,7 @@ var box := -1                          # the one the player is in (0x90A304)
 var balls: Array = []                  # {object, radius, now, was}
 var _player: Skater
 var _camera: Camera3D
+var _lights: Array[TailLight] = []
 var _hull: Array
 var _points: Array
 var _graphs: Array = []
@@ -551,6 +552,18 @@ func _touch(who: Array, parts: Array) -> void:
 				if _player.struck.is_empty():
 					_player.struck = {"own": ball["now"], "own_was": ball["was"], "was": Geometry3D.get_closest_point_to_segment(ball["now"], limb[0], limb[1]) - moved, "moved": moved}
 				_player.struck["pace"] = pace
+
+
+## A vehicle pulls a streak between two points of what `from` gives, `picture` is its name in the list.
+func light(picture: String, holder: Node3D, ends: Array, from: Callable) -> void:
+	_lights.append(TailLight.new(_camera, Assets.texture(str(Assets.json("enemies")["streaks"][picture])), holder, ends, from))
+
+
+## The streaks hang on the camera, which has to be where it belongs before.
+func shine() -> void:
+	for one in _lights:
+		one.tick()
+	_lights = _lights.filter(func(one: TailLight) -> bool: return not one.over)
 
 
 ## Whether the camera sees a place within a distance (FUN_00509390).
