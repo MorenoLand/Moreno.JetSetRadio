@@ -11,6 +11,8 @@ const NAME := 0x40
 const PICTURES := "CUSTOM/IMAGES.ARC"
 const NOTICE := "images/notice.png"        # cut out of a sheet of the English logos
 const NOTICE_AT := ["U_SEGALOGO.AFS", 3, 1, Rect2i(8, 8, 624, 448)]
+const GRAFFITI := "E_GRF.AFS"
+const GRAFFITI_SIZES := [131072, 65536, 32768]
 const TEXTS := ["instructions", "credits"]
 const LANGUAGES := ["en", "es", "jp", "it", "fr", "de", "jp2", "jp3"]
 const TALKS := {"voice": "E_SND_SE.AFS", "radio": "E_SND_MUSEN.AFS", "dj": "SND_DJTALK.AFS"}
@@ -48,17 +50,28 @@ static func of_pc() -> bool:
 
 static func picture(relative: String) -> Image:
 	if relative == NOTICE:
-		return _notice()
+		return _texture(NOTICE_AT[0], int(NOTICE_AT[1]), int(NOTICE_AT[2]), NOTICE_AT[3])
+	if relative.begins_with("graffiti/"):
+		var name := relative.get_file().get_basename()
+		return _graffiti(member(data(GRAFFITI), int(name.trim_prefix("mark"))), name.begins_with("mark"))
+	var place: Array = Assets.json("pictures").get(relative, [])
+	if place.size() == 3:
+		return _texture(str(place[0]), int(place[1]), int(place[2]))
 	var bytes := member(PICTURES, relative.trim_prefix("images/").to_lower()) if of_pc() and relative.begins_with("images/") else PackedByteArray()
 	var image := Image.new()
 	return image if not bytes.is_empty() and image.load_png_from_buffer(bytes) == OK else null
 
 
-static func _notice() -> Image:
-	var pack := member(data(NOTICE_AT[0]), int(NOTICE_AT[1]))
+static func _texture(archive: String, number: int, at: int, part := Rect2i()) -> Image:
+	var pack := member(data(archive), number)
 	var places := Pvr.places(pack)
-	var sheet: Image = Pvr.image(pack, places[NOTICE_AT[2]][0], places[NOTICE_AT[2]][1]) if places.size() > int(NOTICE_AT[2]) else null
-	return sheet.get_region(NOTICE_AT[3]) if sheet else null
+	var sheet: Image = Pvr.image(pack, places[at][0], places[at][1]) if at < places.size() else null
+	return sheet.get_region(part) if sheet and part.has_area() else sheet
+
+
+## What is sprayed on the walls has no head: rows of 16 bit colours, or for the marks of the rivals a compressed square.
+static func _graffiti(pixels: PackedByteArray, mark: bool) -> Image:
+	return Pvr.bare(pixels, 0x04, 256, 256) if mark else Pvr.bare(pixels, 0x09, pixels.size() / 256, 128) if pixels.size() in GRAFFITI_SIZES else null
 
 
 static func film(relative: String) -> String:

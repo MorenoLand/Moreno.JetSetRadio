@@ -54,6 +54,7 @@ python tools/collision.py                       # what the skater is tested agai
 python tools/audio.py
 python tools/sosb.py --export
 python tools/pcdata.py "path/to/PC release"      # logos, rating screens, menu art, menu texts and videos (optional)
+python tools/pictures.py                      # where the pictures of the effects are in the archives, after the other tools
 python tools/demos.py                           # the recorded demonstrations that play on the title
 python tools/fnt.py "path/to/PC release/CUSTOM/FONTS.ARC"   # menu and subtitle fonts (optional)
 python tools/playlists.py --exe "path/to/PC release"  # the music of the screens and stages
@@ -81,7 +82,7 @@ These write into `build/` and `assets/`, which are ignored by git. Then open thi
 Arguments after `--` for testing: `--screen=title|garage|loading|stage`, `--stage=N`, `--character=ID`, `--keys=confirm@1.5,...`
 (presses), `--hold=up@4` (holds an action from then on), `--shot=PATH --wait=SECONDS`, `--spawn=X,Y,Z[,YAW]`, `--debug` (starts with F1 on), `--trace`
 (prints the skater's position every half second). Setting `JETSET_ASSETS` to a folder uses the exported files from there.
-Music, voices and sounds are read from the archives of the game in `build/xbla`, with the PC release also the menu pictures, texts and films; `JETSET_GAME` is the folder of another release,
+Music, voices, sounds, the wall graffiti and the pictures of the effects are read from the archives of the game in `build/xbla`, with the PC release also the menu pictures, texts and films; `JETSET_GAME` is the folder of another release,
 console or PC.
 
 ## Viewer

@@ -31,11 +31,15 @@ static func places(pack: PackedByteArray) -> Array:
 
 ## The picture of a PVRT block, null when its format is not one of the game's.
 static func image(pack: PackedByteArray, from: int, end: int) -> Image:
-	var pixel := pack[from + 8]
-	var kind := pack[from + 9]
-	var width := pack.decode_u16(from + 12)
-	var height := pack.decode_u16(from + 14)
-	var data := pack.slice(from + 16, end)
+	return _image(pack.slice(from + 16, end), pack[from + 8], pack[from + 9], pack.decode_u16(from + 12), pack.decode_u16(from + 14))
+
+
+## The picture of a member without a head: four bits for each colour.
+static func bare(data: PackedByteArray, kind: int, width: int, height: int) -> Image:
+	return _image(data, 2, kind, width, height) if not data.is_empty() else null
+
+
+static func _image(data: PackedByteArray, pixel: int, kind: int, width: int, height: int) -> Image:
 	if pixel > 2 or width * height == 0 or (kind not in BOOKS and data.size() < 2 * width * height):
 		return null
 	var pixels := PackedInt32Array()

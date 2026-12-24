@@ -25,6 +25,19 @@ func _init() -> void:
 		print("ok   " if found == files.size() else "FAIL ", kind, ": ", found, " of ", files.size())
 	var notice := Archives.picture(Archives.NOTICE)
 	_expect("notice", notice != null and notice.get_data() == Image.load_from_file(Assets.path(Archives.NOTICE)).get_data(), true)
+	var listed: Dictionary = Assets.json("pictures")
+	var walls := Array(DirAccess.get_files_at(Assets.path("graffiti"))).map(func(file: String) -> String: return "graffiti/" + file)
+	for group: Array in [["textures", listed.keys()], ["graffiti", walls]]:
+		var began := Time.get_ticks_msec()
+		var other := []
+		for file: String in group[1]:
+			var made := Archives.picture(file)
+			var wanted := Image.load_from_file(Assets.path(file))
+			wanted.convert(Image.FORMAT_RGBA8)
+			if made == null or made.get_size() != wanted.get_size() or made.get_data() != wanted.get_data():
+				other.append(file)
+		print(group[0], " ", group[1].size(), " in ", Time.get_ticks_msec() - began, " ms, other: ", other)
+		_expect(group[0], other.size(), 0)
 	if Archives.of_pc():
 		var pictures := Array(DirAccess.get_files_at(Assets.path("images"))).filter(func(file: String) -> bool: return file != "notice.png")
 		var alike := pictures.filter(func(file: String) -> bool:

@@ -392,3 +392,7 @@ analyzeHeadless build/ghidra jsr -process image.bin -noanalysis -scriptPath tool
 
 Ghidra's stock PowerPC definition does not know the Xbox 360's VMX128 vector instructions, so functions that use them are only
 partly disassembled.
+
+## pictures.py
+Finds the textures the files in `assets/images/*/` were written from and lists archive, member and number in `assets/pictures.json`; the game
+decodes them from there (`scripts/core/pvr.gd`). Run it last, on the release the files were written from.
