@@ -78,6 +78,7 @@ TANKS = (10, 30)
 TANK, TANK_ATTACK, TANK_BOX, TANK_SOLID = 0x912020, 0x911FFC, 0x90BB2C, 0x90BB30
 TANK_PARTS = {"gun": (0x90BB38, (0x90BB40, 0x90BB44, 0x90BB48), (2,)), "smoke": (0x90BB58, (0x90BB5C,), (3, 4)), "puff": (0x90BB60, (0x90BB64,), (5,))}
 FORMS = {6: ((0x90B758, 0x90B760), 0x90B7E4, (0x90B7E8, 0x90B7EC, 0x90B7F0), (1,))}      # the other arms of the big one, and what flashes: tree, motions, pictures
+SHADOWS = {13: 0x90BCBC, 15: 0x90BE0C, 32: 0x90BE0C, 10: 0x90BAD4, 30: 0x90BAD4}      # the bodies that cast a shadow (FUN_005106E0, FUN_005400C0)
 PIECES = {5: (0x90B6DC, 0x90B74C)}              # what is left of one that blows up: tree and motion (FUN_005049B0)
 # the effects all kinds share, a pair of members of their own: tree, motion and pictures (FUN_0050D5A0, FUN_0050C740)
 SHARED, SHARED_LOADED, SHARED_BASE = 45, 0x20FF0000, 0x8CFF0000
@@ -119,6 +120,8 @@ def figure(image, archive, kind):
     pictures = [pictures[n] for n in PICTURES[kind]] if kind in PICTURES else pictures
     builder = glb.Builder()
     order = rig.add_skinned_tree(builder, blob, objects, root, lambda n: pictures[n] if n is not None and 0 <= n < len(pictures) else None, name)
+    if kind in SHADOWS:
+        rig.add_shadow(builder, blob, objects, image.i32(SHADOWS[kind])[0] - LOADED + BASE, [node for _, node in order], name)
     return builder, blob, nodes, {o.addr: node for o, node in order}
 
 

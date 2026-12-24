@@ -83,10 +83,10 @@ def add_skinned_tree(builder, blob, objs, root, texture_for, name, translation=N
 
 
 def add_shadow(builder, blob, objs, root, joints, name):
-    """The body that casts the shadow, a tree of volumes with the bones of the drawn one: <name>_shadow on its joints."""
+    """The body that casts the shadow, a tree of volumes with the bones of the drawn one or the first of them: <name>_shadow on its joints."""
     nodes, prims = ninja.read_tree(blob, objs, root)
     worlds = ninja.world_matrices(nodes)
-    if len(nodes) != len(joints):
+    if len(nodes) > len(joints):
         raise ValueError("%s: %d bones in the shadow, %d in the body" % (name, len(nodes), len(joints)))
     part = {"positions": [], "uvs": [], "colors": [], "indices": [], "joints": [], "normals": None}
     for p in prims:
@@ -99,7 +99,7 @@ def add_shadow(builder, blob, objs, root, joints, name):
         part["uvs"] = [(0.0, 0.0)] * len(part["positions"])
         part["colors"] = [(255, 255, 255, 255)] * len(part["positions"])
         part["material"] = builder.material(None, (1.0, 1.0, 1.0, 1.0), True, False, name="shadow")
-        builder.add_node("%s_shadow" % name, builder.mesh("%s_shade" % name, [part]), None, skin=builder.skin(joints, [ninja.inverse_affine(w) for w in worlds]))
+        builder.add_node("%s_shadow" % name, builder.mesh("%s_shade" % name, [part]), None, skin=builder.skin(joints[:len(nodes)], [ninja.inverse_affine(w) for w in worlds]))
 
 
 def add_motions(builder, nodes, motions, index):

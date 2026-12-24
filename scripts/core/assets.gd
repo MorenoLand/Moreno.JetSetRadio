@@ -39,11 +39,11 @@ static func model(relative: String) -> Node3D:
 		push_warning("could not read " + relative)
 		return null
 	var node := doc.generate_scene(state)
-	_brighten(node)
+	_brighten(node, relative)
 	return node
 
 
-static func _brighten(node: Node) -> void:
+static func _brighten(node: Node, relative: String) -> void:
 	# tools/rig.py calls the materials "add" that are added to what is behind them
 	var mesh: Mesh = node.mesh if node is MeshInstance3D else null
 	for i in mesh.get_surface_count() if mesh else 0:
@@ -52,9 +52,9 @@ static func _brighten(node: Node) -> void:
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	if node is MeshInstance3D and str(node.name).ends_with("_shadow"):
-		Shadows.casts(node)
+		Shadows.casts(node, relative.begins_with("models/enemies/"))
 	for child in node.get_children():
-		_brighten(child)
+		_brighten(child, relative)
 
 
 static func texture(relative: String) -> Texture2D:

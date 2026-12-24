@@ -27,6 +27,12 @@ func _run() -> void:
 		_expect("%s casts a shadow" % one["name"], casts.size(), 1)
 		_expect("which only the light sees", casts.all(func(m: MeshInstance3D) -> bool: return m.layers == Shadows.LAYER), true)
 		body.free()
+	for name: String in ["helicopter", "gunship", "tank"]:
+		var body := Assets.model("models/enemies/%s.glb" % name)
+		var casts := body.find_children("*_shadow", "MeshInstance3D", true, false)
+		_expect("%s casts a shadow" % name, casts.size(), 1)
+		_expect("which only the other light sees", casts.all(func(m: MeshInstance3D) -> bool: return m.layers == Shadows.LAYER_LARGE), true)
+		body.free()
 	for part: Array in [["1", 0], ["2", 2], ["3", 5]]:
 		await _stage(part[0], part[1])
 	print("cast_check: ", "ok" if _failed == 0 else "%d failed" % _failed)
@@ -44,9 +50,18 @@ func _stage(id: String, character: int) -> void:
 		await physics_frame
 	var shadows: Shadows = stage.find_children("*", "Shadows", true, false)[0]
 	_expect("stage %s: the sheet is up" % id, shadows._sheet.visible, true)
-	_expect("and the light has the skater in the middle", (stage._skater.global_position + Vector3.UP * 8.0).distance_to(shadows._light.global_position + shadows.way * Shadows.REACH) < 12.0, true)
+	_expect("and the light has the skater in the middle", (stage._skater.global_position + Vector3.UP * 8.0).distance_to(shadows._lights[0].global_position + shadows.way * Shadows.REACH) < 12.0, true)
+	_expect("nothing large is there", shadows._views[1].render_target_update_mode, SubViewport.UPDATE_DISABLED)
+	var large := Assets.model("models/enemies/%s.glb" % {"1": "helicopter", "2": "tank", "3": "gunship"}[id])
+	stage.add_child(large)
+	large.global_position = stage._skater.global_position - Vector3(stage._camera.global_basis.z.x, 0.0, stage._camera.global_basis.z.z).normalized() * 90.0 + Vector3.UP * (0.0 if id == "2" else 50.0)
+	await process_frame
+	await process_frame
+	_expect("the other light sees something large", shadows._views[1].render_target_update_mode, SubViewport.UPDATE_ALWAYS)
 	if _shots != "":
 		stage.set_physics_process(false)
+		await _picture("%s/cast_%s.png" % [_shots, id])
+		_depths(shadows, large)
 		var with := await _picture("%s/cast_%s.png" % [_shots, id])
 		shadows.set_process(false)
 		shadows._sheet.visible = false
@@ -63,6 +78,25 @@ func _stage(id: String, character: int) -> void:
 		print("stage ", id, ": ", darker, " darker points, ", off, " not by 127/255")
 		_expect("there is a shadow", darker > 1000, true)
 	stage.free()
+
+
+func _depths(shadows: Shadows, large: Node3D) -> void:
+	# what the light has of the large body is as deep as the corners of the body are
+	var body: MeshInstance3D = large.find_children("*_shadow", "MeshInstance3D", true, false)[0]
+	var skeleton: Skeleton3D = body.get_node(body.skeleton)
+	var bone := body.skin.get_bind_bone(0) if body.skin.get_bind_bone(0) >= 0 else skeleton.find_bone(body.skin.get_bind_name(0))
+	var to_light := shadows._lights[1].global_transform.affine_inverse() * skeleton.global_transform * skeleton.get_bone_global_pose(bone) * body.skin.get_bind_pose(0)
+	var first := INF
+	for corner: Vector3 in body.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		first = minf(first, -(to_light * corner).z)
+	var picture := shadows._views[1].get_texture().get_image()
+	var found := INF
+	for y in range(0, Shadows.SIZE, 2):
+		for x in range(0, Shadows.SIZE, 2):
+			var point := picture.get_pixel(x, y)
+			if point.r8 >= 128:
+				found = minf(found, ((point.r8 - 128) << 14 | (point.g8 - 128) << 7 | point.b8 - 128) / 2097151.0 * Shadows.DEPTH)
+	_expect("the light has the depth %.1f as %.1f" % [first, found], absf(first - found) < 1.0, true)
 
 
 func _picture(file: String) -> Image:
