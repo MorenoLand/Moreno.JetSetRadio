@@ -8,6 +8,9 @@ const OVERRIDE := "JETSET_GAME"        # environment variable: the folder of the
 const MADE_OF := 0x7FFFFFFF
 const ENTRY := 0x48
 const NAME := 0x40
+const PICTURES := "CUSTOM/IMAGES.ARC"
+const TEXTS := ["instructions", "credits"]
+const LANGUAGES := ["en", "es", "jp", "it", "fr", "de", "jp2", "jp3"]
 const TALKS := {"voice": "E_SND_SE.AFS", "radio": "E_SND_MUSEN.AFS", "dj": "SND_DJTALK.AFS"}
 
 static var _lists := {}
@@ -28,14 +31,55 @@ static func sound(relative: String) -> PackedByteArray:
 		"music":
 			return member("CUSTOM/MUSIC.ARC", parts[1])
 		"sounds":
-			return member("CUSTOM/SOUNDS.ARC", parts[1])
+			var found := member("CUSTOM/SOUNDS.ARC", "midi_" + parts[1])
+			return found if not found.is_empty() else member("CUSTOM/SOUNDS.ARC", "music_" + parts[1])
 		"voices":
 			var words := parts[1].get_basename().rsplit("_", true, 1)
 			return member(data(TALKS[words[0]]), int(words[1])) if words.size() == 2 and TALKS.has(words[0]) else PackedByteArray()
 	return PackedByteArray()
 
 
-## The bytes of a member, by its name in a container of CUSTOM or by its number in an archive.
+## Whether the folder is the PC release: its pictures, texts and films are the ones the game shows.
+static func of_pc() -> bool:
+	return FileAccess.file_exists(folder().path_join(PICTURES)) and not DirAccess.dir_exists_absolute(folder().path_join("DATA_BE"))
+
+
+static func picture(relative: String) -> Image:
+	var bytes := member(PICTURES, relative.trim_prefix("images/").to_lower()) if of_pc() and relative.begins_with("images/") else PackedByteArray()
+	var image := Image.new()
+	return image if not bytes.is_empty() and image.load_png_from_buffer(bytes) == OK else null
+
+
+static func film(relative: String) -> String:
+	var path := folder().path_join("DATA/VIDEOS").path_join(relative.get_file())
+	return path if of_pc() and FileAccess.file_exists(path) else ""
+
+
+## What tools/pcdata.py writes as strings.json: for each number the text in every language.
+static func strings() -> Dictionary:
+	var data := FileAccess.get_file_as_bytes(folder().path_join("CUSTOM/STRINGS.STR"))
+	var many := data.decode_u16(0)
+	var rows := []
+	for number in data.decode_u16(2):
+		var row := 4 + 20 * number
+		var at := (data[row] << 16 | data[row + 1] << 8 | data[row + 2]) + 1
+		var texts := []
+		for language in many:
+			var size := 2 * data.decode_u16(row + 4 + 2 * language)
+			texts.append(data.slice(at, at + size).get_string_from_utf16())
+			at += size
+		rows.append(texts)
+	return {"languages": LANGUAGES, "strings": rows}
+
+
+static func texts() -> Dictionary:
+	var out := {}
+	for name: String in TEXTS:
+		out[name] = FileAccess.get_file_as_bytes(folder().path_join("CUSTOM/%s.txt" % name)).slice(2).get_string_from_utf16().replace("\r\n", "\n")
+	return out
+
+
+## The bytes of a member, by its name in a container of CUSTOM or by its number in an archive; folders are part of the name, joined by _.
 static func member(file: String, key: Variant) -> PackedByteArray:
 	var path := folder().path_join(file)
 	_lock.lock()
@@ -85,8 +129,7 @@ static func _named(file: FileAccess, high_first: bool) -> Dictionary:
 	words.big_endian = high_first
 	words.data_array = raw
 	for i in count:
-		# the names as tools/audio.py writes them: without the first folder, the others part of the name
-		var name := raw.slice(i * ENTRY, i * ENTRY + NAME).get_string_from_ascii().replace("\\", "/").to_lower()
+		var name := raw.slice(i * ENTRY, i * ENTRY + NAME).get_string_from_ascii().replace("\\", "_").replace("/", "_").to_lower()
 		words.seek(i * ENTRY + NAME)
-		out[name.substr(name.find("/") + 1).replace("/", "_")] = [words.get_u32(), words.get_u32()]
+		out[name] = [words.get_u32(), words.get_u32()]
 	return out

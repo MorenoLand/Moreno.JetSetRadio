@@ -78,7 +78,7 @@ func _begin_step() -> void:
 		return
 	var info: Dictionary = _steps[_step]
 	if info["kind"] == "video":
-		var path := Assets.path(info["file"])
+		var path := Assets.film(info["file"])
 		if not FileAccess.file_exists(path):
 			_next_step()
 			return

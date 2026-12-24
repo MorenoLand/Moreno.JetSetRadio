@@ -23,8 +23,14 @@ static func path(relative: String) -> String:
 static func json(name: String) -> Variant:
 	if not _json.has(name):
 		var file := path(name + ".json")
-		_json[name] = JSON.parse_string(FileAccess.get_file_as_string(file)) if FileAccess.file_exists(file) else {}
+		_json[name] = Archives.strings() if name == "strings" and Archives.of_pc() else Archives.texts() if name == "texts" and Archives.of_pc() else JSON.parse_string(FileAccess.get_file_as_string(file)) if FileAccess.file_exists(file) else {}
 	return _json[name]
+
+
+## Where a film is: in the PC release or among the exported files.
+static func film(relative: String) -> String:
+	var there := Archives.film(relative)
+	return there if there != "" else path(relative)
 
 
 static func screen(name: String) -> Dictionary:
@@ -75,7 +81,9 @@ static func _brighten(node: Node, relative: String) -> void:
 
 static func texture(relative: String) -> Texture2D:
 	if not _textures.has(relative):
-		var image := Image.load_from_file(path(relative))
+		var image := Archives.picture(relative)
+		if image == null:
+			image = Image.load_from_file(path(relative))
 		_textures[relative] = ImageTexture.create_from_image(image) if image else null
 	return _textures[relative]
 

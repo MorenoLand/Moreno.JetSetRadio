@@ -100,7 +100,7 @@ func _open() -> void:
 			Sound.song("audio/sounds/" + str(tune[2]))
 		return
 	Sound.sfx(Sound.CONFIRM)
-	var file := Assets.path(FILM)
+	var file := Assets.film(FILM)
 	if not FileAccess.file_exists(file):
 		return
 	Sound.silence()
