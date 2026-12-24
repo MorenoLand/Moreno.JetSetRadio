@@ -130,6 +130,7 @@ def rules(member, at):
     block = {name: member.ints(at + offset)[0] for name, offset in WORDS.items()}
     block["start"] = member.floats(at + 0x70, 3)
     block["heading"] = member.ints(at + 0x7C, 3)
+    block["begins"] = member.ints(at + 0xD4)[0]          # the block of the stage the skater is in
     block["intro"] = member.ints(at + 0xA0)[0]
     block["ranks"] = member.numbers(member.words(at + 0x2C)[0])
     # the texts of the practice, a list by language; the last one is told at the end

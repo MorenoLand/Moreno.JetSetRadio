@@ -108,7 +108,7 @@ const DEPTH := 2000.0                  # what the light sees
 
 static var _body: ShaderMaterial
 
-var way := Vector3(-1.0, -1.0, -1.0).normalized()       # 0x8FFB8C, the same in every stage
+var light: StageLight
 var seen_by: Camera3D
 var _stands := false                   # there are shadows of buildings
 var _views: Array[SubViewport] = []
@@ -135,25 +135,26 @@ static func casts(mesh: MeshInstance3D, large := false) -> void:
 			paint.stencil_reference = SPARED
 
 
-func setup(camera: Camera3D, stage := "") -> void:
+func setup(camera: Camera3D, from: StageLight, stage := "") -> void:
 	seen_by = camera
+	light = from
 	process_priority = 1000
 	for layer: int in [LAYER, LAYER_LARGE]:
 		var view := SubViewport.new()
 		view.size = Vector2i.ONE * SIZE
 		view.msaa_3d = Viewport.MSAA_DISABLED
-		var light := Camera3D.new()
-		light.projection = Camera3D.PROJECTION_ORTHOGONAL
-		light.near = 0.0
-		light.far = DEPTH
-		light.cull_mask = layer
-		light.environment = Environment.new()
-		light.environment.background_mode = Environment.BG_COLOR
-		light.environment.background_color = Color.BLACK
-		view.add_child(light)
+		var eye := Camera3D.new()
+		eye.projection = Camera3D.PROJECTION_ORTHOGONAL
+		eye.near = 0.0
+		eye.far = DEPTH
+		eye.cull_mask = layer
+		eye.environment = Environment.new()
+		eye.environment.background_mode = Environment.BG_COLOR
+		eye.environment.background_color = Color.BLACK
+		view.add_child(eye)
 		add_child(view)
 		_views.append(view)
-		_lights.append(light)
+		_lights.append(eye)
 	_paint.shader = Shader.new()
 	_paint.shader.code = SHEET.replace("WIDE", str(WIDE)) % [SPARED, SIZE - 1, DEPTH, LENGTH, float(SIZE), float(SIZE - 1), DARK]
 	_paint.render_priority = Material.RENDER_PRIORITY_MIN
@@ -168,7 +169,7 @@ func setup(camera: Camera3D, stage := "") -> void:
 
 
 func _process(_delta: float) -> void:
-	var turned := Basis.looking_at(way, Vector3.UP)
+	var turned := Basis.looking_at(light.way, Vector3.UP)
 	var boxes: Array[AABB] = [AABB(), AABB()]
 	for mesh: MeshInstance3D in get_tree().get_nodes_in_group(GROUP):
 		var at := _middle(mesh)

@@ -162,6 +162,15 @@ tables are in the executable, only the first stage has them.
 python tools/pits.py [--exe DIR] [--out DIR]
 ```
 
+## lights.py
+
+Writes `assets/lights.json`: the colours of the lit and of the other side of the figures and the way of the light, which the shadows
+follow, by stage and block, and the ticks it takes to go over to those of the next block.
+
+```
+python tools/lights.py [--exe DIR] [--out DIR]
+```
+
 ## extract.py
 
 Converts stage geometry into glTF files under `assets/models/` and writes `assets/index.json`, which the viewer reads. Next to

@@ -44,6 +44,7 @@ python tools/crowds.py                        # the people of the missions
 python tools/enemies.py                       # the enemies and what they go by
 python tools/events.py                        # the scenes the missions play inside the stages
 python tools/pits.py                          # where a falling skater is lost
+python tools/lights.py                        # the light of the stages
 python tools/gestures.py "path/to/PC release"   # the spraying gestures (optional)
 python tools/physics.py "path/to/PC release"    # the movement parameters of the skaters
 python tools/collision.py                       # what the skater is tested against in each stage

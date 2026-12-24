@@ -172,9 +172,6 @@ func _ready() -> void:
 	add_child(_camera)
 	_camera.current = true
 	light_scene(env, _camera)
-	var shadows := Shadows.new()
-	add_child(shadows)
-	shadows.setup(_camera, str(data.get("stage_id", "1")))
 
 	_hud = Label.new()
 	_hud.position = Vector2(12, 48)
@@ -1291,13 +1288,20 @@ func _load_people() -> void:
 const BAMS := TAU / 65536.0
 
 
+var _light: StageLight
+
+
 func _load_props() -> void:
 	_props = StageProps.new()
 	add_child(_props)
 	_skater.probe.world = _skater.get_world_3d()
 	_skater.probe.body = _skater.get_rid()
-	_props.setup(str(data.get("stage_id", "1")), _prop_templates,
-			int(Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("block", -1)))
+	var first := int(_mission.rules["begins"] if _mission else Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("block", -1))
+	_props.setup(str(data.get("stage_id", "1")), _prop_templates, first)
+	_light = StageLight.new(str(data.get("stage_id", "1")), first)
+	var shadows := Shadows.new()
+	add_child(shadows)
+	shadows.setup(_camera, _light, str(data.get("stage_id", "1")))
 	_props.ground = _skater.probe.touching
 	_pits = Pits.new(str(data.get("stage_id", "1")))
 	_skater.sank.connect(func(back: Dictionary) -> void: _place(Vector3(back["place"][0], back["place"][1], back["place"][2]), Skater.facing(int(back["turn"]))))
@@ -1311,7 +1315,11 @@ func _load_props() -> void:
 func _update_props() -> void:
 	if _skater.model:
 		var known := _props.hits
+		var block := _props.block
 		_props.tick(_skater.anim.balls(_hull), _skater.global_position, _skater.flat.normalized(), _skater.speed / Skater.TICK)
+		if _props.block != block:
+			_light.enter(_props.block)
+		_light.tick()
 		# FUN_0043F890
 		for n in _at_times:
 			n.visible = _props._in_cell(Assets.json("stages")[str(data.get("stage_id", "1"))]["inside"], _skater.global_position) if n.name == "inside" else n.name == "far_%d" % _props.district()

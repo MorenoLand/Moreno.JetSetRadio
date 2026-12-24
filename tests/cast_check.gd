@@ -33,6 +33,7 @@ func _run() -> void:
 		_expect("%s casts a shadow" % name, casts.size(), 1)
 		_expect("which only the other light sees", casts.all(func(m: MeshInstance3D) -> bool: return m.layers == Shadows.LAYER_LARGE), true)
 		body.free()
+	_lights()
 	for part: Array in [["1", 0], ["2", 2], ["3", 5]]:
 		await _stage(part[0], part[1])
 	print("cast_check: ", "ok" if _failed == 0 else "%d failed" % _failed)
@@ -50,8 +51,9 @@ func _stage(id: String, character: int) -> void:
 		await physics_frame
 	var shadows: Shadows = stage.find_children("*", "Shadows", true, false)[0]
 	_expect("stage %s: the sheet is up" % id, shadows._sheet.visible, true)
+	_expect("the light goes", shadows.light.way, {"1": Vector3(-1, -1, -1), "2": Vector3(-1, -0.45, 1), "3": Vector3(-0.5, -1, 0.5)}[id])
 	_expect("there are shadows of buildings", shadows._stands, id != "3")
-	_expect("and the light has the skater in the middle", (stage._skater.global_position + Vector3.UP * 8.0).distance_to(shadows._lights[0].global_position + shadows.way * Shadows.REACH) < 12.0, true)
+	_expect("and the light has the skater in the middle", (stage._skater.global_position + Vector3.UP * 8.0).distance_to(shadows._lights[0].global_position + shadows.light.way.normalized() * Shadows.REACH) < 12.0, true)
 	_expect("nothing large is there", shadows._views[1].render_target_update_mode, SubViewport.UPDATE_DISABLED)
 	var large := Assets.model("models/enemies/%s.glb" % {"1": "helicopter", "2": "tank", "3": "gunship"}[id])
 	stage.add_child(large)
@@ -79,6 +81,20 @@ func _stage(id: String, character: int) -> void:
 		print("stage ", id, ": ", darker, " darker points, ", off, " not by 127/255")
 		_expect("there is a shadow", darker > 1000, true)
 	stage.free()
+
+
+
+func _lights() -> void:
+	var light := StageLight.new("2", 6)
+	_expect("the light of a block", light.color, Vector3(255, 255, 191))
+	light.enter(4)
+	for i in 5:
+		light.tick()
+	_expect("half way to another", light.shade.snapped(Vector3.ONE * 0.1), Vector3(73.5, 63.5, 79))
+	for i in 9:
+		light.tick()
+	_expect("and there after ten ticks", light.way.snapped(Vector3.ONE * 0.001), Vector3(-1, -1, 1))
+	_expect("the last stage has one of its own", StageLight.new("last", -1).way.snapped(Vector3.ONE * 0.001), Vector3(-0.01, -0.6, 0.04))
 
 
 func _depths(shadows: Shadows, large: Node3D) -> void:
