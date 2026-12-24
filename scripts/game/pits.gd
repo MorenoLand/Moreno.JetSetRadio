@@ -2,6 +2,7 @@ class_name Pits
 extends Node3D
 # The places where a skater in the air is lost, by district (FUN_00445010, FUN_004AE4B0): boxes of six planes. The water splashes for
 # every tick he is in one (FUN_00444C30).
+const OTHERS := {86: 0, 87: 0}          # blocks of the fourth district with the boxes of the first
 const LEVELS := {1: -419.8817138671875}
 const LEVEL := -10.0
 const RATE := 1.2
@@ -39,8 +40,8 @@ func tick() -> void:
 
 
 ## What happens to a skater who is in a pit of the district at a place: {drift, place, turn}, or nothing.
-func at(place: Vector3, district: int) -> Dictionary:
-	var here: Dictionary = _districts.get(str(district), {})
+func at(place: Vector3, district: int, block := -1) -> Dictionary:
+	var here: Dictionary = _districts.get(str(OTHERS.get(block, district)), {})
 	return here if not here.is_empty() and here["boxes"].any(func(box: Array) -> bool: return _inside(box, place)) else {}
 
 

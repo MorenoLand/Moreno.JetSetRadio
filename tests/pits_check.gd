@@ -1,5 +1,5 @@
 extends SceneTree
-# A skater falls into the water of stage 1: it splashes for every tick he is in it, and he is put back. With -- --shots=FOLDER it saves a
+# A skater falls into the water of stage 2: it splashes for every tick he is in it, and he is put back. With -- --shots=FOLDER it saves a
 # picture (needs a window, not --headless).
 var _failed := 0
 var _shots := ""
@@ -23,7 +23,7 @@ func _run() -> void:
 	game.free()
 	root.add_child(Sound.new())
 	var stage: Node = load("res://scripts/game/stage.gd").new()
-	stage.data = {"stage_id": "1", "stage": Assets.model("models/stage1.glb"), "skater": Assets.model(str(Assets.json("skaters")["skaters"][0]["file"])), "character": 0}
+	stage.data = {"stage_id": "2", "stage": Assets.model("models/stage2.glb"), "skater": Assets.model(str(Assets.json("skaters")["skaters"][0]["file"])), "character": 0}
 	root.add_child(stage)
 	while not stage._started:
 		await physics_frame
@@ -62,7 +62,7 @@ func _run() -> void:
 			began = true
 			first = stage._pits.splashes[0]
 			_expect("at the water", [first.global_position.y, first.global_basis.get_scale()], [Pits.LEVELS.get(here, Pits.LEVEL), Vector3.ONE * 2.0])
-			_expect("the bank of the stage ends before its sound", stage._police.voices.speaks(first), false)
+			_expect("and is heard", stage._police.voices.speaks(first), true)
 		lived += int(is_instance_valid(first) and first in stage._pits.splashes)
 		if i == 14 and _shots != "":
 			stage._camera.look_at_from_position(first.global_position + Vector3(60.0, 40.0, 60.0), first.global_position)

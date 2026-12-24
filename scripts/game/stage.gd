@@ -105,6 +105,7 @@ var _rivals_go := false
 var _police := Police.new()
 var _parked := ParkedCars.new()
 var _pits: Pits
+var _sounds: StageSounds
 var _black := ColorRect.new()          # over the picture while a pit has the skater
 var _rivals := {}                  # slot -> the skater there that is not the player's
 var _props: StageProps              # what stands in the streets and answers to the skater
@@ -1190,9 +1191,9 @@ func _drive(values: Array, number: int) -> void:
 	car["touch"].flare()
 	_traffic.append(car)
 	_police.driving.append(car["touch"])
-	_police.voices.brought[Sound.OWN] = true
+	_police.voices.brought[Sound.STAGE_SEQ] = true
 	if kind == TRAIN:
-		_police.voices.say(car["touch"], Sound.OWN << 16 | TRAIN_SOUND)
+		_police.voices.say(car["touch"], Sound.STAGE_SEQ << 16 | TRAIN_SOUND)
 
 
 func _route_at(route: Dictionary, frame: float) -> Transform3D:
@@ -1277,7 +1278,7 @@ func _sounds_of(car: Dictionary, last: float) -> void:
 			car["passes"] = true
 			_group_sound(0x10, TRAIN_PASSES)
 	elif int(car["horn"]) >= 0 and touch.honks(here, voices.speaks(touch)):
-		voices.say(touch, Sound.OWN << 16 | int(car["horn"]))
+		voices.say(touch, Sound.STAGE_SEQ << 16 | int(car["horn"]))
 	touch.flare()
 
 
@@ -1346,6 +1347,7 @@ func _load_props() -> void:
 	_props.ground = _skater.probe.touching
 	_pits = Pits.new(str(data.get("stage_id", "1")), _police.voices)
 	add_child(_pits)
+	_sounds = StageSounds.new(str(data.get("stage_id", "1")), _police.voices)
 	_skater.sank.connect(func(back: Dictionary) -> void: _place(Vector3(back["place"][0], back["place"][1], back["place"][2]), Skater.facing(int(back["turn"]))))
 	_skater.doorways = Doorways.new(str(data.get("stage_id", "1")))
 	_props.sound = _group_sound
@@ -1551,6 +1553,7 @@ func _physics_process(delta: float) -> void:
 		_sign.tick(_skater.global_position, -_camera.global_basis.z)
 		_parked.tick(_skater.global_position, _skater.touched())
 	_crowd.tick(_props.on if _mission else [0], _skater, _camera)
+	_sounds.tick(_camera.global_position)
 	if _arena and _end_view == null:
 		_arena.tick(false)
 	if not _tagger.tag.is_empty():
@@ -1571,7 +1574,7 @@ func _physics_process(delta: float) -> void:
 	if _practice:
 		_practice.tick(_skater.move, _skater.speed / Skater.TICK, _skater.pad.spray_pressed(), _tricks.count)
 	_practice_view.tick()
-	var pit := _pits.at(_skater.global_position, _props.district())
+	var pit := _pits.at(_skater.global_position, _props.district(), _props.block)
 	_pits.tick()
 	if not pit.is_empty():
 		_pits.splash(_skater.global_position, _props.district())

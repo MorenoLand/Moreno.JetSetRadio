@@ -40,8 +40,8 @@ enum {STANDS, WAITING, LEAVES, COMES, BURNS, STOPS}
 const TAUNTS := [[0.7, 0x170001, 0x170000], [0.3, 0x170001, 0x170000], [0.5, 0x170001, 0x170003], [0.7, 0x170003, 0x170005], [0.3, 0x170003, 0x170005]]
 const TAUNT_FROM := 210
 const TAUNT_LESS := 21
-const HUM := Sound.OWN << 16 | 0xD
-const CRASH := Sound.OWN << 16 | 0xE
+const HUM := Sound.STAGE_SEQ << 16 | 0xD
+const CRASH := Sound.STAGE_SEQ << 16 | 0xE
 const HUMS := {1: Vector3(-450, 0, 0), 3: Vector3(450, 0, 0)}
 const DANCES := 2                      # the motion of the figure the others lead back to
 const STUMBLES := 3
@@ -149,7 +149,7 @@ func setup(skater: Skater, police: Police, spots: Spots) -> void:
 	_skater = skater
 	_police = police
 	_spots = spots
-	for kind in [0x17, 0x18, Sound.OWN]:
+	for kind in [0x17, 0x18, Sound.STAGE_SEQ]:
 		_police.voices.brought[kind] = true
 	for name: String in _made["models"]:
 		if not name.begins_with("chaser"):

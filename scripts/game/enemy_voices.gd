@@ -6,7 +6,8 @@ extends Node
 const SHARED := -0x10000               # the sounds all kinds share are this and their number
 const MOST := 100                      # the numbers of the tasks of sounds go from 0x233 to 0x296
 const HISS := Sound.COMMON << 16         # of the spray cans of those who paint
-const CARRIES := {HISS: 400.0, 0x90005: 500.0, 0x160004: 400.0, 0x160005: 500.0, 0x180002: INF}     # how far those are heard that are not heard up to 1000 (0x81AF48 ..)
+const CARRIES := {HISS: 400.0, 0x90005: 500.0, 0x160004: 400.0, 0x160005: 500.0, 0x180002: INF,
+	Sound.STAGE_SEQ << 16 | 14: INF, Sound.STAGE_SEQ << 16 | 15: INF, Sound.STAGE_SEQ << 16 | 16: INF}     # how far those are heard that are not heard up to 1000 (0x81AF48 ..)
 const CLOSE := 200.0                   # the steps of everybody closer than this are counted together
 const FAR := 100000.0
 const HALF := 0x8000
@@ -210,7 +211,7 @@ func _place(call: Dictionary, at: Vector3) -> bool:
 		return call["goes"]
 	if call["begun"] and not player.playing and not call["goes"]:
 		return false
-	player.volume_db = linear_to_db(Sound.loudness(far, carries) if carries < INF else 1.0)
+	player.volume_db = Sound.stream_level(far, carries) if call["id"] >> 16 == Sound.STREAM else linear_to_db(Sound.loudness(far, carries) if carries < INF else 1.0)
 	(player.get_meta("panner") as AudioEffectPanner).pan = side(at, camera) if carries < INF else 0.0
 	if not player.playing:
 		player.play()

@@ -157,7 +157,7 @@ python tools/events.py [--game DIR] [--exe DIR] [--out DIR]
 ## pits.py
 
 Writes `assets/pits.json`: the boxes in which a falling skater is lost, by stage and district, and the place where it comes back. The
-tables are in the executable, only the first stage has them.
+tables are in the executable, only the second stage has them.
 
 ```
 python tools/pits.py [--exe DIR] [--out DIR]

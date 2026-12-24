@@ -12,7 +12,12 @@ const SHARED_GO_ON := [0, 1, 2, 3, 4, 5, 6, 12, 13, 14, 15, 18]     # those of t
 const OWN := 33                        # and the second bank of the skater who plays
 const STAGE := 34                      # the bank of the stage, which has the voices of its people,
 const STAGE_SEQ := 35                  # and the sounds of its sequences
-const SEQUENCES := {"1": "sounds/s_shibuya_seq_s_shi%03d.ogg", "2": "sounds/s_kogane_seq_s_kog%03d.ogg", "3": "sounds/s_benten_seq_s_ben%03d.ogg"}
+const STREAM := 36                     # and the long ones that are streamed (kind 0x12)
+# all stages share one list of sequences (FUN_00547FC0): the names by their numbers, those that go on, and the one the second stage does without
+const SEQUENCES := ["shibuya_seq_s_shi", "shibuya_seq_s_shi", "shibuya_seq_s_shi", "shibuya_seq_s_shi", "shibuya_seq_s_shi", "shibuya_seq_s_shi", "kogane_seq_s_kog", "shibuya_seq_s_shi",
+	"shibuya_seq_s_shi", "shibuya_seq_s_shi", "kogane_seq_s_kog", "kogane_seq_s_kog", "benten_seq_s_ben", "last_seq_s_las", "last_seq_s_las", "last_seq_s_las", "last_seq_s_las"]
+const SEQUENCES_GO_ON := [3, 6, 12, 13]
+const NOT_IN_SECOND := 1
 const COMMON := 32                     # asked for as a kind of enemy: the bank every stage has
 # how far a sound is heard, the parts of that at which it is quiet and still loud, and the levels between (0x81A798, FUN_00596C80)
 const HEARD := 1000.0
@@ -20,6 +25,7 @@ const QUIET_FROM := 0.5
 const LOUD_TO := 0.05
 const FULL := 127.0
 const LOW := -60.0
+const STREAM_QUIET := 28.0             # what a streamed one loses at the most, in decibels
 const QUIET := 0.125
 
 # the effects of the system bank by the numbers the menus start them with (FUN_00418200, first argument 1)
@@ -205,7 +211,10 @@ static func foe(id: int, gain := 1.0) -> AudioStreamPlayer:
 
 static func _foe_file(id: int) -> String:
 	if id >> 16 == STAGE_SEQ:
-		return SEQUENCES[stage] % (id & 0xFFFF) if SEQUENCES.has(stage) else ""
+		var number := id & 0xFFFF
+		return "" if number >= SEQUENCES.size() or stage == "2" and number == NOT_IN_SECOND else "sounds/s_%s%03d.ogg" % [SEQUENCES[number], number]
+	if id >> 16 == STREAM:
+		return "voices/voice_%d.ogg" % (id & 0xFFFF)
 	return SHARED % (id & 0xFFFF) if id < 0 else of_bank(_foe_bank(id >> 16), id & 0xFFFF)
 
 
@@ -216,6 +225,8 @@ static func _foe_bank(kind: int) -> int:
 
 ## Whether a sound of the enemies goes on until it is ended.
 static func goes_on(id: int) -> bool:
+	if id >> 16 == STAGE_SEQ:
+		return (id & 0xFFFF) in SEQUENCES_GO_ON
 	return (id & 0xFFFF) in SHARED_GO_ON if id < 0 else _banked_as(_foe_bank(id >> 16), id & 0xFFFF).get("looping", false)
 
 
@@ -255,6 +266,11 @@ static func loudness(far: float, carries := HEARD) -> float:
 		return QUIET
 	var level := FULL if far <= carries * LOUD_TO else (FULL - LOW) * (carries * (1.0 - QUIET_FROM) - far) / (carries * (1.0 - QUIET_FROM - LOUD_TO)) + LOW
 	return (level + 127.0) / 255.0
+
+
+## The same for a streamed one, in decibels.
+static func stream_level(far: float, carries := HEARD) -> float:
+	return clampf((carries * (1.0 - QUIET_FROM) - far) / (carries * (1.0 - QUIET_FROM - LOUD_TO)) - 1.0, -1.0, 0.0) * STREAM_QUIET
 
 
 static func call_voice(index: int) -> void:
