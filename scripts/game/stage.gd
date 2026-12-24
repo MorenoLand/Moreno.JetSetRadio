@@ -130,7 +130,7 @@ var _close_up := 0.0
 var _start := Vector3.ZERO
 var _started := false
 var _trace_ticks := OS.get_cmdline_user_args().has("--trace-ticks")
-var _background := false          # played behind the title screen: no sound, no HUD, no input, the demonstration repeats
+var _background := false          # played behind the title screen: no sound, no HUD, no input
 
 
 func _sfx(name: String) -> void:
@@ -1044,16 +1044,12 @@ func _demo_step() -> void:
 	_skater.pad.step()
 	if not (_skater.pad as Recording).over:
 		return
-	if _background:
-		_load_demo()
-		_spawn()
-	else:
-		_leave_demo()
+	_leave_demo()
 
 
 func _leave_demo() -> void:
 	_demo = {}
-	_skater.pad = Pad.new()
+	_skater.pad = Recording.new([[0, 0, 0, 0]]) if _background else Pad.new()
 	if _mission:
 		_go_on(_mission.next_rules, _mission.next_places, _tune_due)
 	else:

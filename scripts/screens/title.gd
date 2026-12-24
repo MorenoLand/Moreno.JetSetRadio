@@ -24,10 +24,12 @@ var _menu: MainMenu
 var _background: SubViewport      # the demonstration of the game that plays behind the logo
 var _logo_view: SubViewport
 var _loader: Thread
+static var _turn := -1
 var _blink := 0.0
 var _mix := 0.0               # 0 = logo as in the intro, 1 = logo as in the menu
 
 
+const DEMOS := [0, 1, 2, 4]            # the areas whose demonstrations take turns (FUN_004BE810)
 const LOADING_TUNE := 0xB0
 const MENU_TUNE := 3
 
@@ -68,16 +70,29 @@ func _make_views() -> void:
 	front.add_child(_logo_view)
 	layer.add_child(front)
 	layer.move_child(front, 1)
+	_next_demo()
+
+
+func _next_demo() -> void:
+	_turn = (_turn + 1) % DEMOS.size()
 	_loader = Thread.new()
-	_loader.start(_load_demo_stage)
+	_loader.start(_load_demo_stage.bind(DEMOS[_turn]))
 	CornerLoading.active = true
 
 
-func _load_demo_stage() -> Dictionary:
-	var out := {"stage": Assets.model("models/stage1.glb"), "background": true, "stage_id": "1", "character": 0,
-			"demo": 0}
-	if FileAccess.file_exists(MadeModels.path("models/stage1_zones.glb")):
-		out["zones"] = Assets.model("models/stage1_zones.glb")
+func _demo_over() -> void:
+	# FUN_004F69E0: the title begins anew with the next one; behind the menu they only change
+	if _phase == Phase.MENU:
+		_next_demo()
+	else:
+		finished.emit("title", {})
+
+
+func _load_demo_stage(area: int) -> Dictionary:
+	var number: String = Progress.STAGES[area]
+	var out := {"stage": Assets.model("models/stage%s.glb" % number), "background": true, "stage_id": number, "character": 0, "demo": area}
+	if FileAccess.file_exists(MadeModels.path("models/stage%s_zones.glb" % number)):
+		out["zones"] = Assets.model("models/stage%s_zones.glb" % number)
 	for s in Assets.json("skaters").get("skaters", []):
 		if int(s["id"]) == 0:
 			out["skater"] = Assets.model(str(s["file"]))
@@ -159,6 +174,9 @@ func _process(delta: float) -> void:
 		if built.get("stage") != null:
 			var stage: Screen = load("res://scripts/game/stage.gd").new()
 			stage.data = built
+			stage.finished.connect(func(_next: String, _given: Dictionary) -> void: _demo_over(), CONNECT_ONE_SHOT)
+			for before in _background.get_children():
+				before.queue_free()
 			_background.add_child(stage)
 	match _phase:
 		Phase.INTRO:

@@ -18,10 +18,9 @@ from the PC folder, and `scripts/screens/intro.gd` shows them before the title. 
 
 ## Demonstration
 
-After 20 seconds on "press start" the title plays one of the game's recorded demonstrations (`PLAYDEMO.AFS`,
-written by `tools/demos.py`): a stage with the skater driven by recorded input instead of the pad (stick angle and strength,
-jump and boost as button bits). Any button returns to the title. Only the first demonstration is known to be stage 1; the
-other four start in places of other stages and are not used.
+Behind the logo the title plays the game's recorded demonstrations (`PLAYDEMO.AFS`, written by `tools/demos.py`) in turn, those of the
+stages 1, 2, 3 and 5: a stage with the skater driven by recorded input instead of the pad (stick angle and strength,
+jump and boost as button bits). At its end the title begins anew with the next one; behind the open menu only the demonstration changes.
 
 ## Title
 
