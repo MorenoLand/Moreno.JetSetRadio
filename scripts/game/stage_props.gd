@@ -441,8 +441,8 @@ func _fade(p: Dictionary) -> void:
 
 func _clear(parts: Array, alpha: float) -> void:
 	for part in parts:
-		if part is GeometryInstance3D:
-			part.transparency = 1.0 - alpha
+		if part is MeshInstance3D:
+			Fade.one(part, 1.0 - alpha)
 
 
 func _turn(p: Dictionary, hit: Dictionary, way: Vector3, speed: float) -> void:

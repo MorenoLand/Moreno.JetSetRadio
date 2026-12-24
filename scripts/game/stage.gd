@@ -1299,6 +1299,7 @@ func _load_props() -> void:
 	var first := int(_mission.rules["begins"] if _mission else Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("block", -1))
 	_props.setup(str(data.get("stage_id", "1")), _prop_templates, first)
 	_light = StageLight.new(str(data.get("stage_id", "1")), first)
+	_crowd.light = _light
 	var shadows := Shadows.new()
 	add_child(shadows)
 	shadows.setup(_camera, _light, str(data.get("stage_id", "1")))

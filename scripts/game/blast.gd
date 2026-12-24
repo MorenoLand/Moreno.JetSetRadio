@@ -41,8 +41,7 @@ func tick() -> void:
 		_clear[1] += RING_FADE if _frame > RING_FULL else 0.0
 	for i in 2:
 		if _clear[i] > 0.0:
-			for mesh: GeometryInstance3D in _models[i].find_children("*", "GeometryInstance3D", true, false):
-				mesh.transparency = clampf(_clear[i], 0.0, 1.0)
+			Fade.all(_models[i], _clear[i])
 
 
 func heard() -> bool:

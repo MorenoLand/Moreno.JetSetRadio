@@ -27,6 +27,7 @@ func _run() -> void:
 		_blocks(part[1])
 		if part[1] in ["1", "2"]:
 			_leaps()
+			_distances()
 		_voices(part[1])
 		_stage.free()
 	await _two()
@@ -42,6 +43,25 @@ func _load(member: int, stage: String) -> void:
 	while not _stage._started:
 		await physics_frame
 	_stage.set_physics_process(false)
+
+
+func _distances() -> void:
+	# solid with a flat shape under it from 20 ahead of the eye on, clearer and without it when nearer, not there behind the eye
+	var crowd: Crowd = _stage._crowd
+	for there: Array in crowd._live.values():
+		for person: Crowd.Person in there:
+			for part: Array in [[50.0, 0.0], [20.1, 0.0], [15.0, 0.5], [7.2, 0.8], [0.0, 1.0], [-5.0, 1.0]]:
+				person.ahead = part[0]
+				person.hidden = false
+				crowd._draw(person, Crowd.SOLID)
+				_expect("%.0f ahead" % part[0], snappedf(person.clear, 0.001), part[1])
+				var paint: BaseMaterial3D = person.meshes[0].get_active_material(0)
+				_expect("alpha at %.0f" % part[0], snappedf(paint.albedo_color.a, 0.001), snappedf(1.0 - part[1], 0.001))
+				_expect("shape at %.0f" % part[0], person.board != null and person.board.visible, not person.kind in Crowd.BIRDS and part[0] > 20.0)
+			person.ahead = 50.0
+			crowd._draw(person, Crowd.SOLID)
+			_expect("its own material again", person.meshes[0].get_surface_override_material(0), null)
+		return
 
 
 class Recorder:

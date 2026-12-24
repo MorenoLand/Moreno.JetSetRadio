@@ -203,6 +203,7 @@ func _draw_puffs() -> void:
 		if _puffs[i].mesh != form["mesh"]:
 			_puffs[i].mesh = form["mesh"]
 			_puffs[i].material_override = form["material"].duplicate()
+			_puffs[i].material_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_puffs[i].global_transform = Transform3D(facing.scaled(Vector3.ONE * big), _at[i])
 		(_puffs[i].material_override as BaseMaterial3D).albedo_texture = _pictures[_tip if ends else posmod(_picture - i, PICTURES)]
-		_puffs[i].transparency = 0.0 if ends else 1.0 - _size[i]
+		(_puffs[i].material_override as BaseMaterial3D).albedo_color.a = 1.0 if ends else _size[i]

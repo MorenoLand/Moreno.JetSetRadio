@@ -362,8 +362,7 @@ func _part(node: Node3D, made: Dictionary) -> Dictionary:
 
 static func _show_part(part: Dictionary, frame: int, clear: float) -> void:
 	part["figure"].show(part["figure"].pose(0, mini(frame, part["frames"] - 1)))
-	for mesh: GeometryInstance3D in part["node"].find_children("*", "GeometryInstance3D", true, false):
-		mesh.transparency = clampf(clear, 0.0, 1.0)
+	Fade.all(part["node"], clear)
 
 
 func _add(node: Node3D, at: Vector3, tick_of: Callable, more := {}) -> Dictionary:

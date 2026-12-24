@@ -34,10 +34,15 @@ const COOS := 44                       # a bird that stands and is heard now and
 const COO := -4
 const COOS_EVERY := 600
 const HEARD_TO := 100.0                # ahead of the eye
+const SOLID := 20.0                    # ahead of the eye: clearer when nearer, and with a flat shape for a shadow when farther
+const LENS := 75.0                     # degrees; narrower ones bring these limits farther out
+const BOARD := "models/enemies/board.glb"
+const BOARD_CLEAR := 0.5
 const POSED := 120.0                   # farther away the pose is set every fourth tick only: it cannot be seen
 enum {PLACED, STARTS, WALKS, STANDS, STILL, STARTLED, LEAPS_ASIDE, FALLS_OVER, LIES_THERE}
 
 var probe: WorldProbe
+var light: StageLight
 var pair: Array = []                   # the two who both have to be shoved in one mission
 var _shoved: Array[int] = []
 var counts := false                    # not in the demonstrations
@@ -45,6 +50,7 @@ var voices: EnemyVoices: set = _speak
 var _cries: Array                      # what each kind says when it is startled,
 var _talks: Array                      # and somebody who stands with a motion: [what, every so many ticks]
 var _templates: Dictionary
+var _board: Mesh
 var _lists: Array
 var _walks: Array
 var _speeds: Array
@@ -58,6 +64,9 @@ var _clock := 0
 class Person:
 	var node: Node3D
 	var figure: Skeleton3D
+	var meshes: Array = []
+	var board: MeshInstance3D          # not for the birds
+	var clear := 0.0
 	var bones: Array = []              # in the order the motion keys them: the root first, then its parts
 	var kind := 0
 	var walk := 0
@@ -85,6 +94,11 @@ class Person:
 func setup(templates: Dictionary, lists: Array) -> void:
 	_templates = templates
 	_lists = lists
+	if _board == null:
+		var model := Assets.model(BOARD)
+		if model:
+			_board = model.find_children("*", "MeshInstance3D", true, false)[0].mesh
+			model.free()
 	var file: Dictionary = Assets.json("people")
 	_walks = file.get("motions", [])
 	_speeds = file.get("speeds", [])
@@ -123,6 +137,7 @@ func count() -> int:
 
 func tick(on: Array, player: Skater, camera: Camera3D) -> void:
 	_clock += 1
+	var solid := SOLID * LENS / rad_to_deg(2.0 * atan(tan(deg_to_rad(camera.fov) * 0.5) * 4.0 / 3.0))
 	for block in _live.keys():
 		if not on.has(block):
 			_leave(block)
@@ -136,6 +151,7 @@ func tick(on: Array, player: Skater, camera: Camera3D) -> void:
 			person.node.transform = Transform3D(Basis(Vector3.UP, Skater.bams_rad(person.shown)), person.at)
 			person.ahead = (person.at + Vector3.UP * MIDDLE - camera.global_position).dot(-camera.global_basis.z)
 			person.hidden = person.ahead < -BEHIND
+			_draw(person, solid)
 			if not person.hidden and (_clock % 4 == 0 or person.at.distance_squared_to(player.global_position) < POSED * POSED):
 				_pose(person)
 
@@ -152,12 +168,33 @@ func _make(record: Array) -> Person:
 	add_child(person.node)
 	person.bones = range(person.figure.get_bone_count()).map(func(i: int) -> int: return person.figure.find_bone("people_%d_%d" % [int(record[0]), i]))
 	person.kind = int(record[0])
+	person.meshes = person.figure.find_children("*", "MeshInstance3D", true, false)
+	if not person.kind in BIRDS and _board:
+		person.board = MeshInstance3D.new()
+		person.board.mesh = _board
+		person.node.add_child(person.board)
+		Fade.one(person.board, BOARD_CLEAR)
 	person.walk = int(record[1])
 	person.falls = int(record[2]) != 0
 	person.angles = record.slice(3, 6)
 	person.way = record[6].map(func(p: Array) -> Vector3: return Vector3(p[0], p[1], p[2]))
 	_place(person)
 	return person
+
+
+func _draw(person: Person, solid: float) -> void:
+	# FUN_00534420, and FUN_005346D0 for the birds
+	person.node.visible = not person.hidden
+	if person.board:
+		person.board.visible = person.ahead > solid
+		if light:
+			person.board.rotation.y = atan2(light.way.x, light.way.z) - person.node.rotation.y
+	var clear := 0.0 if person.ahead > solid else minf(sqrt(1.0 - person.ahead / solid), 1.0)
+	if clear != person.clear:
+		person.clear = clear
+		for mesh: MeshInstance3D in person.meshes:
+			mesh.visible = clear < 1.0
+			Fade.one(mesh, clear)
 
 
 func _place(person: Person) -> void:

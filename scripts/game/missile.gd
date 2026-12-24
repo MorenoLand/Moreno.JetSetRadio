@@ -170,7 +170,7 @@ func _show(camera: Camera3D) -> void:
 	_part("flash", _from, _frame < float(_parts["flash"]["frames"]), _frame)
 	_part("puff", _from, _frame < float(_parts["puff"]["frames"]), _frame)
 	if _frame >= PUFF_FADES and _parts["puff"]["node"].visible:
-		Helicopter._thin(_parts["puff"]["node"], clampf((_frame - PUFF_FADES + 1.0) / 13.0, 0.0, 1.0))
+		Fade.all(_parts["puff"]["node"], clampf((_frame - PUFF_FADES + 1.0) / 13.0, 0.0, 1.0))
 	_frame += 1.0 if state >= BURSTS else 0.0
 	# FUN_00515760
 	var faces := -camera.global_basis.z

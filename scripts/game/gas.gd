@@ -71,8 +71,7 @@ func tick() -> void:
 			if _frame < part["frames"]:
 				part["figure"].show(part["figure"].pose(0, _frame))
 		if _frame > LASTS:
-			for mesh: GeometryInstance3D in _parts[1]["model"].find_children("*", "GeometryInstance3D", true, false):
-				mesh.transparency = clampf((_frame - LASTS) / LASTS, 0.0, 1.0)
+			Fade.all(_parts[1]["model"], (_frame - LASTS) / LASTS)
 		_frame += 1.0
 		if _frame >= _parts[1]["frames"]:
 			state = GONE

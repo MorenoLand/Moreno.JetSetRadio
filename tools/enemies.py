@@ -84,7 +84,7 @@ PIECES = {5: (0x90B6DC, 0x90B74C)}              # what is left of one that blows
 SHARED, SHARED_LOADED, SHARED_BASE = 45, 0x20FF0000, 0x8CFF0000
 EFFECTS = {"blast": (0x90C064, 0x90C068, (0,)), "blast_ring": (0x90C070, 0x90C074, (10,)), "burst": (0x90C07C, 0x90C080, (0,)), "burst_ring": (0x90C088, 0x90C08C, (10,)), "spark0": (0x90C094, None, (1,)), "spark1": (0x90C098, None, (1,)),
            "startled": (0x90C050, 0x90C054, ()), "muzzle": (0x90C048, 0x90C04C, (9,)), "flash_heavy": (0x90C038, 0x90C03C, (9,)),
-           "flash": (0x90C030, 0x90C034, (9,)), "flash_long": (0x90C030, 0x90C03C, (9,)), "flash_shell": (0x90C040, 0x90C044, (9,))}
+           "flash": (0x90C030, 0x90C034, (9,)), "flash_long": (0x90C030, 0x90C03C, (9,)), "board": (0x90C05C, None, (11,)), "flash_shell": (0x90C040, 0x90C044, (9,))}
 # what a sprayer blows: four puffs, the end of it when something is in the way and when not, each for either side, and the pictures they go
 # through; how big a puff starts and by how much it grows, and where it looks when it blows for itself: place and ticks (FUN_0050F540)
 PUFFS = [0x90B9E8 + 4 * n for n in range(8)]

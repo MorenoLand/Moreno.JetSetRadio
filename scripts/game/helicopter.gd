@@ -787,7 +787,7 @@ func _break_up() -> void:
 		node.visible = when < float(piece["frames"]) and (_does == BURNS and n < 2 or _does == LIES and pair >= 0 and _frame >= [0.0, 17.0, 22.0][pair])
 		if node.visible:
 			piece["figure"].show(piece["figure"].pose(0, when))
-			_thin(node, _clear[0] if n < 2 else _clear[n - 2])
+			Fade.all(node, _clear[0] if n < 2 else _clear[n - 2])
 
 
 func _hulls() -> void:
@@ -817,13 +817,8 @@ func _fade() -> void:
 	var shown := clampf((far - from) / (far - near), 0.0, 1.0)
 	if shown != _shown:
 		_shown = shown
-		_thin(_body_node, 1.0 - shown)
-		_thin(_wreck, 1.0 - shown)
-
-
-static func _thin(node: Node3D, by: float) -> void:
-	for mesh: GeometryInstance3D in node.find_children("*", "GeometryInstance3D", true, false):
-		mesh.transparency = by
+		Fade.all(_body_node, 1.0 - shown)
+		Fade.all(_wreck, 1.0 - shown)
 
 
 ## Whether it goes along the ground and throws whoever it touches.

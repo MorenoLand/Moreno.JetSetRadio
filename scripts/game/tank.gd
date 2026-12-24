@@ -619,7 +619,7 @@ func _show_smoke() -> void:
 		smoke["figure"].show(smoke["figure"].pose(0, smoke["frame"]))
 		if smoke == _smokes[1] and smoke["frame"] >= SMOKE_FADES:
 			_fade = minf(_fade + FADES, 1.0)
-		Helicopter._thin(smoke["node"], _fade if smoke == _smokes[1] else 0.0)
+		Fade.all(smoke["node"], _fade if smoke == _smokes[1] else 0.0)
 		smoke["frame"] += 1.0
 		if smoke["frame"] > smoke["last"]:
 			smoke["frame"] = -1.0
