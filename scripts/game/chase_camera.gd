@@ -7,6 +7,9 @@ const HEIGHT := 18.0                   # the eye is this far above the ground th
 const LOOK := 14.0                     # and the point looked at this far above it (DAT_0061D0CC)
 const CHEST := 10.0                    # the point it keeps in view from, up the figure as it is drawn (FUN_004D6010, DAT_00619524, +0x854 of the player)
 const CLEAR := 4.0                     # the distance it stands off a wall that is in the way (DAT_006194F0)
+const RISE := 2.0                      # on a slope with a drop ahead it goes up this much a tick (DAT_00618D9C)
+const RISEN := 30.0                    # and at most this far (DAT_00618DF8)
+const SLOPES := [5, 13, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45]   # DAT_00900390
 const SMOOTH := 0.3                    # the picture moves this much of the way to the wanted view a tick (DAT_006196D4)
 
 var yaw := 0.0
@@ -15,7 +18,8 @@ var look := Vector3.ZERO               # +0xA0: the point it wants to look at
 var eye_shown := Vector3.ZERO          # +0x7C: where they are on the screen
 var look_shown := Vector3.ZERO         # +0x94
 var radius := 0.0                      # +0xBC: how far the eye was from the point looked at when the last tick ended
-var lift := 0.0                        # +0xD0
+var lift := 0.0                        # +0xD0: how far it is up for the view down a slope
+var _rising := false                   # +0x23C: nothing was in the way of the view down ahead of the skater when the last tick ended
 var roll := 0                          # +0xC8: turned about the way it looks, 1/65536 of a turn
 var _skater: Skater
 var _sight: Callable                   # what is in the way from one point to another: {position, normal} or {}
@@ -36,6 +40,8 @@ func snap() -> void:
 	eye_shown = eye
 	look_shown = look
 	radius = NEAR
+	lift = 0.0
+	_rising = false
 	yaw = _skater.heading
 
 
@@ -117,6 +123,9 @@ func tick(swing := 0.0) -> void:
 	look_shown += _skater.moved_on
 	if swing != 0.0:
 		turn(swing)
+	if p.y == _skater.ground_y:
+		var up := _rising and _skater.mode != Skater.MODE_GRIND and SLOPES.has(_skater._surface)
+		lift = minf(lift + RISE, RISEN) if up else maxf(lift - RISE, 0.0)
 	look_shown += (look - look_shown) * SMOOTH
 	eye_shown += (eye - eye_shown) * SMOOTH
 	var chest := p + _skater.basis.y * CHEST
@@ -144,4 +153,7 @@ func tick(swing := 0.0) -> void:
 	else:
 		roll_to = _orbit(mode)
 	radius = Vector2(eye.x - look.x, eye.z - look.z).length()
+	# FUN_004CF990
+	var ahead := Vector3(chest.x - eye.x, 0.0, chest.z - eye.z).normalized() * 30.0
+	_rising = _sight.call(chest, p + ahead + Vector3.DOWN * 5.0).is_empty()
 	roll = Skater.rotate_bams(roll, roll_to, 0xB6)
