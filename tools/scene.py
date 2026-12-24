@@ -9,7 +9,7 @@ draws the scene knows. This module reads the entry kinds:
     camera path     {u32 data, u32 frames, u16 0x01C1, u16 interpolation}
     sprite          a header {u32 pointer to element, u32 count 1, ... 1.0 x 6 ...} that points to an element of
 
-                    u32  texture << 16 | attributes
+                    u16  texture, u16 attributes
                     f32  x, y, width, height       in a 640 x 480 screen
                     f32  0 (unused)
                     f32  pivot x, pivot y          0.5 = centred
@@ -71,14 +71,14 @@ class Scene:
         ones = source.unpack_from("6f", self.data, header - self.base + 0x18)
         if not all(abs(v - 1.0) < 1e-6 for v in ones):
             return None
-        flags = source.unpack_from("I", self.data, element - self.base)[0]
+        texture, attributes = source.unpack_from("2H", self.data, element - self.base)
         x, y, w, h = source.unpack_from("4f", self.data, element - self.base + 4)
         pivot = source.unpack_from("2f", self.data, element - self.base + 0x18)
         colors = source.unpack_from("4I", self.data, element - self.base + 0x20)
         uv = source.unpack_from("4f", self.data, element - self.base + 0x30)
         if not all(-1.0 <= v <= 2.0 for v in uv):
             return None
-        return {"header": header, "element": element, "texture": flags >> 16, "attributes": flags & 0xFFFF,
+        return {"header": header, "element": element, "texture": texture, "attributes": attributes,
                 "x": x, "y": y, "w": w, "h": h, "pivot": list(pivot), "colors": list(colors), "uv": list(uv)}
 
     def sprites(self):

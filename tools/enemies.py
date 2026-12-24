@@ -568,7 +568,7 @@ def shadow_body(image, archive, member, tree):
     where = {tuple(corner): n for n, corner in enumerate(corners)}
     faces = [where[tuple(round(v, 4) for v in body.positions[i])] for i in body.indices]
     raw = blob.u32(blob.u32(ninja.tree_nodes(objects, root)[body.owners[0]][0].addr + 4))
-    tip = next(p for p in (blob.f32s(raw + 8 + 12 * n, 3) for n in range(blob.u16(raw + 4))) if p[0] == 0.0)
+    tip = next(p for p in (blob.f32s(raw + 8 + 12 * n, 3) for n in range(blob.u32(raw + 4) >> 16)) if p[0] == 0.0)
     return {"bone": body.owners[0], "corners": corners, "faces": faces, "tip": where[tuple(round(v, 4) for v in tip)]}
 
 
