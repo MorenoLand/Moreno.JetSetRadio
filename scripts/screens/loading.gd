@@ -6,6 +6,7 @@ extends Screen
 const SHORTEST := 2.5
 const BUBBLE_TIME := 1.6
 
+var _figure := 0                        # who is seen in the stage: a part of a mission may show somebody else
 var _thread: Thread
 var _elapsed := 0.0
 var _result: Dictionary = {}
@@ -54,13 +55,16 @@ func _ready() -> void:
 	add_child(camera)
 	camera.current = true
 
+	var shown := Mission.shown(Mission.asked(data))
+	_figure = int(shown.get("scene", data.get("character", 0)))
 	_thread = Thread.new()
-	_thread.start(_load.bind(str(data.get("stage", "1")), int(data.get("character", 0))))
+	_thread.start(_load.bind(str(data.get("stage", "1")), _figure))
 
 
 func _load(stage: String, character: int) -> Dictionary:
 	var out := {}
-	out["stage"] = Assets.model("models/stage%s.glb" % stage)
+	# the last stage has no model of its own: it is put together by arena.gd
+	out["stage"] = Assets.model("models/stage%s.glb" % stage) if stage != Arena.LAST else null
 	if FileAccess.file_exists(Assets.path("models/stage%s_zones.glb" % stage)):
 		out["zones"] = Assets.model("models/stage%s_zones.glb" % stage)
 	var skaters: Array = Assets.json("skaters").get("skaters", [])
@@ -82,8 +86,10 @@ func _process(delta: float) -> void:
 		_result = _thread.wait_to_finish()
 		_thread = null
 		_result["character"] = data.get("character", 0)
+		_result["figure"] = _figure
 		_result["stage_id"] = data.get("stage", "1")
 		_result["demo"] = data.get("demo", -1)
+		_result["brief"] = true
 		# the arguments of the game (motion, closeup, clip, still) go on to the stage with it: "stage" itself is
 		# the model the thread has just read
 		for key in data:

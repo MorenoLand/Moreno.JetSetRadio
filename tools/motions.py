@@ -5,13 +5,13 @@
 A motion id of the player is a record of 0x40 bytes at 0x902488 of the executable (the half at 0x9024a8 is
 used while a trick is running). The first half is
 
-    +0  int    kind        the animation handler: 0 idle, 1 talk, 2 gesture, 3 skate, 4 boost, 5 grind,
-                           6 one clip, 7 another, 8 and 9 further handlers
+    +0  int    kind        the animation handler: 0 a loop, 1 rolling, 2 gesture, 3 skate, 4 boost, 5 a loop,
+                           6 a clip and the one after it, 7 a clip once, 8 and 9 the stairs
     +4  float  rate        playback rate of the clip, before the speed factor
     +8  int    anim        the animation number, an index into the table at 0x9019e8; -1 for the motions
                            that are played procedurally (4 to 8)
     +c  int    anim_b      a second clip, for the handlers that blend two
-    +10 float  scale       the fade length of the clip in seconds
+    +10 float  scale       how much of the fade into the motion a tick adds
     +1c int    flags       bit 0 and 1 fold the root angle on the way out, bit 6 on the way in
 
 The table at 0x9019e8 holds 16-byte entries per animation number:
@@ -42,6 +42,7 @@ T1 = 0x9019E8          # 16-byte entries: slot, slot without energy, always, roo
 T2 = 0x902488          # 0x40-byte records, two 0x20 halves
 T2_ALT = 0x9024A8
 MOTIONS = 169
+ANIMS = 170
 SLOTS = 176
 PROCEDURAL = range(4, 11)   # the motions whose clips are chosen by their own handler
 
@@ -95,12 +96,10 @@ def slots_of(game_dir, exe_dir):
     out = []
     for m in motions:
         entry = m.entries[0].get("ang")
-        if not entry:
-            out.append({"frames": m.frames, "yaw": 0})
-            continue
-        out.append({"frames": m.frames, "yaw": wrap(entry[-1][1] - entry[0][1])})
+        keys = [sum(bit for name, bit in (("pos", 1), ("ang", 2), ("scl", 4)) if name in e) for e in m.entries]
+        out.append({"frames": m.frames, "yaw": wrap(entry[-1][1] - entry[0][1]) if entry else 0, "keys": keys})
     while len(out) < SLOTS:
-        out.append({"frames": 0, "yaw": 0})
+        out.append({"frames": 0, "yaw": 0, "keys": []})
     return out
 
 
@@ -112,7 +111,7 @@ def main(argv):
         data = f.read()
     t1 = offset(data, T1)
     table = []
-    for i in range(MOTIONS):
+    for i in range(ANIMS):
         normal, alternate, always, root = struct.unpack_from("<4i", data, t1 + i * 0x10)
         table.append({"normal": normal, "alternate": alternate, "always": always, "root": root})
     slots = slots_of(game_dir, exe_dir)
@@ -123,7 +122,7 @@ def main(argv):
             anim = entry[half]["anim"]
             if anim < 0:
                 anim = i if i in PROCEDURAL else -1
-            if 0 <= anim < MOTIONS:
+            if 0 <= anim < ANIMS:
                 entry[half]["slot"] = table[anim]["normal"]
                 entry[half]["slot_alt"] = table[anim]["alternate"]
                 entry[half]["root_flags"] = table[anim]["root"]
@@ -135,7 +134,7 @@ def main(argv):
                 entry[half]["once"] = 0
             # the second clip of a kind 6 motion, which follows the first
             b = entry[half]["anim_b"]
-            if 0 <= b < MOTIONS:
+            if 0 <= b < ANIMS:
                 entry[half]["slot_b"] = table[b]["normal"]
                 entry[half]["slot_b_alt"] = table[b]["alternate"]
                 entry[half]["once_b"] = table[b]["always"]
@@ -145,7 +144,7 @@ def main(argv):
                 entry[half]["once_b"] = 0
         motions.append(entry)
     with open(out, "w") as f:
-        json.dump({"motions": motions, "slots": slots, "tick": 1.0 / 60.0}, f, indent=1)
+        json.dump({"motions": motions, "slots": slots, "anims": table, "tick": 1.0 / 30.0}, f, indent=1)
     for i, m in enumerate(motions):
         d = m["normal_def"]
         yaw = slots[d["slot"]]["yaw"] if 0 <= d["slot"] < len(slots) else 0

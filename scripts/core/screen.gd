@@ -34,17 +34,33 @@ func debug_changed() -> void:
 	pass
 
 
-func light_scene(environment: Environment, camera: Camera3D) -> void:
+## The two lights that together make one side `color` and the other `shade`: one adds what is more, the other takes what is less.
+func light_scene(environment: Environment, camera: Camera3D) -> Array[DirectionalLight3D]:
 	# the lighting the garage sets up: a white light that travels forward and down from the camera
 	# (0, -0.4, 0.34 in view space) and a bluish ambient colour (95, 117, 151)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(95.0 / 255.0, 117.0 / 255.0, 151.0 / 255.0)
 	environment.ambient_light_energy = 1.0
-	var sun := DirectionalLight3D.new()
-	sun.light_energy = 0.9
-	sun.shadow_enabled = false
-	camera.add_child(sun)
-	sun.basis = Basis.looking_at(Vector3(0.0, -0.4, -0.34).normalized(), Vector3.UP)
+	var suns: Array[DirectionalLight3D] = []
+	for n in 2:
+		var sun := DirectionalLight3D.new()
+		sun.light_negative = n == 1
+		sun.light_specular = 0.0
+		sun.shadow_enabled = false
+		camera.add_child(sun)
+		sun.basis = Basis.looking_at(Vector3(0.0, -0.4, -0.34).normalized(), Vector3.UP)
+		suns.append(sun)
+	color_lights(environment, suns, Vector3.ONE * 255.0, Vector3(95.0, 117.0, 151.0))
+	return suns
+
+
+static func color_lights(environment: Environment, suns: Array[DirectionalLight3D], color: Vector3, shade: Vector3) -> void:
+	var dark := Color(shade.x / 255.0, shade.y / 255.0, shade.z / 255.0)
+	var more := Color(color.x / 255.0, color.y / 255.0, color.z / 255.0).srgb_to_linear() - dark.srgb_to_linear()
+	environment.ambient_light_color = dark
+	for n in 2:
+		var part := more if n == 0 else more * -1.0
+		suns[n].light_color = Color(maxf(part.r, 0.0), maxf(part.g, 0.0), maxf(part.b, 0.0)).linear_to_srgb()
+		suns[n].visible = part.r > 0.0 or part.g > 0.0 or part.b > 0.0
 
 
 func _fit() -> void:

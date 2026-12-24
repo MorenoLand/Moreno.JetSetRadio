@@ -11,7 +11,7 @@ var _choice := 0
 
 
 func _ready() -> void:
-	Sound.music("rock_m.ogg")
+	Sound.tune(1)
 	var ground := TextureRect.new()
 	ground.texture = Assets.texture("images/BACKGROUND1.PNG")
 	ground.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -107,7 +107,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("confirm"):
 		Sound.sfx(Sound.CONFIRM)
 		if str(data.get("mode", "new")) == "load":
-			finished.emit("loading", {"style": "bubble", "next": "garage", "next_data": {"load": true, "slot": _choice}})
+			if Progress.restore(_choice):
+				finished.emit("loading", {"style": "bubble", "next": "garage"})
 		else:
-			# a new game starts with the story: the picture strip of the opening, then the garage
-			finished.emit("cutscene", {"demo": 30, "next": "garage", "next_data": {"slot": _choice}})
+			# a new game starts with the story: the picture strip of the opening, then the first lessons
+			Progress.begin(_choice)
+			Achievements.give(Achievements.BEAT)
+			finished.emit("cutscene", {"scene": 30, "next": "loading", "next_data": {"character": 0, "stage": "1", "mission": Progress.LESSONS}})

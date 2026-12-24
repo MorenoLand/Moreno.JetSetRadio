@@ -8,6 +8,7 @@ Writes <out>/gestures.json. The tables are in the data of jetsetradio.exe (littl
     0x901310  sequences: [size class 0..2][step 0..6], 0x10 bytes: three gesture numbers and the count of them
     0x90148C  per gesture: bit mask of the motions that may be played
     0x9012E4  motion numbers 102..112 (the set most skaters use), 0x901460 113..123 (the set of the pointer entries 11..13)
+    0x9014FC  motions between two gestures: 124..127
     0x90150C  motions the spraying starts with: 128..131
     0x907818  pointers to the parameter blocks of the 16 characters (0x280 bytes each, from 0x905018)
 
@@ -47,12 +48,13 @@ def read(pc):
             row.append({"list": list(w[:3]), "count": w[3]})
         sequences.append(row)
     masks = [struct.unpack("<I", rd(0x90148C + 4 * g, 4))[0] for g in range(11)]
-    # the parameter block of every character: [0] ?, [1] 60, [2] the size class of its gestures (the row of the
-    # sequence table), [3] the most spray cans it carries
+    # the parameter block of every character: [0] its health, [1] 60, [2] the size class of its gestures (the row of the
+    # sequence table), [3] the most spray cans it carries, [4] the health below which the bar flashes (word 7)
     characters = []
     for i in range(16):
         p = struct.unpack("<I", rd(0x907818 + 4 * i, 4))[0]
-        characters.append(list(struct.unpack("<4i", rd(p, 16))))
+        words = struct.unpack("<8i", rd(p, 32))
+        characters.append(list(words[:4]) + [words[7]])
     return {
         "characters": characters,
         "gestures": gestures,
@@ -60,6 +62,7 @@ def read(pc):
         "masks": masks,
         "motions_a": [struct.unpack("<i", rd(0x9012E4 + 4 * j, 4))[0] for j in range(11)],
         "motions_b": [struct.unpack("<i", rd(0x901460 + 4 * j, 4))[0] for j in range(11)],
+        "idle": [struct.unpack("<i", rd(0x9014FC + 4 * j, 4))[0] for j in range(4)],
         "start": [struct.unpack("<i", rd(0x90150C + 4 * j, 4))[0] for j in range(4)],
         "set_b_entries": [11, 12, 13],
     }

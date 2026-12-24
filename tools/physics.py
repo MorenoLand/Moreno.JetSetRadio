@@ -10,6 +10,9 @@ Writes <out>/physics.json. The parameters are blocks of dwords in the data of je
               pull of the stick, the turn, the height and the frames of the jump, the air control, the shapes the
               wall tests use
 
+    0x90855C  the names of the tricks: grinds with the far side, grinds, jumps, the wall, the hop and the turn, a list by
+              language each, and what they bring by how many there have been (0x9082D0) and at the end (0x908320)
+
 Every block is stored twice, as the signed integers and as the floats of the same dwords, since the code reads the same
 place either way. The code that uses them is the player code, 0x004C0000 to 0x004F0000.
 """
@@ -23,6 +26,9 @@ SHARED_SIZE = 0x100
 TABLE = 0x907818
 BLOCK_SIZE = 0x280
 CHARACTERS = 16
+NAMES = {"far": (0x90855C, 15), "grind": (0x908574, 15), "jump": (0x90858C, 30), "wall": (0x9085A4, 1), "hop": (0x9085BC, 1), "turn": (0x9085D4, 1)}
+ENGLISH = 1
+POINTS, BONUS = (0x9082D0, 20), (0x908320, 16)
 
 
 def read(pc):
@@ -53,7 +59,13 @@ def read(pc):
     for i in range(CHARACTERS):
         p = struct.unpack("<I", rd(TABLE + 4 * i, 4))[0]
         characters.append(block(p, BLOCK_SIZE))
-    return {"shared": block(SHARED, SHARED_SIZE), "characters": characters}
+    def names(table, count):
+        rows = struct.unpack("<%dI" % count, rd(struct.unpack("<I", rd(table + 4 * ENGLISH, 4))[0], 4 * count))
+        return [rd(at, 40).split(b"\0")[0].decode("ascii") for at in rows]
+
+    numbers = lambda table, count: list(struct.unpack("<%di" % count, rd(table, 4 * count)))
+    tricks = {"names": {kind: names(*at) for kind, at in NAMES.items()}, "points": numbers(*POINTS), "bonus": numbers(*BONUS)}
+    return {"tricks": tricks, "shared": block(SHARED, SHARED_SIZE), "characters": characters}
 
 
 def main(argv):

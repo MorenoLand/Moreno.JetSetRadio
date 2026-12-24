@@ -1,112 +1,245 @@
 class_name Hud
 extends Control
-# The heads-up display of the PC release, laid out for a window 1125 pixels high (everything scales with the height):
-# the bar at the top left (orange part = what is left, the rest dark blue), the "points" picture with the score in blue
-# digits below it, and the time at the top right in orange digits with a dot between the seconds and the hundredths.
-# The pictures are the ones of the game's HUD sheets (ui/game_1.png).
+# The heads-up display: the health bar with the score under it, the clock, the spray cans and the messages of the police radio.
+# Places and sizes are those of the game's 640 x 480 picture, the pictures come from its own table (assets/screens.json, written by
+# tools/interface.py). In a window wider than 4:3 the picture stays in the middle, the left part moves 100 pixels out and the clock too.
+const PICTURE := Vector2(640, 480)
+const WIDE := 100.0
+const TICK := 30.0
 
-const SHEET := "ui/game_1.png"
-const BAR_LEFT := 220.0
-const BAR_TOP := 85.0
-const BAR_WIDTH := 615.0
-const BAR_HEIGHT := 36.0
-const SLANT := 28.0
-const BAR_FULL := 0.715            # the part of the bar a full tank fills
-# orange digits 0 to 9, rectangles of the sheet in pixels (width 88, height 112 in the 512 x 512 picture)
-const ORANGE := [
-	Rect2(96, 352, 88, 112), Rect2(8, 128, 88, 112), Rect2(96, 128, 88, 112), Rect2(184, 128, 88, 112),
-	Rect2(272, 128, 88, 112), Rect2(8, 240, 88, 112), Rect2(96, 240, 88, 112), Rect2(184, 240, 88, 112),
-	Rect2(272, 240, 88, 112), Rect2(8, 352, 88, 112)]
-const DOT := Rect2(247, 472, 24, 24)
-const POINTS := Rect2(305, 355, 187, 75)
+const FRONT := Color8(0xFF, 0xAA, 0x00)       # FUN_004C7970: the bar, 240 wide for a health of 150
+const BACK := Color8(0x25, 0x27, 0x3B)
+const BAR := [Vector2(34, 36), Vector2(20, 50)]
+const BAR_WIDTH := 240.0 / 150.0
+const PULSE := 0x71C / 65536.0 * TAU          # a tick, while the bar grows or is low
 
-var health := 1.0
+const SCORE := Vector2(200, 65)               # the right edges of the numbers
+const CLOCK := Vector2(600, 32)
+const CANS := Vector2(50, 448)
+
+const MESSAGE := Rect2(192, 415, 256, 32)     # the window of the radio's text (FUN_004F18C0)
+const MESSAGE_WAIT := 30                      # the lamp flashes before the text runs, and the end of the text stays
+const MESSAGE_STAY := 60
+const MESSAGE_STEP := 6.0
+const FONT_SCALE := 1.0 / 1.5                 # the font is drawn for a picture 720 high
+const LETTER := 18.0
+
+# parts a mission can leave out (the flags of its rules)
+const NO_BAR := 2
+const NO_SCORE := 4
+const NO_CLOCK := 8
+const NO_CANS := 0x10
+
+signal spoken(number: int)
+
+var health := 110
+var health_full := 110
+var health_low := 22
 var score := 0
 var cans := 0
-var time_left := 0.0
-var show_time := true
+var cans_full := 20
+var ticks_left := 0
+var left_out := 0
 
-var _sheet: Texture2D
+var _pictures: Dictionary
+var _texts: Array
+var _shown := -1
+var _growing := false
+var _pulse := 0.0
+var _clip := Control.new()
+var _message := BitmapText.new()
+var _number := BitmapText.new()
+var _notice := BitmapText.new()
+var _hint := BitmapText.new()
+var hint := ""                          # the button that does something here
+var _state := 0                               # of the message: 0 none, 1 the lamp flashes, 2 the text runs, 3 it stays
+var _voice := 0
+var _holds := false                    # the text stays until it is taken away
+var _wait := 0
+var _at := 0.0
+var _sliding := 30
 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_clip.clip_contents = true
+	_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_clip)
+	_clip.add_child(_message)
+	add_child(_number)
+	add_child(_notice)
+	add_child(_hint)
+	_hint.centered = true
+	for text in [_message, _number, _notice, _hint]:
+		text.font = "font24"
+		text.pitch = LETTER
 
 
 func _ready() -> void:
-	_sheet = Assets.texture(SHEET)
+	var info: Dictionary = Assets.json("screens").get("hud", {})
+	_pictures = info.get("pictures", {})
+	_texts = info.get("texts", [])
 
 
-func _process(_delta: float) -> void:
+## A message of the police radio: its voice and the text that runs through the window.
+func say(voice: int, text: String, holds := false) -> void:
+	_voice = voice
+	_holds = holds
+	_message.text = text
+	_state = 1
+	_wait = 0
+	_at = MESSAGE.end.x
+
+
+func hush() -> void:
+	# FUN_004F16E0
+	_holds = false
+	_state = 0
+
+
+## The notice that slides through when the piece of a graffiti is taken; the pictures nobody can take are not counted.
+func got(piece: int) -> void:
+	_notice.text = str(_texts[12] if _texts.size() > 12 else "%s") % str(piece - 6 if piece >= 75 else piece - 3 if piece > 37 else piece)
+	_sliding = -30
+
+
+func tick() -> void:
+	_shown = health if _shown < 0 else _shown
+	_growing = _shown < health
+	_shown = move_toward(_shown, health, 1)
+	_pulse = _pulse + PULSE if _growing or health < health_low else _pulse
+	_sliding = mini(_sliding + 1, 30)
+	_tick_message()
 	queue_redraw()
 
 
+func _tick_message() -> void:
+	var width := _message.text.length() * 12.0
+	if _state == 1:
+		_wait += 1
+		if _wait > MESSAGE_WAIT:
+			if _voice >= 0:
+				spoken.emit(_voice)
+			_state = 2
+			_wait = 0
+	elif _state == 2:
+		# a text that fits comes to the left side of the window, a longer one runs until its end is in it
+		_at -= MESSAGE_STEP
+		var stop := MESSAGE.position.x + 4.0 if width <= MESSAGE.size.x else MESSAGE.end.x - 4.0 - width
+		if _at < stop:
+			_at = stop
+			_state = 3
+	elif _state == 3 and not _holds:
+		_wait += 1
+		if _wait >= MESSAGE_STAY:
+			_state = 0
+
+
 func _draw() -> void:
-	if _sheet == null:
+	if _pictures.is_empty():
 		return
-	var u := size.y / 1125.0
-	_bar(u)
-	# "points" and the score
-	draw_texture_rect_region(_sheet, Rect2(Vector2(665.0, 148.0) * u, POINTS.size * u * 1.12), POINTS)
-	_teal_digits(str(score), Vector2(590.0 * u, 148.0 * u), u)
-	if show_time:
-		_time(u)
-	# the spray cans the skater carries: the can of the sheet and the number
-	draw_texture_rect_region(_sheet, Rect2(Vector2(60.0, 940.0) * u, Vector2(58.0, 104.0) * u * 0.9), Rect2(386, 0, 58, 104))
-	_teal_digits(str(cans), Vector2(130.0 * u, 970.0 * u), u)
+	var s := size.y / PICTURE.y
+	var margin := (size.x - PICTURE.x * s) * 0.5
+	var out := minf(WIDE, margin) if margin > 1.0 else 0.0
+	var origin := Vector2(margin, 0.0)
+	draw_set_transform(origin - Vector2(out, 0.0), 0.0, Vector2(s, s))
+	if left_out & NO_BAR == 0:
+		_picture("frame", 0, Vector2.ZERO)
+		_bar(health_full, BACK)
+		_bar(_shown, _bar_color())
+	if left_out & NO_SCORE == 0:
+		_digits("score", str(score), SCORE)
+	_cans(origin - Vector2(out, 0.0), s)
+	draw_set_transform(origin + Vector2(out, 0.0), 0.0, Vector2(s, s))
+	if left_out & NO_CLOCK == 0:
+		_clock()
+	draw_set_transform(origin, 0.0, Vector2(s, s))
+	_radio(origin, s)
+	_slide(origin, s)
+	_hint.text = hint
+	_put(_hint, origin, s, Vector2(320.0, 436.0))
 
 
-func _bar(u: float) -> void:
-	var x := BAR_LEFT * u
-	var y := BAR_TOP * u
-	var w := BAR_WIDTH * u
-	var h := BAR_HEIGHT * u
-	var s := SLANT * u
-	var dark := PackedVector2Array([Vector2(x + s, y), Vector2(x + w, y), Vector2(x + w - s, y + h), Vector2(x, y + h)])
-	draw_colored_polygon(dark, Color(0.04, 0.05, 0.2, 0.95))
-	var f := clampf(health, 0.0, 1.0) * BAR_FULL
-	if f > 0.0:
-		var fw := w * f
-		var orange := PackedVector2Array([Vector2(x + s, y), Vector2(x + fw, y), Vector2(x + fw - s, y + h), Vector2(x, y + h)])
-		draw_colored_polygon(orange, Color(1.0, 0.62, 0.0))
+func _picture(name: String, index: int, at: Vector2, scale_by := 1.0) -> void:
+	PictureParts.draw(self, _pictures[name][index], at, scale_by)
 
 
-func _teal_digits(text: String, at: Vector2, u: float) -> void:
-	# the first glyph is the octagon with the dash that stands for zero in this picture
-	var x := at.x
-	for c in text:
-		var d := c.unicode_at(0) - 48
-		if d < 0 or d > 9:
-			continue
-		var index := 9 if d == 0 else d - 1
-		var cell := Rect2(12.0 + (index % 5) * 49.0, 10.0 + (index / 5) * 62.0, 49.0, 55.0)
-		var target := Vector2(49.0, 55.0) * u * 1.15
-		draw_texture_rect_region(_sheet, Rect2(Vector2(x, at.y), target), cell)
-		x += target.x * 0.95
+func _bar(value: int, color: Color) -> void:
+	var along := Vector2(value * BAR_WIDTH, 0.0)
+	if value > 0:
+		draw_colored_polygon(PackedVector2Array([BAR[0], BAR[0] + along, BAR[1] + along, BAR[1]]), color)
 
 
-func _time(u: float) -> void:
-	var total := maxi(int(round(maxf(time_left, 0.0) * 100.0)), 0)
-	var seconds := total / 100
-	var hundredths := total % 100
-	var text := "%d" % seconds
-	var scale := u
-	var digit_w := 80.0 * scale
-	var x := size.x * 0.738
-	var y := 80.0 * u
-	for c in text:
-		_orange(c.unicode_at(0) - 48, Vector2(x, y), scale)
-		x += digit_w
-	draw_texture_rect_region(_sheet, Rect2(Vector2(x, y + 112.0 * scale - 22.0 * u), DOT.size * scale), DOT)
-	x += DOT.size.x * scale * 1.1
-	for c in "%02d" % hundredths:
-		_orange(c.unicode_at(0) - 48, Vector2(x, y + 22.0 * u), scale * 0.8)
-		x += digit_w * 0.8
+func _bar_color() -> Color:
+	var wave := int(absf(sin(_pulse)) * 255.0)
+	return Color8(0xFF, wave, 0) if health < health_low else Color8(0xFF, 0xAA, wave) if _growing else FRONT
 
 
-func _orange(d: int, at: Vector2, scale: float) -> void:
-	if d < 0 or d > 9:
+func _digits(name: String, text: String, at: Vector2) -> void:
+	for i in range(text.length() - 1, -1, -1):
+		at.x -= _width(name)
+		_picture(name, int(text[i]), at)
+
+
+func _width(name: String) -> float:
+	return float(_pictures[name][0][0]["place"][2])
+
+
+func _clock() -> void:
+	# FUN_004C89C0: the hundredths three quarters as large and on the same line, the point, the seconds; the digits overlap by 16
+	var step := _width("clock") - 16.0
+	var at := CLOCK
+	var hundredths := "%02d" % int((ticks_left % int(TICK)) * 100 / TICK)
+	for i in [1, 0]:
+		at.x -= step * 0.75
+		_picture("clock", int(hundredths[i]), at + Vector2(0.0, 14.0), 0.75)
+	at.x -= step * 0.6
+	_picture("clock", 10, at + Vector2(10.0, 44.0))
+	var seconds := str(ticks_left / int(TICK))
+	for i in range(seconds.length() - 1, -1, -1):
+		at.x -= step
+		_picture("clock", int(seconds[i]), at)
+
+
+func _cans(origin: Vector2, s: float) -> void:
+	# FUN_004F33B0: up to nine cans in rows of five, from ten on a large one with the number, which turns red towards the most he carries
+	var many := cans >= 10 and left_out & NO_CANS == 0
+	_number.visible = many
+	if left_out & NO_CANS != 0:
 		return
-	var rect: Rect2 = ORANGE[d]
-	draw_texture_rect_region(_sheet, Rect2(at, rect.size * scale), rect)
+	if not many:
+		for i in cans:
+			_picture("can", 0, CANS + Vector2((i % 5) * 18.0, -28.0 if i < 5 else -56.0))
+		return
+	_picture("can_big", 0, CANS - Vector2(0.0, 51.0))
+	_number.text = str(cans)
+	_number.tint = Color(1.0, 0.0, 0.0) if cans >= cans_full else Color8(0xFF, 0xFF - cans * 0xFF / cans_full, 0xFF - cans * 0xFF / cans_full)
+	_put(_number, origin, s, CANS + Vector2(34.0, -24.0))
+
+
+func _put(text: BitmapText, origin: Vector2, s: float, at: Vector2, narrow := 1.0) -> void:
+	text.position = origin + at * s
+	text.scale = Vector2(narrow, 1.0) * FONT_SCALE * s
+
+
+func _radio(origin: Vector2, s: float) -> void:
+	_clip.visible = _state > 1
+	if _state == 0:
+		return
+	if _state > 1:
+		_picture("box", 0, Vector2.ZERO)
+		_clip.position = origin + MESSAGE.position * s
+		_clip.size = MESSAGE.size * s
+		_put(_message, Vector2.ZERO, s, Vector2(_at, MESSAGE.position.y + 4.0) - MESSAGE.position)
+	if _state > 1 or _wait % 15 < 8:
+		_picture("lamp", 0, Vector2.ZERO)
+	_picture("sign", 0, Vector2.ZERO)
+
+
+func _slide(origin: Vector2, s: float) -> void:
+	_notice.visible = _sliding < 30
+	if _sliding < 30:
+		var far := maxi(absi(_sliding) - 20, 0) if _sliding < -20 or _sliding > 20 else 0
+		_notice.tint = Color(1.0, 1.0, 0.0)
+		_put(_notice, origin, s, Vector2(450.0 + far * far * 2.0, 400.0), 0.5)

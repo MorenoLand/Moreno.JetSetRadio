@@ -47,8 +47,8 @@ def _finite(v, limit):
     return not (math.isnan(v) or math.isinf(v)) and abs(v) < limit
 
 
-def read_object(blob, p):
-    """Return an Obj if the 0x34 bytes at p look like an object record, else None."""
+def read_object(blob, p, named=False):
+    """Return an Obj if the 0x34 bytes at p look like an object record, else None. One that another names may be an empty part."""
     if p - blob.base + 0x34 > blob.size:
         return None
     flags, model = struct.unpack_from(">II", blob.data, p - blob.base)
@@ -58,7 +58,7 @@ def read_object(blob, p):
     for ptr in (model, child, sibling):
         if ptr and not blob.has(ptr):
             return None
-    if not (model or child):
+    if not (model or child or named):
         return None
     pos = blob.f32s(p + 8, 3)
     scale = blob.f32s(p + 0x20, 3)
@@ -80,10 +80,19 @@ def read_object(blob, p):
 
 def find_objects(blob):
     out = {}
-    for off in range(0, blob.size - 0x34, 4):
+    for off in range(0, blob.size - 0x33, 4):
         o = read_object(blob, blob.base + off)
         if o:
             out[o.addr] = o
+    # a part without a mesh or children still takes its turn in the motions
+    todo = list(out.values())
+    while todo:
+        o = todo.pop()
+        for p in (o.child, o.sibling):
+            found = read_object(blob, p, True) if p and p not in out and blob.has(p) else None
+            if found:
+                out[p] = found
+                todo.append(found)
     return out
 
 
@@ -112,6 +121,13 @@ class Primitive:
         self.colors = []
         self.indices = []
         self.owners = []        # index of the object that wrote each vertex (read_tree), else None
+        self.numbers = []       # and the place of the vertex in the list of that object
+        self.ignore_light = False   # drawn in its own colour whatever the light
+        self.ignore_ambient = False
+        self.mirror = NO_TEXTURE    # the texture an environment mapped strip reflects
+        self.blend = None       # source and destination factor of a see-through strip
+        self.wrap = 0           # past the edge of the picture: 8 mirrored across, 4 down, 2 held across, 1 down (FUN_00598E70)
+        self.sheet = None       # how its picture has to be laid out for that (edges.settle)
         self.volume = False     # a collision volume (chunk types 56 to 58) rather than something that is drawn
 
 
@@ -166,6 +182,8 @@ def parse_polygons(blob, p, verts, prims):
     """Walk a polygon list, appending triangles to prims (a dict keyed by render state)."""
     texture = NO_TEXTURE
     diffuse = 0xFFFFFFFF
+    blend = (4, 5)
+    wrap = 0
     steps = 0
     while blob.has(p, 2) and steps < 100000:
         steps += 1
@@ -178,13 +196,16 @@ def parse_polygons(blob, p, verts, prims):
             p += 2
         elif t < 16:
             texture = blob.u16(p + 2) & 0x1FFF
+            wrap = flags >> 4
             p += 4
         elif t < 32 or 56 <= t <= 58 or 64 <= t <= 75:
             size = blob.u16(p + 2)
             if 16 <= t < 24 and (t - 16) & 1:
                 diffuse = _material_color(blob.u32(p + 4))
+            if 16 <= t < 24:
+                blend = (flags >> 3 & 7, flags & 7)
             if t in STRIP_TYPES:
-                _strips(blob, p, t, flags, texture, diffuse, verts, prims)
+                _strips(blob, p, t, flags, texture, diffuse, blend, wrap, verts, prims)
             elif t in VOLUME_TYPES:
                 _volumes(blob, p, t, verts, prims)
             p += 4 + size * 2
@@ -193,17 +214,19 @@ def parse_polygons(blob, p, verts, prims):
     return False
 
 
-def _strips(blob, p, t, flags, texture, diffuse, verts, prims):
+def _strips(blob, p, t, flags, texture, diffuse, blend, wrap, verts, prims):
     count_word = blob.u16(p + 4)
     n = count_word & 0x3FFF
     user = count_word >> 14
     scale = 1.0 / 256.0 if t == 65 else 1.0 / 1024.0
+    mirror = texture if flags & 0x40 else NO_TEXTURE
     if t == 64:
         texture = NO_TEXTURE        # strips without texture coordinates are not textured
-    key = (texture, diffuse, bool(flags & 0x10), bool(flags & 0x08))
+    key = (texture, diffuse, bool(flags & 0x10), bool(flags & 0x08), bool(flags & 0x01), mirror, blend if flags & 0x08 else None, bool(flags & 0x04), wrap if t != 64 else 0)
     prim = prims.get(key)
     if prim is None:
         prim = prims[key] = Primitive(texture, diffuse, key[2], key[3])
+        prim.ignore_light, prim.mirror, prim.blend, prim.ignore_ambient, prim.wrap = key[4:]
     q = p + 6
     for _ in range(n):
         length = blob.s16(q)
@@ -243,6 +266,7 @@ def _strips(blob, p, t, flags, texture, diffuse, verts, prims):
                 prim.uvs.append((u, v))
                 prim.colors.append(color)
                 prim.owners.append(vert[3] if len(vert) > 3 else None)
+                prim.numbers.append(vert[4] if len(vert) > 4 else None)
 
 
 def _volumes(blob, p, t, verts, prims):
@@ -339,8 +363,8 @@ def read_tree(blob, objs, root):
         verts = parse_vertices(blob, vlist)
         if not verts:
             continue
-        for k, (pos, normal, color) in verts.items():
-            cache[k] = (pos, normal, color, i)
+        for n, (k, (pos, normal, color)) in enumerate(verts.items()):
+            cache[k] = (pos, normal, color, i, n)
         found = {}
         if parse_polygons(blob, plist, cache, found):
             prims.extend(found.values())

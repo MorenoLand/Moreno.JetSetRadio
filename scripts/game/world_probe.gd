@@ -10,16 +10,14 @@ const LAYER_WALL := 2
 const LAYER_SIDE := 1 << 21           # the walls the spheres of the body meet on the ground
 const LAYER_CEILING := 1 << 22        # the ceilings
 const LAYER_AIR_SIDE := 1 << 23       # and the surfaces that are walls to it in the air only
-const LAYER_RIDE := 1 << 24           # the walls of type 4, which can be ridden
 const RAY_GROUND := 0x81              # the mask of the ground ray of the skater
 const RAY_CAMERA := 3                 # and of the ray of the camera
 const FLOOR_NORMAL := 0.34          # a surface is ground to stand on when its normal points up this much (about 70 degrees)
-const WALL_NORMAL := 0.7            # and a wall when it leans less than this either way (about 45 degrees)
-const PUSH_ROUNDS := 4
-const MAX_CONTACTS := 24
+const PUSH_TYPES := [1, 2, 4, 18, 27, 10, 55, 56]   # what pushes sideways (DAT_008FFE64)
 
 var body: RID
 var world: World3D
+var touched: Array[Node] = []        # what the spheres met on the last way
 var typed := false                  # the stage has the game's collision data: masks, not normals, tell what a surface is
 var sphere := SphereShape3D.new()
 var _query := PhysicsShapeQueryParameters3D.new()
@@ -32,12 +30,32 @@ func _init() -> void:
 	_query.collide_with_areas = false
 
 
+static func layer_of(mask: int, kind: int) -> int:
+	# the layers of a surface: its mask, and what the spheres of the body take it for
+	if mask == 2 and kind == 11:
+		return mask | LAYER_CEILING
+	if mask == 2:
+		return mask | LAYER_SIDE
+	return mask | LAYER_AIR_SIDE if mask == 1 and kind in [10, 55, 56] else mask
+
+
+func touching(at: Vector3, radius: float, mask: int) -> Vector3:
+	# the normal of what a sphere is in, or zero
+	sphere.radius = radius
+	_query.transform = Transform3D(Basis.IDENTITY, at)
+	_query.collision_mask = mask
+	_query.exclude = [body]
+	return world.direct_space_state.get_rest_info(_query).get("normal", Vector3.ZERO)
+
+
 func ground(from: Vector3, to: Vector3, mask: int = RAY_GROUND) -> Dictionary:
 	# the first surface a ray finds that a skater can stand on, between the two points
 	var space := world.direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(from, to, mask if typed else 0xFFFFFFFF)
 	query.exclude = [body]
 	query.collide_with_areas = false
+	# FUN_0049C4E0: a ray meets the fronts of the surfaces only
+	query.hit_back_faces = not typed
 	var hit := space.intersect_ray(query)
 	if typed:
 		return hit
@@ -50,90 +68,90 @@ func ground(from: Vector3, to: Vector3, mask: int = RAY_GROUND) -> Dictionary:
 	return hit
 
 
-func push_out(at: Vector3, heights: Array, radius: float, up: Vector3 = Vector3.UP, air: bool = false) -> Dictionary:
-	# FUN_004D4950 and FUN_004D42F0: the spheres are pushed out of what they overlap, by the depth and along the way
-	# the surface faces: walls sideways, ceilings down. With the game's collision data the layers say which surface is
-	# which (on the ground the spheres see the walls of mask 2, in the air the surfaces of type 10 as well). Without it
-	# the normals tell: surfaces that face upward are the ground's business (the ray finds them). Returns the moved
-	# position, the normals of the walls touched (sideways part) and whether a ceiling pushed down. `up` is the way up in
-	# the frame of the skater (the ground tilts it)
-	sphere.radius = radius
-	var space := world.direct_space_state
-	_query.exclude = [body]
-	var wall_mask := 0xFFFFFFFF
-	if typed:
-		wall_mask = (LAYER_SIDE | LAYER_AIR_SIDE) if air else LAYER_SIDE
-	var pos := at
+static func type_of(hit: Dictionary) -> int:
+	# the surface type of the collision data a ray found (-1 when the stage has none)
+	var found := hit.get("collider") as Node
+	return int(found.get_meta("type")) if found != null and found.has_meta("type") else -1
+
+
+func sweep(from: PackedVector3Array, to: PackedVector3Array, radii: Array, mask: int) -> Array:
+	# FUN_00499F70 and FUN_0049B130: the three spheres of the body, each swept from where it was in the last tick to where it is.
+	# Returns what the first two met and what the last one met, the least deep first: {type, normal, depth, point}
+	var met: Array = [[], []]
+	touched.clear()
+	for i in 3:
+		var a := from[i]
+		var b := to[i]
+		sphere.radius = a.distance_to(b) * 0.5 + float(radii[i]) + 0.1
+		_query.transform = Transform3D(Basis.IDENTITY, (a + b) * 0.5)
+		_query.collision_mask = LAYER_SIDE | LAYER_CEILING | (LAYER_AIR_SIDE if mask & 1 else 0)
+		_query.exclude = [body]
+		for found in world.direct_space_state.intersect_shape(_query, 32):
+			var other: Node3D = found["collider"]
+			if other.has_meta("type"):
+				var list: Array = met[1 if i == 2 else 0]
+				var before := list.size()
+				faces_of(_shape_of(other, int(found["shape"]))).meet(other.global_transform, a, b, float(radii[i]), int(other.get_meta("type")), list)
+				if list.size() > before and not touched.has(other):
+					touched.append(other)
+	for list in met:
+		list.sort_custom(func(one: Dictionary, two: Dictionary) -> bool: return one["depth"] < two["depth"])
+	return met
+
+
+static func press(met: Array, high: Array, low: Array, way: Vector3, limit: float, margin := 0.0) -> Dictionary:
+	# FUN_004D4950 and FUN_004D42F0: the push out of what was met, of the types in the two lists: ceilings (type 11) up and down, the
+	# others sideways. Faces that look nearly the same way are one wall and count as deep as the deepest. `ahead` when one of
+	# them stands more against `way` than the cosine `limit`
 	var walls: Array[Vector3] = []
-	var ceiling := false
-	for _pass in PUSH_ROUNDS:
-		var moved := false
-		for h in heights:
-			_query.transform = Transform3D(Basis.IDENTITY, pos + up * float(h))
-			_query.collision_mask = wall_mask
-			var best := _deepest(space.collide_shape(_query, MAX_CONTACTS))
-			if best != Vector3.ZERO:
-				var depth := best.length()
-				var n := best / depth
-				if not typed and n.y > WALL_NORMAL:
-					pass
-				elif not typed and n.y < -WALL_NORMAL:
-					ceiling = true
-					pos += Vector3(0.0, best.y, 0.0)
-					moved = true
-				else:
-					var flat := Vector3(n.x, 0.0, n.z)
-					if flat.length() > 0.001:
-						_note_wall(walls, flat.normalized())
-					pos += Vector3(best.x, 0.0, best.z)
-					moved = true
-			if typed:
-				_query.collision_mask = LAYER_CEILING
-				best = _deepest(space.collide_shape(_query, MAX_CONTACTS))
-				if best != Vector3.ZERO:
-					ceiling = true
-					pos += Vector3(0.0, best.y, 0.0)
-					moved = true
-		if not moved:
-			break
-	return {"pos": pos, "walls": walls, "ceiling": ceiling}
+	var depths: Array[float] = []
+	var lifts: Array[float] = [0.0, 0.0]
+	var ahead := false
+	for i in 2:
+		for touch in met[i]:
+			var kind: int = touch["type"]
+			if not (high if i == 0 else low).has(kind):
+				continue
+			var n: Vector3 = touch["normal"]
+			if kind == 11:
+				if absf(n.y) > 0.1:
+					var side := 0 if n.y > 0.0 else 1
+					lifts[side] = maxf(lifts[side], touch["depth"] + margin)
+				continue
+			if not PUSH_TYPES.has(kind):
+				continue
+			n.y = 0.0
+			if n.length() <= 0.1:
+				continue
+			n = n.normalized()
+			ahead = ahead or n.dot(way) < -limit
+			var same := walls.find_custom(func(w: Vector3) -> bool: return w.dot(n) > 0.9397)
+			if same < 0:
+				walls.append(n)
+				depths.append(touch["depth"])
+			else:
+				depths[same] = maxf(depths[same], touch["depth"])
+	var move := Vector3.UP * (lifts[0] - lifts[1])
+	for i in walls.size():
+		move += walls[i] * (depths[i] + margin)
+	return {"move": move, "count": walls.size(), "ahead": ahead}
 
 
-func contact(at: Vector3, heights: Array, radius: float, layer: int) -> Vector3:
-	# the sideways normal of the deepest overlap of the spheres with the surfaces of a layer, or zero
-	sphere.radius = radius
-	var space := world.direct_space_state
-	_query.exclude = [body]
-	_query.collision_mask = layer
-	var found := Vector3.ZERO
-	var most := 0.0
-	for h in heights:
-		_query.transform = Transform3D(Basis.IDENTITY, at + Vector3(0.0, float(h), 0.0))
-		var push := _deepest(space.collide_shape(_query, MAX_CONTACTS))
-		if push.length() > most:
-			most = push.length()
-			found = Vector3(push.x, 0.0, push.z)
-	return found.normalized() if found.length() > 0.001 else Vector3.ZERO
+static func first_of(met: Array, high: Array, low: Array) -> Dictionary:
+	# FUN_004D8210: the first thing met that is of the types in the lists
+	for i in 2:
+		for touch in met[i]:
+			if (high if i == 0 else low).has(touch["type"]):
+				return touch
+	return {}
 
 
-func _deepest(contacts: PackedVector3Array) -> Vector3:
-	# the push of the deepest of the overlaps: the point of the surface less the point of the sphere
-	var best := Vector3.ZERO
-	var best_depth := 0.001
-	var i := 0
-	while i + 1 < contacts.size():
-		var push: Vector3 = contacts[i + 1] - contacts[i]
-		i += 2
-		var depth := push.length()
-		if depth > best_depth:
-			best = push
-			best_depth = depth
-	return best
+static func _shape_of(other: Node3D, shape: int) -> CollisionShape3D:
+	return (other as CollisionObject3D).shape_owner_get_owner((other as CollisionObject3D).shape_find_owner(shape)) as CollisionShape3D
 
 
-func _note_wall(walls: Array[Vector3], n: Vector3) -> void:
-	# FUN_004D42F0 keeps the normals that differ: a second one within 20 degrees of one it has is the same wall
-	for w in walls:
-		if w.dot(n) > 0.9397:
-			return
-	walls.append(n)
+static func faces_of(owner: CollisionShape3D) -> WallFaces:
+	var solid := owner.shape as ConcavePolygonShape3D
+	if not solid.has_meta("faces"):
+		solid.set_meta("faces", WallFaces.new(solid.get_faces()))
+	return solid.get_meta("faces")

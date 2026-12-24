@@ -5,7 +5,7 @@
 PC_DIR is the folder of the PC release (the one with CUSTOM and DATA). The pictures of CUSTOM/IMAGES.ARC (the
 legal screens, the logos, the menu and the in-game display art) are written to assets/images/ under their own names
 (the console folders PS3/ and PSVITA/ are left out), the videos of DATA/VIDEOS to assets/videos/, and
-assets/images.json lists the pictures with their sizes.
+assets/images.json lists the pictures with their sizes. The texts of the pages (how to play, the credits) go to assets/texts.json.
 """
 import json
 import os
@@ -98,6 +98,9 @@ def main(argv):
     strings = read_strings(os.path.join(pc, "CUSTOM", "STRINGS.STR"))
     with open(os.path.join(out, "strings.json"), "w", encoding="utf-8") as f:
         json.dump({"languages": LANGUAGES, "strings": strings}, f, ensure_ascii=False)
+    texts = {name: open(os.path.join(pc, "CUSTOM", name + ".txt"), encoding="utf-16").read() for name in ("instructions", "credits")}
+    with open(os.path.join(out, "texts.json"), "w", encoding="utf-8") as f:
+        json.dump(texts, f, ensure_ascii=False)
     videos = os.path.join(pc, "DATA", "VIDEOS")
     if os.path.isdir(videos):
         dest = os.path.join(out, "videos")

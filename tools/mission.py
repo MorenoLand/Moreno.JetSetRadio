@@ -257,13 +257,14 @@ _cache = {}
 class Mission:
     """One block of a MISSIONDATA member: one mission of one stage."""
 
-    __slots__ = ("stage", "set", "start", "look", "commands")
+    __slots__ = ("stage", "set", "start", "look", "block", "commands")
 
-    def __init__(self, stage, set, start, look, commands):
+    def __init__(self, stage, set, start, look, block, commands):
         self.stage = stage
         self.set = set
         self.start = start
         self.look = look
+        self.block = block      # the block of the stage that is switched on first
         self.commands = commands
 
 
@@ -302,7 +303,8 @@ def missions(game):
             set_id = struct.unpack_from(">I", blob, off + 0x10)[0]
             out.append(Mission(SLOTS.get(struct.unpack_from(">I", blob, off + 8)[0]), set_id if set_id < 0x100 else None,
                                struct.unpack_from(">3f", blob, off + 0x70),
-                               struct.unpack_from(">3f", blob, off + 0xA4), tuple(commands)))
+                               struct.unpack_from(">3f", blob, off + 0xA4),
+                               struct.unpack_from(">I", blob, off + 0xD4)[0], tuple(commands)))
             nxt = struct.unpack_from(">I", blob, off + 0xEC)[0]
             off = nxt - DATA_BASE if nxt else None
     _cache[key] = out
@@ -481,6 +483,11 @@ def start_candidates(game):
                 chosen.append(items[i])
         out[stage] = chosen
     return out
+
+
+def start_block(game, stage, start):
+    """The block of the stage that is on when a mission begins at the point (+0xD4 of the mission data block)."""
+    return next((m.block for m in missions(game) if m.stage == stage and m.start == start), -1)
 
 
 def starts(game):

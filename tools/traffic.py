@@ -13,8 +13,7 @@ Vehicles that drive are not placed by sector records (those are parked, see miss
     word 5  speed in percent: that many hundredths of a frame of the route per update
     word 7  filled in by the game with the task
 
-The traffic of a stage is the sum of the commands its missions run: several missions (of several sets) put the same
-car on the same route, so records that repeat as a whole are kept once.
+Which vehicles drive is up to the mission (its events are in missions.json); this reads the routes they name.
 
 A route is a motion: `{table, frames, type, flags}` (`FUN_824e9e98` picks the interpolation from `type` and `flags`, the
 readers are `FUN_824e9610` for the position and `FUN_824e9730` for the angle). The table holds the position keys at [0]
@@ -31,7 +30,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import layout
-import mission
 
 BLOB_BASE = 0x8CB00000
 TABLES = {
@@ -42,6 +40,12 @@ TABLES = {
     "5": (0x82C9E908, 0x82CA5C20, 16, 0x82C9E988),
     "6": (0x82C93958, 0x82C9CEB0, 16, 0x82DE71D0),
 }
+
+# FUN_00411170: two trains of four carriages that go by once, tree, list of pictures (in the console's program), routes, solids and what hits
+# the skater. The motions keep the carriages in line behind the first
+TRAINS = {"5": (0x20C0CB10, 0x82DEEC28, (0x20C5C8C8, 0x20C5CA14), 0x20C427DC, 0x20C419B4)}
+
+ROUTES = {"1": 8, "2": 1, "3": 4, "5": 2, "6": 0}
 
 
 def _dc(p):
@@ -65,20 +69,10 @@ def read(image, game, stage="1"):
     def f(a):
         return struct.unpack_from(">f", data, a - BLOB_BASE)[0]
 
-    cars = []
-    seen = set()
-    used = set()
-    for m in mission.missions(game):
-        if m.stage != stage:
-            continue
-        for w in m.commands:
-            if w[0] == 9 and w[2] < count and w[2:6] not in seen:
-                seen.add(w[2:6])
-                cars.append({"type": w[2], "route": w[3], "phase": w[4] / 10000.0, "speed": w[5] / 100.0})
-                used.add(w[3])
     paths = {}
-    for k in sorted(used):
-        p = _dc(u(routes + 4 * k))
+    trains = TRAINS[stage][2] if stage in TRAINS else ()
+    for k in list(range(ROUTES[stage])) + ["train_%d" % n for n in range(len(trains))]:
+        p = _dc(u(routes + 4 * k)) if isinstance(k, int) else _dc(trains[int(k[6:])])
         if not (BLOB_BASE <= p < BLOB_BASE + len(data) - 16):
             continue
         mdata, frames = b(p), b(p + 4)
@@ -95,7 +89,9 @@ def read(image, game, stage="1"):
         ang = [[b(ang_keys + 16 * i)] + [struct.unpack_from(">i", data, ang_keys + 16 * i + 4 + 4 * j - BLOB_BASE)[0]
                                          for j in range(3)] for i in range(n_ang)]
         paths[str(k)] = {"frames": frames, "pos": pos, "ang": ang}
-    return {"cars": cars, "paths": paths}
+        if not isinstance(k, int):
+            paths[k]["line"] = [round(f(b(mdata + 16 * n) + 12), 3) if n else 0.0 for n in range(4)]
+    return {"paths": paths}
 
 
 def main(argv):
@@ -107,7 +103,7 @@ def main(argv):
     image = open(os.path.join(exe, "image.bin"), "rb").read()
     for stage in sorted(TABLES):
         info = read(image, game, stage)
-        print("stage %s: %d cars on %d routes" % (stage, len(info["cars"]), len(info["paths"])))
+        print("stage %s: %d routes" % (stage, len(info["paths"])))
     return 0
 
 

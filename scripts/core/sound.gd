@@ -2,44 +2,74 @@ class_name Sound
 extends Node
 # Music and effects. One music voice, a few effect voices; streams are read from assets/audio as they are asked for.
 #
-# Which track belongs to which screen is partly known: the title starts BGM number 0x9D of the game's table of
-# streams, which is ROCK_M. The garage and stage playlists are a choice, not data of the game (see docs/screens.md).
+# The music is started by the numbers of the game; which one a screen or a stage starts is read from its code.
 
 const MUSIC := "audio/music/"
 const EFFECTS := "audio/sounds/"
 const VOICES := 6
+const SHARED := "sounds/e_se_seq_e_se%03d.ogg"
+const SHARED_GO_ON := [0, 1, 2, 3, 4, 5, 6, 12, 13, 14, 15, 18]     # those of the shared ones that go on until they are ended (0x81C638)
+const OWN := 33                        # and the second bank of the skater who plays
+const STAGE := 34                      # the bank of the stage, which has the voices of its people,
+const STAGE_SEQ := 35                  # and the sounds of its sequences
+const SEQUENCES := {"1": "sounds/s_shibuya_seq_s_shi%03d.ogg", "2": "sounds/s_kogane_seq_s_kog%03d.ogg", "3": "sounds/s_benten_seq_s_ben%03d.ogg"}
+const COMMON := 32                     # asked for as a kind of enemy: the bank every stage has
+# how far a sound is heard, the parts of that at which it is quiet and still loud, and the levels between (0x81A798, FUN_00596C80)
+const HEARD := 1000.0
+const QUIET_FROM := 0.5
+const LOUD_TO := 0.05
+const FULL := 127.0
+const LOW := -60.0
+const QUIET := 0.125
 
-# the menu effects of the system bank, by what they are used for here (picked by length and position in the bank)
+# the effects of the system bank by the numbers the menus start them with (FUN_00418200, first argument 1)
 const MOVE := "sys_se_e_s000.ogg"
-const CONFIRM := "sys_se_e_s010.ogg"
-const BACK := "sys_se_e_s004.ogg"
-const START := "sys_se_e_s012.ogg"
+const CONFIRM := "sys_se_e_s001.ogg"
+const BACK := "sys_se_e_s003.ogg"
+# the effects of tagging, from the same bank: a step done (by its place in the chain), a gesture missed, no can left, the last step
+# of a spot, a small spot
+const TAG_STEPS := ["sys_se_e_s004.ogg", "sys_se_e_s005.ogg", "sys_se_e_s006.ogg", "sys_se_e_s007.ogg", "sys_se_e_s008.ogg", "sys_se_e_s009.ogg"]
+const TAG_MISSED := "sys_se_e_s010.ogg"
+const TAG_EMPTY := "sys_se_e_s011.ogg"
+const TAG_DONE := "sys_se_e_s012.ogg"
+const TAG_SMALL := "sys_se_e_s013.ogg"
 
-# the effects of the stage. The renders e_se000 to e_se018 turned out to be the events of the common bank (a dog, gunfire ...),
-# not the skater's own sounds, so nothing is played for these until the right programs are found (see docs/screens.md).
-const JUMP := "sfx/sfx_701bdd2a64.wav"   # provisional: sounds 7, 5, 1 and 6 of the character bank, picked by length
-const LAND := "sfx/sfx_5ab2d630cb.wav"
-const FALL := "sfx/sfx_8c573c9d2f.wav"
-const BOOST := "sfx/sfx_4ed33103cf.wav"
+const MUSIC_BUS := "Music"
+const EFFECTS_BUS := "Effects"
 
 static var main: Sound
+static var character := 0              # the one who plays
+static var stage := ""
 
 var _music: AudioStreamPlayer
+var _talk: AudioStreamPlayer
 var _voices: Array = []
 var _next := 0
 var _cache: Dictionary = {}
+static var _banked: Dictionary = {}
 var _playing := ""
 var _playlist: Array = []
 var _queue_index := 0
+var _again := -1
 
 
 func _init() -> void:
 	main = self
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for name: String in [MUSIC_BUS, EFFECTS_BUS]:
+		if AudioServer.get_bus_index(name) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, name)
+	Settings.mix()
 	_music = AudioStreamPlayer.new()
+	_music.bus = MUSIC_BUS
 	add_child(_music)
 	_music.finished.connect(_on_music_finished)
+	_talk = AudioStreamPlayer.new()
+	add_child(_talk)
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
+		p.bus = EFFECTS_BUS
 		add_child(p)
 		_voices.append(p)
 
@@ -74,9 +104,12 @@ func play_music(name: String, loop: bool = true) -> void:
 	_start_music(name, loop)
 
 
-func play_playlist(names: Array) -> void:
-	# tracks one after the other, in the order given, then again
-	_playlist = names.duplicate()
+func play_tune(number: int) -> void:
+	# the lists of the game (tools/playlists.py): an introduction, then a round of tracks with the pieces that join them
+	var lists: Variant = Assets.json("playlists")
+	var entry: Dictionary = lists[number] if lists is Array and number < lists.size() else {"tracks": [], "again": -1}
+	_playlist = entry["tracks"].duplicate()
+	_again = int(entry["again"])
 	_queue_index = 0
 	if _playlist.is_empty():
 		return
@@ -105,7 +138,10 @@ func _start_music(name: String, loop: bool) -> void:
 func _on_music_finished() -> void:
 	if _playlist.is_empty():
 		return
-	_queue_index = (_queue_index + 1) % _playlist.size()
+	_queue_index = _queue_index + 1 if _queue_index + 1 < _playlist.size() else _again
+	if _queue_index < 0:
+		stop_music()
+		return
 	_start_music(_playlist[_queue_index], false)
 
 
@@ -118,18 +154,42 @@ func effect(name: String) -> void:
 	_play_stream(_stream(EFFECTS + name))
 
 
+## The file of a sound of a bank (tools/sosb.py), by the member of the archive the bank is and the number in it.
+static func of_bank(member: int, number: int) -> String:
+	var item := _banked_as(member, number)
+	return "" if item.is_empty() else "sfx/" + str(item["file"])
+
+
+static func _banked_as(member: int, number: int) -> Dictionary:
+	if _banked.is_empty():
+		for item: Dictionary in Assets.json("audio/sfx").get("sounds", []):
+			for use in item["uses"]:
+				_banked[Vector2i(int(use[0]), int(use[1]))] = item
+	return _banked.get(Vector2i(member, number), {})
+
+
 func voice(index: int) -> void:
 	# the streams the game keeps in its voice slots: 0 is the "Jet Set Radio" call of the title screen
 	_play_stream(_stream("audio/voices/voice_%d.ogg" % index))
 
 
-func _play_stream(stream: AudioStream) -> void:
+func say(index: int) -> void:
+	# the talk that belongs to a shot of a scene; there is one at a time, and -1 ends it
+	_talk.stop()
+	_talk.stream = _stream("audio/voices/dj_%03d.ogg" % index) if index >= 0 else null
+	if _talk.stream:
+		_talk.play()
+
+
+func _play_stream(stream: AudioStream, gain := 1.0) -> AudioStreamPlayer:
 	if stream == null:
-		return
+		return null
 	var player: AudioStreamPlayer = _voices[_next]
 	_next = (_next + 1) % VOICES
 	player.stream = stream
+	player.volume_db = linear_to_db(maxf(gain, 0.0001))
 	player.play()
+	return player
 
 
 static func sfx(name: String) -> void:
@@ -137,9 +197,79 @@ static func sfx(name: String) -> void:
 		main.effect(name)
 
 
+## A sound of the enemies (FUN_0050AA50): below 0 one of those they share, or else the kind times 0x10000 and the number in its bank.
+static func foe(id: int, gain := 1.0) -> AudioStreamPlayer:
+	var file := _foe_file(id)
+	return main._play_stream(main._stream("audio/" + file), gain) if main and file != "" else null
+
+
+static func _foe_file(id: int) -> String:
+	if id >> 16 == STAGE_SEQ:
+		return SEQUENCES[stage] % (id & 0xFFFF) if SEQUENCES.has(stage) else ""
+	return SHARED % (id & 0xFFFF) if id < 0 else of_bank(_foe_bank(id >> 16), id & 0xFFFF)
+
+
+static func _foe_bank(kind: int) -> int:
+	var made: Dictionary = Assets.json("audio/sfx")
+	return int(made.get("common", -1) if kind == COMMON else made["characters"][character]["effects"] if kind == OWN else made["stages"].get(stage, -1) if kind == STAGE else made.get("enemies", {}).get(str(kind), -1))
+
+
+## Whether a sound of the enemies goes on until it is ended.
+static func goes_on(id: int) -> bool:
+	return (id & 0xFFFF) in SHARED_GO_ON if id < 0 else _banked_as(_foe_bank(id >> 16), id & 0xFFFF).get("looping", false)
+
+
+## The stream of a sound of the enemies for a player of its own, turning round where the bank says when it goes on.
+static func foe_stream(id: int) -> AudioStream:
+	var file := _foe_file(id)
+	if main == null or file == "":
+		return null
+	return _on(file, {} if id < 0 else _banked_as(_foe_bank(id >> 16), id & 0xFFFF)) if goes_on(id) else main._stream("audio/" + file)
+
+
+## The stream of a sound of a bank that turns round until it is ended.
+static func going_on(member: int, number: int) -> AudioStream:
+	var file := of_bank(member, number)
+	return _on(file, _banked_as(member, number)) if main and file != "" else null
+
+
+static func _on(file: String, item: Dictionary) -> AudioStream:
+	var key := "%s on" % file
+	if not main._cache.has(key):
+		var made := main._stream("audio/" + file)
+		if made:
+			made = made.duplicate()
+			if made is AudioStreamWAV:
+				made.loop_mode = AudioStreamWAV.LOOP_FORWARD
+				made.loop_begin = int(item["loop"][0])
+				made.loop_end = int(item["loop"][1])
+			else:
+				made.loop = true
+		main._cache[key] = made
+	return main._cache[key]
+
+
+## How loud something is so far away (FUN_00417620).
+static func loudness(far: float, carries := HEARD) -> float:
+	if far >= carries * (1.0 - QUIET_FROM):
+		return QUIET
+	var level := FULL if far <= carries * LOUD_TO else (FULL - LOW) * (carries * (1.0 - QUIET_FROM) - far) / (carries * (1.0 - QUIET_FROM - LOUD_TO)) + LOW
+	return (level + 127.0) / 255.0
+
+
 static func call_voice(index: int) -> void:
 	if main:
 		main.voice(index)
+
+
+static func radio(number: int) -> void:
+	if main:
+		main._play_stream(main._stream("audio/voices/radio_%02d.ogg" % number))
+
+
+static func talk(index: int) -> void:
+	if main:
+		main.say(index)
 
 
 static func music(name: String, loop: bool = true) -> void:
@@ -147,9 +277,22 @@ static func music(name: String, loop: bool = true) -> void:
 		main.play_music(name, loop)
 
 
-static func playlist(names: Array) -> void:
+## A song that is not one of the soundtrack, by its file.
+static func song(file: String) -> void:
 	if main:
-		main.play_playlist(names)
+		main._playlist = []
+		main._music.stream = main._stream(file)
+		main._playing = file
+		main._music.play()
+
+
+static func tune(number: int) -> void:
+	if main:
+		main.play_tune(number)
+
+
+static func plays() -> bool:
+	return main != null and main._playing != ""
 
 
 static func silence() -> void:

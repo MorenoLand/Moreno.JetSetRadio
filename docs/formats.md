@@ -108,25 +108,48 @@ rotation and scale"). The game places them from lists of entries, in the archive
 s32 id            -1 = unused, below -1 = end of a run
 f32 x, y, z
 s32 rx, ry, rz    65536 per turn
+f32 sx, sy, sz    scale, only in the lists of 13 words
 ...               10 or 13 words per entry in all
 ```
 
 An id selects an object pointer in an object table and a texture list in a parallel list table, both in the executable's data.
-Entry lists are reached through a block table (one pointer per sector of the stage, 63 to 72 of them): either each pointer
+Entry lists are reached through a block table (one pointer per block of the stage: 63, 114, 46, 71 and 81 in stages 1, 2, 3, 5 and 6): either each pointer
 leads to a null-terminated array of entry pointers, or to entries laid out one after another. The addresses of the block,
 object and list tables are those of the retail executable and are listed in `tools/layout.py`.
 
-The placement matrix is `T * Rz * Ry * Rx` (the point is turned about X first). Objects with their own rotation use the same
+The placement matrix is `T * Rz * Ry * Rx * S` (the point is turned about X first). Objects with their own rotation use the same
 order, or Y, X, Z when the evaluation flag `0x20` is set.
 
 Besides these lists, the game creates **props** as tasks when the player enters a block (traffic cones, bicycles, signs, bins). Their
 entries have the same first seven words and ten or more in all; the object and list tables are indexed by a type number
-(28 types in stage 1, up to 92 in stage 2). `tools/layout.py` reads them like the other families.
+(28 types in stage 1, up to 92 in stage 2). `tools/layout.py` reads them like the other families, `tools/props.py` adds what the
+game does with them.
 
-The objects of the family with no list table (stage 1: the fourth family of `layout.FAMILIES`) hold only volume chunks: convex
-columns of 100 to 800 units, up to 750 units tall, placed once or up to 38 times. They are not walls the skater collides with (on
-the street of stage 1 they cover a quarter of the ground, and across sidewalks and trees they blocked where nothing is drawn).
-They behave like the zones of the stage's sectors; what the game uses them for is not known.
+A third table per stage gives each type its **hull**, a tree of 0x44-byte nodes in the space of the placement:
+
+```
+u16 shape         0 none, 2 sphere, 3 capsule, 4 box, 6 mesh
+u16 category
+u32 data          sphere: centre and radius; capsule: two points and radius; box: eight corners;
+                  mesh: {points, strip records, u16, u16 number of records}, the records of the stage collision
+u32 marks
+f32 x, y, z       s32 rx, ry, rz        f32 sx, sy, sz        f32 the point its movement is taken from
+u32 child, u32 sibling
+```
+
+A character has such a tree too (`+0x6C` of its record in the `PLAY` container): the objects of its first tree in the same order, a
+sphere each. The spheres move with the bones, and a prop is hit when one of them touches its hull.
+
+**Blocks**: a variable of the executable points to `{records, count}`, the zones of the stage. A record is 0x38 bytes: bounds (six
+floats), `{cells, count}` the zone is made of, `{cells, count}` cut out of it, the group and the number of the block in its group
+(the sizes of the groups are set by the stage's start routine). A cell is six points and six normals; a point is inside when it is
+behind all of them. Another table lists for each block the ones that are switched on with it. A mission names the block it begins
+in at `+0xD4` of its data block.
+
+The objects of the family with no list table (stage 1: the fourth family of `layout.FAMILIES`) hold only volume chunks: closed
+bodies of 100 to 800 units, up to 750 units tall, placed once or up to 38 times. They are the shadows of the buildings: each is drawn
+with its block, and whatever lies inside of one is darkened with black at 127/255, like the shadow of the skater. All their edges run
+one way in one face and the other way in its neighbour, so above a point inside there is one more face that looks up than down.
 
 Vehicles come from the mission sets (see "Mission blocks"). Some trees are collision meshes drawn in flat debug colours; they are
 left out of the exported stages.
@@ -202,7 +225,7 @@ Polygon list: 16-bit units, ended by `0xFF`. A header is `type | flags << 8`.
 | 0 to 5 | bits chunks (type 1 sets the alpha blend modes from the flags) | 1 |
 | 8, 9 | texture id in the second word, bits 0 to 12 | 2 |
 | 16 to 23 | material; one `0xAARRGGBB` word each for diffuse, ambient, specular as selected by bits 0 to 2 of `type - 16` | 2 + size |
-| 56 to 58 | volume chunks (seen only as type 56, triangles of three indices); the models that carry them are large zone columns, see below | 2 + size |
+| 56 to 58 | volume chunks (seen only as type 56, triangles of three indices); a body whose inside is dark: the shadow of a building, see above, or of a figure | 2 + size |
 | 64 | strip, no texture coordinates | 2 + size |
 | 65 | strip with texture coordinates in 1/256 units | 2 + size |
 | 66 | strip with texture coordinates in 1/1024 units | 2 + size |
@@ -300,7 +323,12 @@ with a byte stream: the minimal standard generator `x' = 48271 * x mod (2^31 - 1
 `(x' + x' / 255) & 0xFF`. The members are stored as they are; the music and the sound effects are Ogg Vorbis.
 
 Music file names are the names of the original's streams with the ending changed (`ROCK_M.ADX` is `ROCK_M.OGG`). The executable
-keeps the stream names in a table of 24-byte records at `0x82C910C8`, in alphabetical order, and starts a track by its number.
+keeps the stream names in a table of 24-byte records at `0x82C910C8`, in alphabetical order.
+
+The game starts its music by the number of a playlist. The PC executable has 200 of them at `0x820D78`, 12 bytes each:
+`{first entry, mode, flag}`. An entry is `{track, next entry}`, the track an index into the names (`0x804000` there), and the last entry
+leads back into the list or to nothing: a stage starts with a burst of noise and the station call and then goes round its songs with
+the short pieces that join them. The talks of the DJ are the members of `SND_DJTALK.AFS`, by number.
 
 ### Sound banks
 
@@ -378,6 +406,10 @@ loaded at `0x20AD0000`) are the people of the stages: 17 to 23 object trees of e
 units tall, each with its own face and clothing sheet (128x128). A table in the executable gives the model and the texture
 list for every character type. The trees are in their rest pose; motions and the code that places people were not decoded.
 
+The other blobs are the enemies, a texture pack and after it the models and motions of a kind, loaded at `0x20A00000`. Which tree, which
+motions and which numbers a kind has is in the executable (`tools/enemies.py`). Members 44 and 45 are the pictures and models of the effects all
+kinds share, loaded at `0x20FF0000` with addresses from `0x8CFF0000`.
+
 Not decoded yet: motions, where people are spawned, and the sound bank layouts.
 
 ## Spray cans
@@ -391,8 +423,8 @@ of the first table (`0x82383588`; update `0x823758D0`, draw `0x82375608`):
 | +0 | 12 | x, y, z |
 | +12 | 4 | kind: 0 is the small yellow can, anything else the larger teal one |
 
-A small can is a sphere of radius 5 that comes back 3600 updates after it was touched; a large one has radius 7.5 and is taken for
-good. They spin once in 29 frames. The models, the spin motions and the picture are not in the stage files: the objects are in the
+A small can is a sphere of radius 5, a large one of 7.5. Either comes back 3600 updates (two minutes) after it was touched, unless an
+enemy threw it down. They spin once in 29 frames. The models, the spin motions and the picture are not in the stage files: the objects are in the
 `main` block of `PLAYER.AFS` (member 16, loaded at `0x8C8E1000`; the small can at `0x8C8E1AEC` with its motion at `0x8C8EADD0`, the
 large one at `0x8C8E283C` and `0x8C8EAE98`), drawn with the first picture of the `XTFE` block after it (member 17, a 256x256
 sheet of item faces). Each mission set has cans of its own; `tools/mission.py` joins them (`stages.json`, `cans`).
@@ -402,21 +434,42 @@ lists the item tasks pick by number (the cans use 8 to 11).
 
 The two other tables are 20-byte records `{x, y, z, kind, taken}` (tasks `0x82386718`) and 24-byte records
 `{x, y, z, kind, type, taken}` (tasks `0x82385EE8`). The types (10 to 14, 44 to 48, 78 to 82) select a flag in the saved progress
-when the item is taken. The 24-byte records are the Graffiti Souls (the missions ask to collect them all). The 20-byte table is
-not placed (it is drawn as a flat grey can). The souls are placed in the stages (`items_b`, `items_c` in `stages.json`, models `item_b0`, `item_b1`,
+when the item is taken. The 24-byte records are the Graffiti Souls (the missions ask to collect them all). The 20-byte records are
+health: kind 0 gives 20 % (radius 5), the other one 50 % (7.5), once. Both have an edge, a shell whose back faces are seen. They are placed in the stages (`items_b`, `items_c` in `stages.json`, models `item_b0`, `item_b1`,
 `item_c` in `items.glb`) and taken for good.
 
-## Picture-strip scenes (`DEMO30.AFS`)
+## Story scenes (`DEMO01.AFS` .. `DEMO35.AFS`)
 
-The story scenes of the opening are data blocks at `0x8C800000` (member 0 of the archive; member 1 holds one picture per
-page). The block starts with three pointers: the end of the subtitle records, a block with the three page pointers
-followed by the subtitle records, and a table of texture lists. Each page is a tree of quads lying flat on a grey table
-(one picture quad pair and a large untextured square) and has its own camera path (the record with tag `0x01C1`, see
-Menu data blocks); the page lasts as many frames (30 a second) as its camera path.
+The talks of the DJ, the comic strips and the films between the chapters share one layout: member 0 is a data block at
+`0x8C800000` (big endian), member 1 holds the pictures. The block starts with pointers to the commands, the shots and the texture
+lists.
 
-Subtitle records are 28 bytes, big endian: `0`, `4`, page, first frame, text pointer, length in frames, language
-(0 Japanese in Shift JIS, 1 English, 2 German, 3 French, 4 Spanish); `$n` is a line break. After the lines come records
-of type 13 and 16 that end the scene. The scenes `DEMO31` .. `DEMO35` have another layout and are not read.
+A shot is `{camera, light, objects}`: `{camera record, camera motion}` (tag `0x01C1`, see Menu data blocks), two light pointers and
+a null-terminated list of pointers to objects `{tree, motion or 0, texture list or 0, flags}`. Without a texture list the last one
+stays. A shot lasts as long as its longest motion, 30 frames a second.
+
+| Object flag | Drawing |
+| --- | --- |
+| `0x01` | brightness per corner, `max(v, 0) + ambient` up to 1, `v` the light from the front times its strength; corners with a colour of their own keep it |
+| `0x02` | hard edge: where `v + bias` is not below 0 the light colour, elsewhere the shade colour |
+| `0x20` | like `0x01`; strips can ignore the light or the ambient part, and strips with flag `0x40` take their texture from the normal: `(n.xy + 1) / 2` |
+| `0x08` | shadow volumes (chunk 58), pulled out along the light; what lies inside is darkened with black at 127/255 |
+| `0x10` | the motion starts again at its end |
+| `0x40`, `0x80`, `0x100` | a wall with the small, large or extra large graffiti the player has chosen in place of its texture |
+
+A light is `vec3 direction, f32 strength, f32 ambient, u32 colour`, the second of the pair with a `u32` shade colour after it. The
+first is for the flags `0x01` and `0x20`, the second for `0x02` and `0x08`.
+
+Commands are 28-byte records `{type, shot, frame, ...}`: 4 is a line of text `{text, length in frames, language}` (0 Japanese in Shift
+JIS, 1 English, 2 German, 3 French, 4 Spanish; `$n` breaks the line), 13 starts a voice `{number}`, 16 ends the list.
+
+The PC executable has the rest: the pictures of the texture lists (`0x854BF0`, a list for each scene of pairs `{{list, count}, addresses}`
+in the order of the lists of the block, an address is the place in member 1 plus `0x8C800000`), the voice of each shot (`0x854AC0`, members
+of `SND_DJTALK.AFS`, -1 none) and the table of the scenes (`0x8DDB18`, 0x4C bytes each: number, area, chapter mask, order, name, at
+`+0x44` the scene that follows or -1, at `+0x48` flags: 1 can be skipped, 2 comes back to the mission).
+
+A shot counts as over 14 frames after its last one, and the next is brought in 30 frames before that; the last one fades to black
+over its final 31. The picture is framed by black bars of 70 and 90 lines (of 480).
 
 ## Bitmap fonts (PC release)
 
@@ -425,11 +478,67 @@ the number of table entries plus one, a table from UTF-16 code to glyph number p
 `i16` x offset, `u16` advance, `u16` left, top, right, bottom) and the picture (two bytes a pixel: luminance, then
 alpha). The advance of the italic menu font is not the width of a letter: letters are drawn as wide as their rectangle.
 
+## Letters of a graffiti (`FONT3DE.AFS`, `FONT3DJ.AFS`, `FONT3DTEX.AFS`)
+
+One member is one letter: 62 Latin ones (the digits, then the letters, each after its forms with an accent) and 72 katakana. A member
+is loaded at `0x8C800000` and holds five object trees one after the other: the plain shape, then the ones for left, up, right and down.
+Their strips are the same, so that the vertices can be blended by number; the place of the root is not used. A voiced katakana has a second
+object for its mark. The strips name the texture 0, 1 or 2 (face, edge, side) of a pattern; a member of `FONT3DTEX.AFS` is one of the
+128 patterns with these three textures. The game draws the letters without light.
+
+`tools/letters.py` writes them to `ui/letters.bin` (little endian). A part of a letter in `screens.json` says where it begins (`at`) and
+holds `corners` places for each of the five shapes (three floats), `corners` texture coordinates (two floats) and `triangles` times three
+corner numbers (`int32`).
+
 ## Graffiti spots
 
-A spot is a record of the stage archive that no table points at. Words (big endian): `+0x00` size class (2 square, 3
-wide), `+0x04` position, `+0x1C` scale (1, 1, 1), `+0x58` eight points of its volume, `+0xE8` mask of the pictures that may
-be drawn, `+0xEC` pointer to the standing points (0x20 bytes each, first three floats the position) with the count at
-`+0xF0`, `+0xF4` pointer to 0xB0 byte stroke records with the count at `+0xF8`, `+0xFC` an object tree whose first piece
-is the frame of the spot and the second the quad for the picture. The pictures are 16 bit ARGB 4-4-4-4 words without a
-header in `E_GRF.AFS` members 5 to 115: 37 each of 256 x 256, 256 x 128 and 128 x 128 pixels (by member size).
+Each stage archive has a table of six pointers, one for each district of the stage, to null-terminated lists of spot records (its place
+is in `tools/spots.py`). A mission names a spot by district and number. Words (big endian): `+0x00` size class (1 small, 2 square, 3 wide:
+the small, large and extra large pictures), `+0x04` position, `+0x34` the direction out of the wall, `+0x40` place and scale of the
+marker, `+0x58` a point on each of the six sides of its volume and `+0xA0` their outward normals, `+0xE8` mask of the gestures' pictures,
+`+0xEC` pointer to the standing points (0x20 bytes each, first three floats the position) with the count at `+0xF0`, `+0xF4` pointer to
+0xB0 byte stroke records with the count at `+0xF8`, `+0xFC` an object tree with the frame of the spot and the triangles of the picture.
+A small spot has no points: it is sprayed in passing.
+The pictures are 16 bit ARGB 4-4-4-4 words without a
+header in `E_GRF.AFS` members 5 to 115: 37 each of 512 x 128, 256 x 128 and 128 x 128 pixels (by member size). Members 0 to 4 are what
+the rivals have on the walls: 256 x 256, compressed.
+
+`+0x100` points at a second tree of the same shape for the paint, its nodes {words, child, sibling}: a word a vertex, the stroke that
+covers it in the high half and how far into the stroke (0 to 288) in the low half. Stroke 25 is the square of the rivals' mark, which is there from the
+start; the mission's `load` says whose it is. The record of a character has a spot of the same layout at `+0x74`: the piece on the back of
+a rival, whose triangles go with the bones.
+
+## Missions
+
+`MISSIONDATA.AFS` holds 53 members with the rules, `MISSIONSET.AFS` 64 with the placements; `tools/missions.py` names the fields it reads.
+An event is 32 bytes, the kind and seven arguments; a list ends with kind 0. The triggers that start a list:
+
+| Table | Record | Starts when |
+| --- | --- | --- |
+| `+0x34` lines | corners and normal, mask, mask now, used, events | the skater crosses the four corners from a side in the mask (`0x10000` along the normal, `0x20000` against it) |
+| `+0x44` scores | score, events | the score reaches it |
+| `+0x3C` tags | count, district (6: all), events | as many of the counted spots are done |
+| `+0x38` near | 1, number, district, -, on, events | that spot is being sprayed |
+| `+0x40` taken | event, done, -, events | the rival the event (kind `0xC`) brought has been sprayed |
+| `+0x48`, `+0x4C` | event, -, on, events | the group of the event woke, or is done (a car at the end of its route) |
+| `+0x50` routes | event, done, events | the route of the event is done |
+
+A set has two more tables for the enemies. `+0x10`, per district, lists the graphs they find their way by: a count, the boxes and a
+4x4 matrix into the space of the boxes (or 0). A box is 44 bytes: low and high corner, middle, count and list of its ways, each the
+number of the next box and the place where they meet. `+0x18` lists the groups the events `2` and `3` bring; a group is a list of squads
+of five words, ended by -1: kind, the test that wakes it, the numbers of the test, a count and the place (position, turn, number of members).
+The tests are 0 the skater inside four corners, 1 ahead of the squad within an angle and a distance, 2 and 3 over a line (3 one way
+only), 4 near it, 5 inside four corners that turn with it. The place of the kinds `0x1A` to `0x1D` is a list of as many records of 28 bytes as
+the count says, position, turn and a number: the first is the post itself, in the others the number is 0 for a guard and else a parked vehicle.
+Kind `0xE` is a car: `count` records of 20 bytes, position, speed and what it does there (1 to 8 slides, 9 and 10 spins, 11 straightens up,
+12 falls, 13 hits a wall, 15 stops). The kinds `8`, `0xA`, `0xD`, `0xF`, `0x18` and `0x20` have a ring of `count` records of 24 bytes:
+position, speed, distance to the next and flags (1 the other way round, 2 fast from here, 4 shooting from here, 8 to rest at, `0x10`
+where they come in), with the number of members in the upper half of the flags of the first. The kinds `0x11` and `0x15` have `count`
+places of 16 bytes, position and turn, they go round. The kinds `0x12` to `0x14` have 28-byte records: he himself with the number of his
+look, and the places of what he throws down with its number (3 and 4 a small and a large can, 5 and 6 the health items). `+0x1C` lists the spots enemies carry, records
+like the spots of a stage in the space of the figure: event `3` brings group `a` with spot `b` on it, and with 1 as its fourth
+word the spot would count for the mission (no mission does that).
+
+One table is looked at in a tick, in a round of nine. Kind `0x11` wins the mission and `0x12` loses it; when the time (`+0xE4`, seconds) is
+over the mission is lost, or won if its type is 2. `+0x64`, `+0x68` and `+0x6C` list, for each district, the spots that count, those the
+mission leaves out and those with the other marker.

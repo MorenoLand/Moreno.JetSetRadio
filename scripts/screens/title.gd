@@ -34,8 +34,12 @@ var _blink := 0.0
 var _mix := 0.0               # 0 = logo as in the intro, 1 = logo as in the menu
 
 
+const MENU_TUNE := 3
+
+
 func _ready() -> void:
-	Sound.music("rock_m.ogg")
+	Sound.silence()
+	Sound.talk(157)      # the call of the station; the music begins with the menu
 	var info := Assets.screen("title")
 	_make_views()
 	_build_3d(info)
@@ -217,7 +221,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				_skip_intro()
 			Phase.WAIT:
 				_phase = Phase.MENU
-				Sound.call_voice(0)      # the DJ calls the station: the first voice stream the game keeps
+				Sound.sfx(Sound.CONFIRM)
+				# FUN_004BDC80
+				Sound.tune(MENU_TUNE)
 				_show_menu()
 			Phase.MENU:
 				_choose()
@@ -266,7 +272,8 @@ func _choose() -> void:
 		1:
 			finished.emit("slots", {"mode": "load"})
 		2:
-			finished.emit("garage", {"tutorial": true})
+			# FUN_004BDC80: the practice, always with the first character
+			finished.emit("loading", {"character": 0, "stage": Progress.STAGES[0], "mission": Progress.member_of(0, 4)})
 		3:
 			finished.emit("pages", {"page": "achievements"})
 		4:

@@ -33,6 +33,8 @@ class Builder:
         return len(self.views) - 1
 
     def _accessor(self, view, component, count, kind, minimum=None, maximum=None, normalized=False):
+        if not count:
+            raise ValueError("an empty list is not allowed in a model file")
         acc = {"bufferView": view, "componentType": component, "count": count, "type": kind}
         if minimum is not None:
             acc["min"] = minimum
@@ -42,19 +44,22 @@ class Builder:
         self.accessors.append(acc)
         return len(self.accessors) - 1
 
-    def image(self, key, png_bytes):
+    def image(self, key, png_bytes, held=False):
+        """The number of a picture. A held one shows its last row past the edge, any other one starts again."""
         if key not in self._image_index:
             view = self._view(png_bytes)
             self.images.append({"bufferView": view, "mimeType": "image/png"})
-            self.textures.append({"source": len(self.images) - 1, "sampler": 0})
+            self.textures.append({"source": len(self.images) - 1, "sampler": int(held)})
             self._image_index[key] = len(self.textures) - 1
         return self._image_index[key]
 
-    def material(self, texture_index, color, double_sided, mask, blend=False, unlit=True):
-        key = (texture_index, color, double_sided, mask, blend, unlit)
+    def material(self, texture_index, color, double_sided, mask, blend=False, unlit=True, name=None):
+        key = (texture_index, color, double_sided, mask, blend, unlit, name)
         if key not in self._material_index:
             m = {"pbrMetallicRoughness": {"baseColorFactor": list(color), "metallicFactor": 0.0, "roughnessFactor": 1.0},
                  "doubleSided": double_sided}
+            if name:
+                m["name"] = name
             if unlit:
                 m["extensions"] = {"KHR_materials_unlit": {}}
             if texture_index is not None:
@@ -195,8 +200,11 @@ class Builder:
             "buffers": [{"byteLength": len(self.blob)}],
             "bufferViews": self.views,
             "accessors": self.accessors,
-            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
+            "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": wrap, "wrapT": wrap} for wrap in (10497, 33071)],
         }
+        if not self.blob:
+            # a tree of bare nodes: an empty buffer is not allowed
+            doc = {k: v for k, v in doc.items() if k not in ("buffers", "bufferViews", "accessors")}
         if any("extensions" in m for m in self.materials):
             doc["extensionsUsed"] = ["KHR_materials_unlit"]
         if self.animations:

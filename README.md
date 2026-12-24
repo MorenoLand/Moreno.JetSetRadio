@@ -1,12 +1,11 @@
-# Jet Set Radio
+This is a port of Jet Set Radio (the Xbox 360 arcade release) to Redot / Godot. It reads the game's files from your own copy of the game;
+no game data is included in this repository.
 
 > **WIP:** work in progress, not playable as a game yet.
 
-A port of Jet Set Radio (the Xbox 360 arcade release) to Redot / Godot. It reads the game's files from your own copy of the game;
-no game data is included in this repository.
-
-The front end runs (title, garage, area map, loading) and you can skate around a stage as any of the ten
-characters; missions, tricks and graffiti are not there yet.
+The front end runs (title, garage, area map, loading), the story scenes play and you can skate around a stage as any of
+the ten characters and play its missions: graffiti, lessons, rivals and the police. Some garage screens and the last
+stage are not there yet.
 
 ## What is here
 
@@ -39,15 +38,24 @@ python tools/interface.py
 python tools/skaters.py
 python tools/items.py
 python tools/graffiti.py                      # the pictures that can be sprayed
+python tools/arena.py                         # the last stage
+python tools/cars.py                          # what happens to the parked cars
+python tools/missions.py                      # the rules and placements of the missions
+python tools/crowds.py                        # the people of the missions
+python tools/enemies.py                       # the enemies and what they go by
+python tools/events.py                        # the scenes the missions play inside the stages
+python tools/pits.py                          # where a falling skater is lost
+python tools/lights.py                        # the light of the stages
 python tools/gestures.py "path/to/PC release"   # the spraying gestures (optional)
 python tools/physics.py "path/to/PC release"    # the movement parameters of the skaters
 python tools/collision.py                       # what the skater is tested against in each stage
 python tools/audio.py
 python tools/sosb.py --export
-python tools/pcdata.py "path/to/PC release"      # logos, rating screens, menu art, menu texts (strings.json) and videos (optional)
-python tools/demos.py "path/to/PC release"       # the recorded demonstrations that play on the title (optional)
+python tools/pcdata.py "path/to/PC release"      # logos, rating screens, menu art, menu texts and videos (optional)
+python tools/demos.py                           # the recorded demonstrations that play on the title
 python tools/fnt.py "path/to/PC release/CUSTOM/FONTS.ARC"   # menu and subtitle fonts (optional)
-python tools/comic.py --demo 30                  # the picture-strip scene of the opening (optional)
+python tools/playlists.py --exe "path/to/PC release"  # the music of the screens and stages
+python tools/story.py --exe "path/to/PC release"  # the scenes of the story (optional)
 ```
 
 These write into `build/` and `assets/`, which are ignored by git. Then open this folder with Redot and run the main scene.
@@ -57,12 +65,13 @@ These write into `build/` and `assets/`, which are ignored by git. Then open thi
 | Input | Action |
 | --- | --- |
 | arrow keys / W A S D, or the left stick | move the cursor, skate |
-| Enter / Space, or A | confirm, jump |
-| Shift, or X | boost |
-| C or Z, or the right shoulder button | spray (near a graffiti spot) |
+| Enter / Space, or A | confirm, jump (a demonstration is skipped with Enter or A) |
+| Shift, or the right trigger or X | boost |
+| C or Z, or the left trigger or the right shoulder button | spray (near a graffiti spot), or turn the camera behind the skater |
 | Escape / Backspace, or B | back |
+| Escape / P, or Start | pause a mission: the map of the district, the keys (HELP & OPTIONS), back to the garage |
 | Q / E, R / F, right stick, right mouse button | turn the camera in a stage |
-| M, Tab or Y | in the garage: choose the area on the map (F1 + confirm does too) |
+| arrow keys in the garage | travel between its stops; STREET leads over the map to the skater and into the mission (with F1 on the map offers everything) |
 | F1 | debug: text strip, zone volumes, what the skater ran into |
 | `[` `]` | with F1 on: step through the character's motions in a stage |
 | `,` `.` `/` | with F1 on: sound test, previous / next / again of the bank sounds and effect files |

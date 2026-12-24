@@ -9,17 +9,19 @@ import csv
 import json
 import math
 import os
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
 import glb
+import motion
 import ninja
 import play
 import pvr
 import rig
+import spots
 
-FPS = 30.0
 TURN = 2.0 * math.pi / 65536.0
 
 # Character ids, as the garage and the game number them. The names are the English roster of the executable
@@ -49,11 +51,128 @@ def members(exe_dir):
     return found
 
 
+def hull(data):
+    """The spheres things are hit with: [object of the tree, x, y, z, radius], from the tree of spheres that the record of the
+    character (table B of the container) points to at +0x6C. It has the objects of the first tree, in the same order."""
+    def u32(at):
+        return struct.unpack_from(">I", data, at)[0]
+    out = []
+
+    def visit(at):
+        while at:
+            kind, _, shape = struct.unpack_from(">HHI", data, at)
+            out.append([len(out)] + [round(v, 4) for v in struct.unpack_from(">4f", data, shape)] if kind == 2 else None)
+            visit(u32(at + 0x3C))
+            at = u32(at + 0x40)
+
+    visit(u32(u32(8) + 0x6C))
+    return [ball for ball in out if ball]
+
+
+def points(data):
+    """The named points of the figure, from the lists at +8 of the objects of the same tree: by number [object, x, y, z]."""
+    def u32(at):
+        return struct.unpack_from(">I", data, at)[0]
+    out, seen = {}, [0]
+
+    def visit(at):
+        while at:
+            held, number = u32(at + 8), seen[0]
+            seen[0] += 1
+            for i in range(u32(held + 4) if held else 0):
+                *place, name = struct.unpack_from(">3fI", data, u32(held) + 16 * i)
+                out[name] = [number] + [round(v, 4) for v in place]
+            visit(u32(at + 0x3C))
+            at = u32(at + 0x40)
+
+    visit(u32(u32(8) + 0x6C))
+    return [out[name] for name in sorted(out)]
+
+
+def back(character):
+    """The place on the back a rival is sprayed at, in its own space with the way it looks along z: a point on each of the six sides
+    of the volume to spray from with the normal of the side, where the marker is, and the triangles of the picture with their bones. The record of
+    the character points at it at +0x74; it is laid out like the spots of the stages (spots.py)."""
+    blob = character.blob
+    at = blob.u32(blob.u32(blob.base + 8) + 0x74)
+    f = lambda o, n: [round(v, 4) for v in struct.unpack_from(">%df" % n, blob.data, o - blob.base)]
+    nodes, prims = ninja.read_tree(blob, character.objects, blob.u32(at + 0xFC))
+    worlds = ninja.world_matrices(nodes)
+    quad = spots.corners(prims, worlds, spots.paint(blob, nodes, blob.u32(at + 0xFC), blob.u32(at + 0x100)))
+    return {"volume": [f(at + 0x58 + 12 * k, 3) + f(at + 0xA0 + 12 * k, 3) for k in range(6)], "at": f(at + 0x28, 3),
+            "marker": f(at + 0x40, 6), "quad": quad}
+
+
+def tricks(character):
+    """The names of the grinds and of the jumps with a motion of their own, as numbers of the lists of physics.py. The record points at them
+    at +0x78 and +0x80."""
+    blob = character.blob
+    record = blob.u32(blob.base + 8)
+    return [[blob.u32(blob.u32(record + at) + 4 * k) for k in range(count)] for at, count in ((0x78, 6), (0x80, 4))]
+
+
+def cameras(character):
+    """The camera motions of the character, in its own space: the end of a won mission, of a lost one, and three ways a mission
+    opens. The record points at them at +0x88; the first word of an entry is a view matrix the keys replace."""
+    blob, out = character.blob, []
+    at = blob.u32(blob.u32(blob.base + 8) + 0x88)
+    while blob.u32(at + 4 * len(out)):
+        c = motion.read_camera(blob, blob.u32(blob.u32(at + 4 * len(out)) + 4))
+        out.append({"frames": c.frames, "position": [[f] + [round(x, 4) for x in v] for f, v in c.position],
+                    "target": [[f] + [round(x, 4) for x in v] for f, v in c.target],
+                    "roll": [[f, round(a * TURN, 6)] for f, a in c.roll], "fov": [[f, round(a * TURN, 6)] for f, a in c.fov]})
+    return out
+
+
+def pictures(c, at):
+    """The textures of a part, by the word of the PTEX record that names them: the body +0x04, the face +0x54. The three that follow
+    are for the first to the third rival, who may each have a look of their own."""
+    listed = ninja.Blob(c.ptex, 0)
+    place = listed.u32(listed.u32(8) + at)
+    return [c.texture_at(listed.u32(place + 8 + 4 * k)) for k in range(listed.u32(place + 4))] if place else []
+
+
+def streak(c, name, out_dir):
+    """The picture of the light the heels leave behind, +0x44 of the PTEX record."""
+    _, w, h, rgba = c.image(pictures(c, 0x44)[0])
+    file = "images/skaters/%s_streak.png" % name
+    os.makedirs(os.path.join(out_dir, "images", "skaters"), exist_ok=True)
+    with open(os.path.join(out_dir, file), "wb") as f:
+        f.write(pvr.png_bytes(w, h, rgba))
+    return file
+
+
+def looks(c, name, out_dir):
+    """For every rival the pictures that are not those of the character itself: {picture: file}."""
+    out = []
+    for rival in range(3):
+        other = {}
+        for at in (0x04, 0x54):
+            own = pictures(c, at)
+            for mine, his in zip(own, pictures(c, at + 4 + 4 * rival) if own else []):
+                if mine != his and None not in (mine, his):
+                    other[mine] = "images/skaters/%s_%d.png" % (name, his)
+                    os.makedirs(os.path.join(out_dir, "images", "skaters"), exist_ok=True)
+                    _, w, h, rgba = c.image(his)
+                    with open(os.path.join(out_dir, other[mine]), "wb") as f:
+                        f.write(pvr.png_bytes(w, h, rgba))
+        out.append(other)
+    return out
+
+
+def named(builder, found):
+    """Calls the materials by the picture they show; `found` is the textures the builder has, in its order."""
+    for m in builder.materials:
+        texture = m["pbrMetallicRoughness"].get("baseColorTexture")
+        if texture and "name" not in m:
+            m["name"] = "picture_%d" % found[texture["index"]]
+
+
 def export(arc, member, name, out_dir):
     c = play.Character(arc.read(member), arc.read(member + 1))
     nodes = ninja.tree_nodes(c.objects, c.trees[0])
     motions = c.motions(len(nodes))
-    slots = c.slots(0)
+    slots = dict(enumerate(pictures(c, 0x04)))
     builder = glb.Builder()
     pngs = {}
 
@@ -68,45 +187,43 @@ def export(arc, member, name, out_dir):
 
     order = rig.add_skinned_tree(builder, c.blob, c.objects, c.trees[0], texture_for, name)
     index = {o.addr: node for o, node in order}
-    # a channel a motion leaves out keeps the object's own value; every animation says so, because the player
-    # keeps whatever the previous one set on a joint it does not key
-    rest = []
-    for o, _ in nodes:
-        angles = [0.0] * 3 if o.flags & 0x02 else [a * TURN for a in o.rot]
-        rest.append(((0.0, 0.0, 0.0) if o.flags & 0x01 else tuple(o.pos),
-                     ninja.quaternion(ninja.rotation_matrix(angles, o.flags)),
-                     (1.0, 1.0, 1.0) if o.flags & 0x04 else tuple(o.scale)))
-    for k, m in enumerate(motions):
-        channels = []
-        for n, (o, _) in enumerate(nodes):
-            entry = m.entries[n]
-            node = index[o.addr]
-            if "pos" not in entry:
-                channels.append((node, "translation", [rest[n][0]]))
-            if "ang" not in entry:
-                channels.append((node, "rotation", [rest[n][1]]))
-            if "scl" not in entry:
-                channels.append((node, "scale", [rest[n][2]]))
-            if "pos" in entry:
-                channels.append((node, "translation", [tuple(v) for v in entry["pos"]]))
-            if "ang" in entry:
-                quats = []
-                last = None
-                for a in entry["ang"]:
-                    q = ninja.quaternion(ninja.rotation_matrix([v * TURN for v in a], o.flags))
-                    if last is not None and sum(x * y for x, y in zip(q, last)) < 0:
-                        q = tuple(-x for x in q)
-                    quats.append(q)
-                    last = q
-                channels.append((node, "rotation", quats))
-            if "scl" in entry:
-                channels.append((node, "scale", [tuple(v) for v in entry["scl"]]))
-        if channels:
-            builder.add_animation("m%03d" % k, channels, FPS)
+    shadow = c.blob.u32(c.blob.u32(c.blob.base + 8) + 0x44)
+    if shadow:
+        rig.add_shadow(builder, c.blob, c.objects, shadow, [node for _, node in order], name)
+    rig.add_motions(builder, nodes, motions, index)
+    named(builder, [key for key, _ in builder._image_index])
     path = os.path.join(out_dir, "models", "skaters", "%s.glb" % name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     builder.save(path)
-    return path, len(nodes), len(motions), [m.frames for m in motions]
+    return path, len(nodes), len(motions), [m.frames for m in motions], cameras(c), back(c), tricks(c)
+
+
+def face(arc, member, name, out_dir):
+    """The eyes and the mouth, a small tree of its own on the head: three pictures that take turns by their size. Its record is the one of
+    the character (+0x54, the motions at +0x68), and so are its textures (+0x54). The frames of its motions: as it is after a hit or with
+    little health, speaking or glad, and everyday; none for who wears a mask."""
+    c = play.Character(arc.read(member), arc.read(member + 1))
+    blob = c.blob
+    record = blob.u32(blob.base + 8)
+    tree = blob.u32(record + 0x54)
+    nodes = ninja.tree_nodes(c.objects, tree) if tree else []
+    if not nodes:
+        return []
+    slots = pictures(c, 0x54)
+    motions = [motion.read(blob, blob.u32(blob.u32(record + 0x68) + 4 * k), len(nodes)) for k in range(3)]
+    builder = glb.Builder()
+
+    def texture_for(slot):
+        if slot >= len(slots) or slots[slot] is None:
+            return None
+        _, w, h, rgba = c.image(slots[slot])
+        return slots[slot], pvr.png_bytes(w, h, rgba), any(rgba[i] != 255 for i in range(3, len(rgba), 4))
+
+    order = rig.add_skinned_tree(builder, blob, c.objects, tree, texture_for, name)
+    rig.add_motions(builder, nodes, motions, {o.addr: node for o, node in order})
+    named(builder, [key for key, _ in builder._image_index])
+    builder.save(os.path.join(out_dir, "models", "skaters", "%s_face.glb" % name))
+    return [m.frames for m in motions]
 
 
 def main(argv):
@@ -123,10 +240,13 @@ def main(argv):
         if only is not None and n != only:
             continue
         name = SKATERS[n]
-        path, objects, count, frames = export(arc, member, name, out_dir)
+        path, objects, count, frames, views, spot, moves = export(arc, member, name, out_dir)
         print("%-10s member %2d: %d objects, %d motions -> %s" % (name, member, objects, count, path))
         listing.append({"id": n, "name": name, "label": LABELS[n], "file": "models/skaters/%s.glb" % name,
-                        "motions": frames})
+                        "motions": frames, "hull": hull(arc.read(member)), "points": points(arc.read(member)), "cameras": views, "back": spot,
+                        "tricks": moves, "face": face(arc, member, name, out_dir),
+                        "streak": streak(play.Character(arc.read(member), arc.read(member + 1)), name, out_dir),
+                        "looks": looks(play.Character(arc.read(member), arc.read(member + 1)), name, out_dir)})
     if only is None:
         with open(os.path.join(out_dir, "skaters.json"), "w") as f:
             json.dump({"skaters": listing}, f, indent=1)
