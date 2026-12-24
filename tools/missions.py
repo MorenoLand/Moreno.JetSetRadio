@@ -31,7 +31,7 @@ from program import Program
 SPOTS = {"counted": 0x64, "absent": 0x68, "marked": 0x6C}
 DATA, SET, SIZE, DISTRICTS = 0x8CDE0000, 0x8CDE6000, 32, 6
 WORDS = {"slot": 0x08, "chapter": 0x0C, "set": 0x10, "type": 0x14, "scene": 0x18, "progress": 0x1C, "player": 0x20, "load": 0x24, "flags": 0x28,
-         "place": 0xD4, "opening": 0xD8, "crowd": 0xE0, "seconds": 0xE4}
+         "place": 0xD4, "opening": 0xD8, "swaps": 0xE0, "seconds": 0xE4}
 # offset of the table, bytes of a record, index of the word with its event list, whether the first word ends the table when negative
 TRIGGERS = {"lines": (0x34, 20, 4, False), "scores": (0x44, 8, 1, True), "tags": (0x3C, 12, 2, True), "near": (0x38, 24, 5, False),
             "taken": (0x40, 16, 3, False), "first": (0x48, 16, 3, False), "second": (0x4C, 16, 3, False), "routes": (0x50, 12, 2, False)}

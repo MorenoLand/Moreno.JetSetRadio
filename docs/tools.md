@@ -178,7 +178,8 @@ Converts stage geometry into glTF files under `assets/models/` and writes `asset
 each stage it writes lineups of the vehicles (`stage<N>_vehicles.glb`) and of the people (`stage<N>_people.glb`) of the stage,
 and `assets/stages.json` with the place where the missions of each stage begin. The parked cars are in the stage file as one model per
 kind; the game places those of the mission. The people are there as one figure per type, with a skin over its bones. What the game
-shows only at times is in nodes of its own: `far_<district>` and `inside`, with the box of the latter in `stages.json`.
+shows only at times is in nodes of its own: `far_<district>` and `inside`, with the box of the latter in `stages.json`; what some missions put there or take away in
+`on_<bit>` and `off_<bit>`.
 
 ```
 python tools/extract.py                # stages 1 2 3 5 6
@@ -312,7 +313,9 @@ python tools/physics.py "path/to/PC release"
 
 Reads the collision geometry of the stages (the grid the game's player code tests its ray and spheres against, see
 [formats.md](formats.md#collision)) and writes `assets/collision/stage<N>.bin`: the triangles of the stage in groups of one mask
-and one surface type. `-v` lists how many there are of each.
+and one surface type. `-v` lists how many there are of each. The solids the game adds to the grid are in it as well: the meshes that
+stand by themselves and those of placed objects. `stage<N>_on_<bit>.bin` and `stage<N>_off_<bit>.bin` hold those of the objects a
+mission puts into a block or takes away (`SWAPS` in `layout.py`); the bits are `swaps` in the rules of the mission.
 
 ```
 python tools/collision.py [--stage 1] [-v]

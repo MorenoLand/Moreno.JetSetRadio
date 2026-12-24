@@ -13,6 +13,7 @@ const RACE_TYPE := 8
 const PAIR_SCENE := 0x1C                # Combo and Cube come one after the other, and the second part is skated with Combo (FUN_004F21E0)
 const PAIR_FIRST := 3
 # the first chapter of each stage: the member of MISSIONDATA (assets/missions.json)
+const SWAP_BITS := 7                    # the most blocks of a stage that a mission can have in a second version
 const FIRST_MISSION := {"1": 0, "2": 12, "3": 24, Arena.LAST: 36, "5": 40, "6": 46}
 const CAN_RADIUS := [5.0, 7.5]            # pickup spheres of the small and the large can
 const CAN_RESPAWN := 120.0                # seconds until a can is back (3600 updates)
@@ -39,6 +40,7 @@ const CAMERA_BEGINS := 2
 const VOICE_GROUP := 6                        # of FUN_00416290: the first bank of the character
 
 var _world: Node3D
+var _swaps: Array[Node3D] = []         # what a mission puts into the stage (on_<bit>) or takes away (off_<bit>)
 var _at_times: Array[Node3D] = []      # what is not always drawn: far scenery of a district, a hall that shows from inside
 var _stage_nodes: Array = []
 var _sky: Array = []
@@ -224,6 +226,7 @@ func _ready() -> void:
 		set_process_unhandled_input(false)
 	_load_demo()
 	_load_mission()
+	_swap_blocks()
 	_curtain.visible = _mission != null and _demo.is_empty()
 	_load_cars()
 	_load_cans()
@@ -293,14 +296,34 @@ func _load_collision() -> bool:
 	# which tests see them and is kept as the collision layer (the ground ray of the skater carries 0x81, its spheres 2);
 	# the layers above 20 split the wall tests the way the type lists of the player code do: ceilings (type 11) on their
 	# own, and the surfaces of type 10, 55 and 56, which the body meets as walls in the air only
-	var path := Assets.path("collision/stage%s.bin" % str(data.get("stage_id", "1")))
-	if not FileAccess.file_exists(path):
+	var bounds := _solid("")
+	if bounds.size == Vector3.ZERO:
 		return false
+	_skater.bounds = bounds
+	return true
+
+
+func _swap_blocks() -> void:
+	# FUN_0043CF10, FUN_00444CC0, FUN_0044E7C0 and FUN_00411EC0: a bit each of the mission's word +0xE0 puts something into a block of the
+	# stage and takes something else away
+	var bits := int(_mission.rules["swaps"]) if _mission else 0
+	for n: Node3D in _swaps:
+		var parts := str(n.name).split("_")
+		n.visible = (bits >> int(parts[1]) & 1 == 1) == (parts[0] == "on")
+	for bit in SWAP_BITS:
+		_solid(("_on_%d" if bits >> bit & 1 else "_off_%d") % bit)
+
+
+func _solid(part: String) -> AABB:
+	# the bodies of one file of tools/collision.py, and the room they take up
+	var path := Assets.path("collision/stage%s%s.bin" % [str(data.get("stage_id", "1")), part])
+	if not FileAccess.file_exists(path):
+		return AABB()
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		return false
+		return AABB()
 	var holder := Node3D.new()
-	holder.name = "collision"
+	holder.name = "collision" + part
 	add_child(holder)
 	var groups := file.get_32()
 	var low := Vector3(INF, INF, INF)
@@ -361,8 +384,7 @@ func _load_collision() -> bool:
 		view.visible = Screen.debug
 		holder.add_child(view)
 		_collision_views.append(view)
-	_skater.bounds = AABB(low, high - low)
-	return true
+	return AABB(low, high - low)
 
 
 func _collect_stage(node: Node) -> void:
@@ -394,6 +416,8 @@ func _collect_stage(node: Node) -> void:
 			_prop_templates[int(str(n.name).substr(5))] = n
 		elif n is MeshInstance3D and (n.name == "inside" or str(n.name).begins_with("far_")):
 			_at_times.append(n)
+		elif n is MeshInstance3D and (str(n.name).begins_with("on_") or str(n.name).begins_with("off_")):
+			_swaps.append(n)
 		elif n is MeshInstance3D and str(n.name).begins_with("backdrop"):
 			_make_sky(n)
 		elif n is MeshInstance3D:
@@ -1305,7 +1329,7 @@ func _load_props() -> void:
 	_skater.probe.body = _skater.get_rid()
 	_skater.stairs_rail = str(data.get("stage_id", "1")) == "5"
 	var first := int(_mission.rules["begins"] if _mission else Assets.json("stages").get(str(data.get("stage_id", "1")), {}).get("block", -1))
-	_props.setup(str(data.get("stage_id", "1")), _prop_templates, first)
+	_props.setup(str(data.get("stage_id", "1")), _prop_templates, first, int(_mission.rules["swaps"]) if _mission else 0)
 	_light = StageLight.new(str(data.get("stage_id", "1")), first)
 	_crowd.light = _light
 	var shadows := Shadows.new()

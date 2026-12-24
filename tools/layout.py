@@ -82,6 +82,17 @@ STAGE_ARCHIVES = {"1": ("STAGE1.AFS", 0), "2": ("STAGE2.AFS", 0), "3": ("STAGE3.
                   "5": ("STAGE5.AFS", 0), "6": ("STAGE6.AFS", 0)}
 
 
+# The blocks a mission can have in a second version, a bit each of its word +0xE0 (FUN_0043CF10, FUN_00444CC0, FUN_0044E7C0,
+# FUN_00411EC0): (number of the family, the numbers of the blocks, their second lists, the step of both tables, blocks, the
+# collision trees by type or 0), in the program
+SWAPS = {
+    "1": [(2, 0x8F6E64, 0x8F6E84, 4, 4, 0x8F7FD8)],
+    "2": [(3, 0x8F87F4, 0x8F9114, 4, 7, 0x8FA720), (5, 0x8F87F4, 0x8F914C, 4, 7, 0)],
+    "3": [(2, 0x8488D4, 0x8488D8, 16, 6, 0x8445D0)],
+    "5": [(2, 0x8167C4, 0x8167C8, 16, 4, 0x811C40)],
+}
+
+
 class Placement:
     __slots__ = ("family", "block", "blocks", "id", "pos", "rot", "scl", "root", "list")
 
@@ -183,6 +194,29 @@ def read(stage, image, blob, base=BLOB_BASE, families=None, rootless=False):
                     continue
                 seen[key] = Placement(number, block, ident, pos, rot, scl, root, header)
                 out.append(seen[key])
+    return out
+
+
+def key(place):
+    return place.id, place.pos, place.rot, place.scl
+
+
+def swaps(stage, image, blob, word, families=None):
+    """What the missions change: a list of (family, bit, "on" or "off", placement): "on" stands there when the bit is set, "off"
+    when it is not. `word` reads a word of the program."""
+    out = []
+    for number, numbers, lists, step, count, _ in SWAPS.get(stage, []):
+        if families is not None and number not in families:
+            continue
+        family = FAMILIES[stage][number]
+        usual = read(stage, image, blob, families=[family], rootless=True)
+        for bit in range(count):
+            changed = bytearray(image)
+            struct.pack_into(">I", changed, family[0] + 4 * word(numbers + step * bit) - BASE, word(lists + step * bit))
+            other = read(stage, bytes(changed), blob, families=[family], rootless=True)
+            here, there = {key(p) for p in usual}, {key(p) for p in other}
+            out += [(number, bit, "off", p) for p in usual if key(p) not in there]
+            out += [(number, bit, "on", p) for p in other if key(p) not in here]
     return out
 
 

@@ -39,10 +39,15 @@ var _puffs: Array = []
 var _solids := {}                   # type -> the bodies of its hull, [layer, faces]
 
 
-func setup(stage: String, templates: Dictionary, first: int = -1) -> void:
+func setup(stage: String, templates: Dictionary, first: int = -1, swaps: int = 0) -> void:
 	var file: Dictionary = Assets.json("props/stage" + stage)
 	_kinds = file.get("types", {})
-	_places = file.get("places", [])
+	_places = file.get("places", []).duplicate()
+	# a bit of the mission takes some of them away
+	var away: Dictionary = file.get("away", {})
+	for n: String in away:
+		if swaps >> int(away[n]) & 1:
+			_places[int(n)] = _places[int(n)].slice(0, 11)
 	_zones = file.get("zones", [])
 	_groups = file.get("groups", [])
 	_near = file.get("near", [])

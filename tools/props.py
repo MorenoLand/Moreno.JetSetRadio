@@ -340,11 +340,14 @@ def export(game, exe, out_dir, stage):
         kinds[p.id] = kind
     zones, near = s.zones()
     held = s.holders()
+    swapped = {layout.key(p): bit for _, bit, way, p in layout.swaps(stage, s.image, s.data, lambda at: s.program_words(at, 1)[0], [len(layout.FAMILIES[stage]) - 1])
+               if way == "off"}
+    away = {n: swapped[layout.key(p)] for n, p in enumerate(s.places) if layout.key(p) in swapped}
     places = [[p.id] + [round(v, 4) for v in p.pos] + list(p.rot) + [round(v, 4) for v in p.scl] + [held[n]] + p.blocks
               for n, p in enumerate(s.places)]
     os.makedirs(os.path.join(out_dir, "props"), exist_ok=True)
     with open(os.path.join(out_dir, "props", "stage%s.json" % stage), "w") as f:
-        json.dump({"types": {str(k): v for k, v in sorted(kinds.items())}, "places": places, "zones": zones, "near": near,
+        json.dump({"types": {str(k): v for k, v in sorted(kinds.items())}, "places": places, "away": away, "zones": zones, "near": near,
                    "groups": list(ZONES[stage][2]), "doors": s.doors(), "cars": s.car_hulls(), "vehicles": s.vehicles(), "train": s.train()}, f,
                   separators=(",", ":"))
     return len(places), len(kinds), sum(1 for h in held if h >= 0)

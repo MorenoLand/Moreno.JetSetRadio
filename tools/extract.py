@@ -16,6 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import afs
+import collision
 import edges
 import glb
 import layout
@@ -316,13 +317,24 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
     last = len(layout.FAMILIES.get(stem.upper(), [])) - 1      # the props: node trees of their own, see _add_props
     car_groups = {}
     at_times = {name: {} for name in AT_TIMES.get(stem, {}).values()}
+    # the objects some missions put there and take away: a node per bit and way
+    code = open(os.path.join(exe, "jetsetradio.exe"), "rb").read()
+    swapped = [row for row in layout.swaps(stem.upper(), bindings.image, data, lambda at: struct.unpack_from("<I", code, collision.exe_offset(at))[0])
+               if row[0] != last and row[3].root in objs]
+    swap_groups = {"%s_%d" % (way, bit): {} for _, bit, way, _ in swapped}
+    leaving = {(number, layout.key(p)): swap_groups["%s_%d" % (way, bit)] for number, bit, way, p in swapped if way == "off"}
     for pl in placements:
         if pl.root in objs:
             placed_roots.add(pl.root)
             if pl.family == last:
                 continue
             instances.append((pl.root, layout.matrix(pl.pos, pl.rot, pl.scl), bindings.header(pl.list) if pl.list else None, False,
-                              at_times.get(AT_TIMES.get(stem, {}).get(pl.family)), None))
+                              leaving.get((pl.family, layout.key(pl)), at_times.get(AT_TIMES.get(stem, {}).get(pl.family))), None))
+    for _, bit, way, pl in swapped:
+        if way == "on":
+            placed_roots.add(pl.root)
+            instances.append((pl.root, layout.matrix(pl.pos, pl.rot, pl.scl), bindings.header(pl.list) if pl.list else None, False,
+                              swap_groups["%s_%d" % (way, bit)], None))
     if placements:
         # the parked vehicles the missions of the stage put in the world: one template a kind, placed by the game (tools/missions.py)
         for kind in sorted({sp.kind for sp in mission.stage_spawns(stem.upper(), game)}):
@@ -462,6 +474,8 @@ def export_stage(bindings, pictures, game, exe, out_dir, stem, label, flip_z):
                 g["indices"] = keep
         stage_groups = {key: g for key, g in stage_groups.items() if g["indices"]}
     builder.add_mesh("stage", prims_for(stage_groups))
+    for name, groups in swap_groups.items():
+        builder.add_node(name, mesh=builder.mesh(name, prims_for(groups)))
     # the people of the stage: one node tree per type its crowd spawns (tools/mission.py), for the game to copy per
     # person, and the walk cycles of the variants for assets/people.json
     motions = []
